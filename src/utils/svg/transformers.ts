@@ -196,7 +196,9 @@ export function SvgToReactNative(svg: string, name: string, snippet: boolean) {
   ]
 
   const reactNativeSvgCode = replaceTags(ClearSvg(svg, true), replacements)
-    .replace(/className=/g, '')
+    // Drop the whole attribute, not just its name: removing `className=` alone
+    // left the quoted value behind, so `<g class="x">` became `<G "x">`.
+    .replace(/ className=("[^"]*"|'[^']*')/g, '')
     .replace(/href=/g, 'xlinkHref=')
     .replace(/clip-path=/g, 'clipPath=')
     .replace(/fill-opacity=/g, 'fillOpacity=')
