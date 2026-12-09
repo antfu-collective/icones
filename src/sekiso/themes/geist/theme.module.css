@@ -497,6 +497,8 @@
 }
 
 .drawer-top {
+  display: flex;
+  flex-direction: column;
   padding-bottom: 8px;
 }
 
@@ -516,6 +518,11 @@
   border-width: 1px;
   border-radius: var(--k-radius);
   background: var(--k-raised);
+
+  &:first-child {
+    height: 36px;
+    margin-top: 14px;
+  }
 }
 
 .drawer-list {
@@ -572,27 +579,34 @@
 }
 
 .collection-drawer-toggle {
-  border-color: var(--k-line);
-  background: var(--k-raised);
+  align-self: center;
+  height: 32px;
+  font-size: 1rem;
 }
 
 /* The page of a set: a project header, then tabs of filters */
 .collection-main {
   @media (min-width: 768px) {
-    padding-top: 32px;
+    padding-top: 0;
   }
 }
 
 .collection-header {
   align-items: center;
-  padding-bottom: 20px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--k-line);
+
+  @media (min-width: 768px) {
+    height: 64px;
+    margin-bottom: 8px;
+    padding: 0 20px 0 24px;
+  }
 }
 
 .collection-title {
-  font-size: 1.75rem;
+  font-size: 1.25rem;
   font-weight: 600;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
 }
 
 .collection-credits {
@@ -601,7 +615,7 @@
   font-family: var(--k-font-mono);
   font-size: 0.75rem;
 
-  & > * + *::before {
+  & > :not(:empty) + :not(:empty)::before {
     content: '·';
     margin-right: 8px;
   }
@@ -619,19 +633,19 @@
 
 .collection-top-bar {
   @media (min-width: 768px) {
-    padding: 0 32px;
+    padding: 0;
   }
 }
 
 .collection-sketch-panel {
   @media (min-width: 768px) {
-    margin: -32px -32px 0 0;
+    margin: 0;
   }
 }
 
 .collection-search[data-place='page'] {
   @media (min-width: 768px) {
-    margin: 8px 0 0;
+    margin: 8px 24px 0 32px;
   }
 }
 
@@ -827,7 +841,7 @@
 /* The icon set's page: categories are tabs, variants a segmented control, the icons a panel */
 .collection-categories {
   gap: 0;
-  margin: 0 32px;
+  margin: 0 24px 0 32px;
   padding: 0;
   border-bottom: 1px solid var(--k-line);
 

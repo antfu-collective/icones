@@ -575,28 +575,19 @@
   }
 
   .collection-drawer-toggle {
-    right: calc(64px + var(--drawer-width));
-    left: auto;
-    border: 1px solid var(--k-line);
-    border-right: 0;
-    border-radius: 9999px 0 0 9999px;
+    align-self: center;
+    height: auto;
+    margin-bottom: 12px;
+    writing-mode: horizontal-tb;
 
     & > [data-icon] {
-      margin: 0 -4px 0 0;
-      transform: rotate(180deg);
-    }
-
-    [data-collapsed] > & {
-      right: 64px;
-      left: auto;
-
-      & > [data-icon] {
-        transform: none;
-      }
+      transform: scaleX(-1);
     }
   }
 
   .collection-main {
+    gap: 8px;
+    padding-top: 20px;
     padding-left: 112px;
   }
 
@@ -608,6 +599,7 @@
     flex-direction: row;
     justify-content: space-between;
     width: 96px;
+    height: auto;
     padding: 28px 0 24px;
     border-right: 1px solid var(--k-line);
     border-bottom: 0;
@@ -615,6 +607,7 @@
   }
 
   .collection-intro {
+    display: block;
     padding: 0;
   }
 
@@ -631,6 +624,10 @@
     flex-direction: row;
     gap: 12px;
     margin-right: 6px;
+
+    & > :not(:empty) + :not(:empty)::before {
+      content: none;
+    }
   }
 
   .collection-links {
@@ -667,7 +664,11 @@
   }
 
   .collection-top-bar {
-    padding-left: 0;
+    padding: 0;
+  }
+
+  .collection-sketch-panel {
+    margin: -20px 0 0 0;
   }
 
   .collection-search[data-place='page'] {

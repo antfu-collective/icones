@@ -45,7 +45,7 @@ export default defineTheme({
     'light': 'i-lucide-sun',
     'dark': 'i-lucide-moon',
     'search': 'i-lucide-search',
-    'draw': 'i-lucide-pen-tool',
+    'draw': 'i-lucide-brush',
     'clear': 'i-lucide-x',
     'help': 'i-lucide-circle-help',
     'search-all': 'i-lucide-corner-down-right',

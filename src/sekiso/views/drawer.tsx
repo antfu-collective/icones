@@ -21,11 +21,13 @@ export const drawerView = defineView(drawer, {
 }, ({ state, t }, s) => (
   <s.Root>
     <s.Top>
-      <s.Bar>
-        <s.Back label={t('nav.back')}>
-          <Icon name="back" />
-        </s.Back>
-      </s.Bar>
+      {!state.isHome && (
+        <s.Bar>
+          <s.Back label={t('nav.back')}>
+            <Icon name="back" />
+          </s.Back>
+        </s.Bar>
+      )}
       <s.Search>
         <Icon name="search" />
         <s.Input label={t('home.search')} />

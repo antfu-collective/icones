@@ -30,6 +30,8 @@ export const drawer = defineBehavior({
     items: [] as readonly DrawerItem[],
     /** The id of the open set. */
     current: '',
+    /** The page is the home route `/`, so there is nowhere to go back to. */
+    isHome: false,
     favorites: [] as readonly string[],
     /** The search of icons, kept when another set opens. */
     query: '',
@@ -52,6 +54,7 @@ export const drawer = defineBehavior({
     root: slot({}),
     back: slot<{ label: string }>({
       props: { label: 'string' },
+      present: state => !state.isHome,
       attrs: (_state, part) => ({ title: part.props.label }),
       press: ({ api }) => api.home(),
     }),

@@ -19,6 +19,7 @@ const COLLECTION_PARTS = {
     'size': 'input.slider',
     'dark': 'button.icon-button',
     'settings': 'a.icon-button',
+    'github': 'a.icon-button',
     'favorite': 'button.toggle',
     'menu': 'select.menu',
     'menu-group': 'optgroup',
@@ -87,9 +88,6 @@ export const collectionSearchView = defineView(collection, {
     <s.Clear value={place} label={t('search.clear')}>
       <Icon name="clear" />
     </s.Clear>
-    <s.DrawToggle value={place} label={t('collection.draw')}>
-      <Icon name="draw" />
-    </s.DrawToggle>
     <s.HelpBox>
       <s.HelpToggle value={place} label={t('search.syntax.title')}>
         <Icon name="help" />
@@ -116,15 +114,15 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
     <s.Root data={{ collapsed: state.drawerCollapsed, mode: state.mode, resizing: state.resizing }} vars={{ 'drawer-width': `${state.drawerWidth}px` }}>
       <Embed view={drawerView} />
       <s.Resizer label={t('collection.resizeDrawer')} />
-      <s.DrawerToggle label={t('collection.toggleDrawer')}>
-        <Icon name="drawer" />
-      </s.DrawerToggle>
       {state.loading && <s.Loading>{t('collection.loading')}</s.Loading>}
       {!state.loading && set && (
         <s.Main>
           <s.TopBar data={{ draw: state.drawOpen }}>
             <s.TopMain>
               <s.Header>
+                <s.DrawerToggle label={t('collection.toggleDrawer')}>
+                  <Icon name="drawer" />
+                </s.DrawerToggle>
                 <s.Intro>
                   <s.Title>
                     <s.Name>{set.name}</s.Name>
@@ -154,6 +152,9 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                       <s.CachedText>{t('collection.cached')}</s.CachedText>
                     </s.Cached>
                   )}
+                  <s.DrawToggle label={t('collection.draw')}>
+                    <Icon name="draw" />
+                  </s.DrawToggle>
                   <s.SizeBox>
                     <s.SizeToggle label={t('collection.size')}>
                       <Icon name="size" />
@@ -169,6 +170,9 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                   <s.Settings label={t('nav.settings')}>
                     <Icon name="settings" />
                   </s.Settings>
+                  <s.Github label={t('nav.github')}>
+                    <Icon name="github" />
+                  </s.Github>
                   <s.Favorite label={t(state.favorite ? 'home.unfavorite' : 'home.favorite')}>
                     <Icon name={state.favorite ? 'starred' : 'star'} />
                   </s.Favorite>
