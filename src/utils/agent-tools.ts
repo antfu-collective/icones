@@ -458,24 +458,28 @@ export function createAgentTools(router: Router): AgentTool[] {
         }
       },
     },
-    {
-      name: 'set_theme',
-      title: 'Set theme',
-      description: 'Change the look of the whole app. "original" is the classic look, light or dark. "washi" is ink on Japanese paper, laid out like a book, with a rail on the right and vertical titles. "geist" is black and white Geist type, laid out like a dashboard with lists, tabs and side panels, light or dark.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          name: { type: 'string', enum: themeOrder, description: 'The name of the theme' },
-        },
-        required: ['name'],
-      },
-      execute: async ({ name }) => {
-        if (!themeOrder.includes(name))
-          throw new Error(`Unknown theme "${name}". Use one of: ${themeOrder.join(', ')}`)
-        themeName.value = name
-        return { theme: name, shareUrl: `${location.origin}/?theme=${name}` }
-      },
-    },
+    ...(themeOrder.length > 1
+      ? [
+          {
+            name: 'set_theme',
+            title: 'Set theme',
+            description: `Change the look of the whole app. Available themes: ${themeOrder.join(', ')}.`,
+            inputSchema: {
+              type: 'object',
+              properties: {
+                name: { type: 'string', enum: themeOrder, description: 'The name of the theme' },
+              },
+              required: ['name'],
+            },
+            execute: async ({ name }: Record<string, any>) => {
+              if (!themeOrder.includes(name))
+                throw new Error(`Unknown theme "${name}". Use one of: ${themeOrder.join(', ')}`)
+              themeName.value = name
+              return { theme: name, shareUrl: `${location.origin}/?theme=${name}` }
+            },
+          },
+        ]
+      : []),
     {
       name: 'match_icons_by_sketch',
       title: 'Match icons by sketch',

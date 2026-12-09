@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { resolveTheme, themeOrder, themes } from '../src/sekiso/app'
 import { bag } from '../src/sekiso/behavior/bag'
 import { collection, DRAWER_WIDTH } from '../src/sekiso/behavior/collection'
 import { detail } from '../src/sekiso/behavior/detail'
@@ -261,6 +262,17 @@ describe('settings behavior (headless)', () => {
       toggleCollectionIcons,
     })
     expect(disabled.get().collectionIcons).toBe(false)
+  })
+})
+
+describe('theme registry', () => {
+  it('ships only the default original theme and falls back for removed themes', () => {
+    expect(Object.keys(themes)).toEqual(['original'])
+    expect(themeOrder).toEqual(['original'])
+    expect(resolveTheme('original')).toBe(themes.original)
+    expect(resolveTheme('washi')).toBe(themes.original)
+    expect(resolveTheme('geist')).toBe(themes.original)
+    expect(resolveTheme(undefined)).toBe(themes.original)
   })
 })
 
