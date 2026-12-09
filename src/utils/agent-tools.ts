@@ -1,6 +1,7 @@
 import type { Router } from 'vue-router'
 import type { CollectionInfo } from '../data'
 import type { SketchAlgorithm, Stroke } from '../sketch-match'
+import type { SimilarScope } from './sketch-search'
 import { collections, getCollectionMeta, getFullMeta, getIconCategories } from '../data'
 import { themeOrder } from '../sekiso/app'
 import { matchStrokes } from '../sketch-match'
@@ -9,7 +10,7 @@ import { themeName } from '../store/theme'
 import { getBagShareUrl } from './bag'
 import { getIconSnippet, SnippetMap } from './icons'
 import { predictWords } from './predict'
-import { getCollectionSketchIndex, loadAllSketchIndex } from './sketch-search'
+import { findSimilarIcons, getCollectionSketchIndex, loadAllSketchIndex } from './sketch-search'
 
 /**
  * Tools for AI agents in the browser, with the WebMCP API.
@@ -476,6 +477,63 @@ export function createAgentTools(router: Router): AgentTool[] {
         })
           .map(m => ({ id: `${target}:${m.id}`, score: m.score }))
         return { collection: target, algorithm: algo, matches }
+      },
+    },
+    {
+      name: 'find_similar_icons',
+      title: 'Find similar icons',
+      description: 'Find visually similar icons to a given "prefix:name" icon, within the same collection, favorited collections, or all popular collections.',
+      annotations: { readOnlyHint: true },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Source icon id in the "prefix:name" form, for example "lucide:home".',
+          },
+          scope: {
+            type: 'string',
+            enum: ['collection', 'favorites', 'all'],
+            description: 'Where to search for similar icons. Defaults to "collection".',
+          },
+          algorithm: {
+            type: 'string',
+            enum: [
+              'hybrid',
+              'hog',
+              'distance-grid',
+              'dhash',
+            ],
+            description: 'Visual matching algorithm. Defaults to "hybrid".',
+          },
+          limit: {
+            type: 'number',
+            description: 'Maximum number of similar icons to return (default 24, max 500).',
+          },
+        },
+        required: ['id'],
+      },
+      execute: async ({ id, scope = 'collection', algorithm = 'hybrid', limit }) => {
+        const iconId = parseIconId(id)
+        const resolvedScope: SimilarScope = (scope === 'all' || scope === 'favorites')
+          ? scope
+          : 'collection'
+        const algo = ([
+          'hybrid',
+          'hog',
+          'distance-grid',
+          'dhash',
+        ].includes(algorithm)
+          ? algorithm
+          : 'hybrid') as SketchAlgorithm
+        const maxResults = clampLimit(limit, 24)
+        const matches = await findSimilarIcons(iconId, resolvedScope, algo, { limit: maxResults })
+        return {
+          id: iconId,
+          scope: resolvedScope,
+          algorithm: algo,
+          matches,
+        }
       },
     },
   ]
