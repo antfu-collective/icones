@@ -322,7 +322,7 @@ describe('detail behavior (headless)', () => {
     expect(instance.get().activeTab).toBe('install')
   })
 
-  it('toggles between modal and dock mode and sets direction', () => {
+  it('toggles between modal and dock mode and sets direction via layout menu', () => {
     const setMode = vi.fn()
     const setDirection = vi.fn()
     const instance = detail({
@@ -335,20 +335,30 @@ describe('detail behavior (headless)', () => {
       setDirection,
     })
 
-    expect(detail.slots.mode.attrs?.(instance.get(), instance.part('mode', { label: 'Dock panel' }))).toMatchObject({
+    expect(detail.slots['layout-toggle'].attrs?.(instance.get(), instance.part('layout-toggle', { label: 'Panel layout' }))).toMatchObject({
+      'aria-haspopup': 'true',
+      'aria-expanded': 'false',
+    })
+    expect(detail.slots['layout-mode'].attrs?.(instance.get(), instance.part('layout-mode', { value: 'modal' }))).toEqual({
+      'aria-pressed': 'true',
+    })
+    expect(detail.slots['layout-mode'].attrs?.(instance.get(), instance.part('layout-mode', { value: 'dock' }))).toEqual({
       'aria-pressed': 'false',
     })
     expect(detail.slots.panel.attrs?.(instance.get(), instance.part('panel'))).toMatchObject({
       closedby: 'any',
     })
 
-    instance.api.toggleMode()
+    instance.api.toggleLayoutMenu()
+    expect(instance.get().layoutOpen).toBe(true)
+    instance.api.setMode('dock')
+    expect(instance.get().layoutOpen).toBe(false)
     expect(setMode).toHaveBeenCalledWith('dock')
 
-    instance.api.toggleDirectionMenu()
-    expect(instance.get().directionOpen).toBe(true)
+    instance.api.toggleLayoutMenu()
+    expect(instance.get().layoutOpen).toBe(true)
     instance.api.setDirection('left')
-    expect(instance.get().directionOpen).toBe(false)
+    expect(instance.get().layoutOpen).toBe(false)
     expect(setDirection).toHaveBeenCalledWith('left')
 
     const docked = detail({
@@ -360,14 +370,14 @@ describe('detail behavior (headless)', () => {
       setMode,
       setDirection,
     })
-    expect(detail.slots.mode.attrs?.(docked.get(), docked.part('mode', { label: 'Switch to modal' }))).toMatchObject({
+    expect(detail.slots['layout-mode'].attrs?.(docked.get(), docked.part('layout-mode', { value: 'dock' }))).toEqual({
       'aria-pressed': 'true',
     })
     expect(detail.slots.panel.attrs?.(docked.get(), docked.part('panel'))?.closedby).toBeUndefined()
-    expect(detail.slots.direction.attrs?.(docked.get(), docked.part('direction', { value: 'left' }))).toEqual({
+    expect(detail.slots['layout-direction'].attrs?.(docked.get(), docked.part('layout-direction', { value: 'left' }))).toEqual({
       'aria-pressed': 'true',
     })
-    expect(detail.slots.direction.attrs?.(docked.get(), docked.part('direction', { value: 'right' }))).toEqual({
+    expect(detail.slots['layout-direction'].attrs?.(docked.get(), docked.part('layout-direction', { value: 'right' }))).toEqual({
       'aria-pressed': 'false',
     })
 

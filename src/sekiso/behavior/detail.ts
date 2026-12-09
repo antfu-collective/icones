@@ -17,6 +17,8 @@ export type DetailMode = 'modal' | 'dock'
 
 export type DetailDirection = 'bottom' | 'left' | 'right'
 
+export const DETAIL_MODES: readonly DetailMode[] = ['modal', 'dock']
+
 export const DETAIL_DIRECTIONS: readonly DetailDirection[] = ['bottom', 'left', 'right']
 
 export interface DetailGroup {
@@ -87,7 +89,7 @@ export const detail = defineBehavior({
   },
   state: () => ({
     caseOpen: false,
-    directionOpen: false,
+    layoutOpen: false,
     activeTab: 'copy' as DetailTab,
     /** The format whose code shows in the preview, and where its button is. */
     previewing: '',
@@ -108,23 +110,25 @@ export const detail = defineBehavior({
     return {
       close(): void {
         cancelHide()
-        store.set({ caseOpen: false, directionOpen: false, previewing: '' })
+        store.set({ caseOpen: false, layoutOpen: false, previewing: '' })
         options().close?.()
       },
       toggleMode(): void {
         const next: DetailMode = store.get().mode === 'modal'
           ? 'dock'
           : 'modal'
+        store.set({ layoutOpen: false })
         options().setMode?.(next)
       },
       setMode(mode: DetailMode): void {
+        store.set({ layoutOpen: false })
         options().setMode?.(mode)
       },
-      toggleDirectionMenu(open = !store.get().directionOpen): void {
-        store.set({ directionOpen: open })
+      toggleLayoutMenu(open = !store.get().layoutOpen): void {
+        store.set({ layoutOpen: open })
       },
       setDirection(direction: DetailDirection): void {
-        store.set({ directionOpen: false })
+        store.set({ layoutOpen: false })
         options().setDirection?.(direction)
       },
       toggleCase(open = !store.get().caseOpen): void {
@@ -172,45 +176,46 @@ export const detail = defineBehavior({
       bind: (el, part) => bindDialog(el, part.store, () => part.api.close(), state => state.mode === 'modal'),
     }),
     'controls': slot({}),
-    'mode': slot<{ label: string }>({
-      props: { label: 'string' },
-      attrs: (state, part) => ({
-        'data-tooltip': part.props.label,
-        'aria-pressed': String(state.mode === 'dock'),
-      }),
-      press: ({ api }) => api.toggleMode(),
-    }),
-    'direction-box': slot({}),
-    'direction-toggle': slot<{ label: string }>({
+    'layout-box': slot({}),
+    'layout-toggle': slot<{ label: string }>({
       props: { label: 'string' },
       attrs: (state, part) => ({
         'data-tooltip': part.props.label,
         'aria-haspopup': 'true',
-        'aria-expanded': String(state.directionOpen),
+        'aria-expanded': String(state.layoutOpen),
       }),
-      press: ({ api }) => api.toggleDirectionMenu(),
+      press: ({ api }) => api.toggleLayoutMenu(),
     }),
-    'directions': slot({
-      present: state => state.directionOpen,
+    'layout-menu': slot({
+      present: state => state.layoutOpen,
       on: {
         keydown: (event, { api }) => {
           if ((event as KeyboardEvent).key !== 'Escape')
             return
           event.stopPropagation()
-          api.toggleDirectionMenu(false)
+          api.toggleLayoutMenu(false)
         },
       },
       bind: (el, part) => {
         const close = (event: PointerEvent) => {
           const target = event.target as HTMLElement
-          if (!el.contains(target) && !target.closest('[data-slot="detail-direction-toggle"]'))
-            part.api.toggleDirectionMenu(false)
+          if (!el.contains(target) && !target.closest('[data-slot="detail-layout-toggle"]'))
+            part.api.toggleLayoutMenu(false)
         }
         document.addEventListener('pointerdown', close)
         return () => document.removeEventListener('pointerdown', close)
       },
     }),
-    'direction': slot<{ value: string }>({
+    'layout-group': slot({}),
+    'layout-label': slot({}),
+    'layout-mode': slot<{ value: string }>({
+      props: { value: 'key' },
+      attrs: (state, part) => ({
+        'aria-pressed': String(state.mode === part.key),
+      }),
+      press: ({ api, key }) => api.setMode(key as DetailMode),
+    }),
+    'layout-direction': slot<{ value: string }>({
       props: { value: 'key' },
       attrs: (state, part) => ({
         'aria-pressed': String(state.direction === part.key),
