@@ -22,7 +22,7 @@ html[data-theme].dark {
     font-family: var(--k-font-mono);
   }
 
-  [data-icon] {
+  span[data-icon] {
     display: inline-block;
     flex: none;
     vertical-align: middle;

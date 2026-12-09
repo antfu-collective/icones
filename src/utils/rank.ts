@@ -120,9 +120,12 @@ export function rankIcons(matches: [RankTerm, string[]][]): string[] {
   for (const [icon, score] of otherScores)
     add(icon, score)
 
-  return [
-    ...groups.keys(),
-  ]
-    .sort((a, b) => b - a)
-    .flatMap(score => groups.get(score)!)
+  const scores = Array.from(groups.keys()).sort((a, b) => b - a)
+  const result: string[] = []
+  for (let i = 0; i < scores.length; i++) {
+    const bucket = groups.get(scores[i])!
+    for (let j = 0; j < bucket.length; j++)
+      result.push(bucket[j])
+  }
+  return result
 }

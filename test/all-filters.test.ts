@@ -2,6 +2,7 @@ import type { CollectionMeta } from '../src/data'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ALL_VARIANT_ORDER,
+  buildAllIconsCollection,
   buildFavoritedCollection,
   getAllCollectionCategories,
   getAllCollectionVariants,
@@ -372,5 +373,15 @@ describe('preview icon pickers', () => {
         { id: 'lucide', name: 'Lucide', category: 'UI 24px' },
       ], ['lucide:home']),
     ).toBe('lucide:home')
+  })
+})
+
+describe('buildAllIconsCollection', () => {
+  it('matches getAllCollectionCategories and getAllCollectionVariants in a single pass', () => {
+    const built = buildAllIconsCollection(sampleCollections)
+    expect(built.id).toBe('all')
+    expect(built.icons).toEqual(sampleCollections.flatMap(c => c.icons.map(i => `${c.id}:${i}`)))
+    expect(built.categories).toEqual(getAllCollectionCategories(sampleCollections))
+    expect(built.variants).toEqual(getAllCollectionVariants(sampleCollections))
   })
 })

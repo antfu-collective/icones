@@ -74,6 +74,7 @@ export const homeSearchView = defineView(home, HOME_PARTS, ({ state, t }, s) => 
 /** The icon sets by category, or the matches of a search, embedded inside the unified collection layout. */
 export const homeCollectionsView = defineView(home, HOME_PARTS, ({ state, t }, s) => {
   const sections = state.sections.filter(section => section.collections.length > 0)
+  const favorites = new Set(state.favorites)
   return (
     <s.Sections>
       {sections.map(section => (
@@ -84,7 +85,7 @@ export const homeCollectionsView = defineView(home, HOME_PARTS, ({ state, t }, s
           </s.SectionHeader>
           <s.Cards>
             {section.collections.map((collection) => {
-              const favorite = state.favorites.includes(collection.id)
+              const favorite = favorites.has(collection.id)
               return (
                 <s.Card key={collection.id} value={collection.id} data={{ hidden: collection.hidden }}>
                   <s.CardBody>
@@ -127,6 +128,7 @@ export const homeCollectionsView = defineView(home, HOME_PARTS, ({ state, t }, s
 /** The icon sets by category, or the matches of the search. */
 export const homeView = defineView(home, HOME_PARTS, ({ state, t }, s) => {
   const sections = state.sections.filter(section => section.collections.length > 0)
+  const favorites = new Set(state.favorites)
   return (
     <s.Root>
       <s.Sections>
@@ -138,7 +140,7 @@ export const homeView = defineView(home, HOME_PARTS, ({ state, t }, s) => {
             </s.SectionHeader>
             <s.Cards>
               {section.collections.map((collection) => {
-                const favorite = state.favorites.includes(collection.id)
+                const favorite = favorites.has(collection.id)
                 return (
                   <s.Card key={collection.id} value={collection.id} data={{ hidden: collection.hidden }}>
                     <s.CardBody>

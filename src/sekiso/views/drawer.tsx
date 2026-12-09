@@ -28,62 +28,65 @@ export const drawerView = defineView(drawer, {
     name: 'span.text',
     count: 'span.caption',
   },
-}, ({ state, t }, s) => (
-  <s.Root>
-    <s.Top>
-      {!state.isHome && (
-        <s.Bar>
-          <s.Back label={t('nav.back')}>
-            <Icon name="back" />
-          </s.Back>
-        </s.Bar>
-      )}
-      <s.Search>
-        <Icon name="search" />
-        <s.Input label={t('home.search')} />
-        <s.Clear label={t('search.clear')}>
-          <Icon name="clear" />
-        </s.Clear>
-      </s.Search>
-    </s.Top>
-    <s.List label={t('drawer.label')}>
-      {state.items.map((item) => {
-        const favorite = state.favorites.includes(item.id)
-        const icon = item.special
-          ? specialCollectionIcon(item.id)
-          : undefined
-        return (
-          <s.Link
-            key={item.id}
-            value={item.id}
-            data={{
-              current: state.current === item.id,
-              special: item.special,
-              hidden: item.hidden,
-            }}
-          >
-            <s.Text>
-              <s.Name>
-                {icon && <Icon name={icon} />}
-                {item.special
-                  ? t(`drawer.${item.id}`)
-                  : item.name}
-                {item.hidden && <Icon name="deprecated" />}
-              </s.Name>
-              <s.Count>
-                {t(item.id === 'all' || item.id === 'favorited'
-                  ? 'drawer.sets'
-                  : 'home.total', { count: item.count })}
-              </s.Count>
-            </s.Text>
-            {!item.special && (
-              <s.Favorite value={item.id} label={t(favorite ? 'home.unfavorite' : 'home.favorite')}>
-                <Icon name={favorite ? 'starred' : 'star'} />
-              </s.Favorite>
-            )}
-          </s.Link>
-        )
-      })}
-    </s.List>
-  </s.Root>
-))
+}, ({ state, t }, s) => {
+  const favorites = new Set(state.favorites)
+  return (
+    <s.Root>
+      <s.Top>
+        {!state.isHome && (
+          <s.Bar>
+            <s.Back label={t('nav.back')}>
+              <Icon name="back" />
+            </s.Back>
+          </s.Bar>
+        )}
+        <s.Search>
+          <Icon name="search" />
+          <s.Input label={t('home.search')} />
+          <s.Clear label={t('search.clear')}>
+            <Icon name="clear" />
+          </s.Clear>
+        </s.Search>
+      </s.Top>
+      <s.List label={t('drawer.label')}>
+        {state.items.map((item) => {
+          const favorite = favorites.has(item.id)
+          const icon = item.special
+            ? specialCollectionIcon(item.id)
+            : undefined
+          return (
+            <s.Link
+              key={item.id}
+              value={item.id}
+              data={{
+                current: state.current === item.id,
+                special: item.special,
+                hidden: item.hidden,
+              }}
+            >
+              <s.Text>
+                <s.Name>
+                  {icon && <Icon name={icon} />}
+                  {item.special
+                    ? t(`drawer.${item.id}`)
+                    : item.name}
+                  {item.hidden && <Icon name="deprecated" />}
+                </s.Name>
+                <s.Count>
+                  {t(item.id === 'all' || item.id === 'favorited'
+                    ? 'drawer.sets'
+                    : 'home.total', { count: item.count })}
+                </s.Count>
+              </s.Text>
+              {!item.special && (
+                <s.Favorite value={item.id} label={t(favorite ? 'home.unfavorite' : 'home.favorite')}>
+                  <Icon name={favorite ? 'starred' : 'star'} />
+                </s.Favorite>
+              )}
+            </s.Link>
+          )
+        })}
+      </s.List>
+    </s.Root>
+  )
+})
