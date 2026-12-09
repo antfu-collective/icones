@@ -1486,6 +1486,8 @@
   border-width: 0 0 1px;
   color: inherit;
   text-decoration: none;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 53px;
 
   &:hover .drawer-favorite {
     opacity: 0.5;
