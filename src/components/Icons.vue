@@ -53,11 +53,19 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  /**
+   * Optional top-right float cutout so icons wrap around an expanded drawing canvas without overlapping.
+   */
+  wrapSpacer: {
+    type: Object as PropType<{ width: number, height: number }>,
+    default: undefined,
+  },
 })
 const emit = defineEmits<{
   (event: 'select', id: string): void
 }>()
 
+const hasWrapSpacer = computed(() => Boolean(props.wrapSpacer && props.wrapSpacer.width > 0 && props.wrapSpacer.height > 0))
 const selectedSet = computed(() => new Set(props.selected))
 
 // One shared tooltip for the whole list, instead of one popper per icon
@@ -100,18 +108,31 @@ useEventListener('scroll', hideTooltip, { capture: true, passive: true })
     :role="interactive ? 'group' : undefined"
     :aria-label="interactive ? 'Icons' : undefined"
     :aria-hidden="interactive ? undefined : 'true'"
-    class="non-dragging flex flex-wrap select-none justify-center"
-    :class="`text-${size} ${colorClass}`"
+    class="non-dragging select-none"
+    :class="[
+      hasWrapSpacer ? 'block text-center' : 'flex flex-wrap justify-center',
+      `text-${size} ${colorClass}`,
+    ]"
     @click="onClick"
     @pointerover="onPointerOver"
     @pointerleave="hideTooltip"
   >
+    <div
+      v-if="hasWrapSpacer"
+      aria-hidden="true"
+      class="float-right pointer-events-none"
+      :style="{ width: `${wrapSpacer!.width}px`, height: `${wrapSpacer!.height}px` }"
+    />
     <component
       :is="interactive ? 'button' : 'div'"
       v-for="icon of icons" :key="icon"
       :type="interactive ? 'button' : undefined"
       class="non-dragging icons-item relative"
-      :class="[spacing, selectedSet.has(namespace + icon) ? 'active' : '']"
+      :class="[
+        hasWrapSpacer ? 'inline-flex align-middle' : '',
+        spacing,
+        selectedSet.has(namespace + icon) ? 'active' : '',
+      ]"
       :data-icon="icon"
       :aria-label="interactive ? namespace + icon : undefined"
       :aria-pressed="interactive && toggle ? selectedSet.has(namespace + icon) : undefined"
