@@ -623,6 +623,12 @@
   }
 }
 
+.collection-sketch-panel {
+  @media (min-width: 768px) {
+    margin: -32px -32px 0 0;
+  }
+}
+
 .collection-search[data-place='page'] {
   @media (min-width: 768px) {
     margin: 8px 0 0;

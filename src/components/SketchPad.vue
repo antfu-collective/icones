@@ -39,10 +39,10 @@ let resizeObserver: ResizeObserver | null = null
 const canvasSize = computed(() => expanded.value
   ? EXPANDED_SIZE
   : COMPACT_SIZE)
-const isFloatingWrap = computed(() => expanded.value && canWrapIcons.value)
+const isFloatingWrap = computed(() => canWrapIcons.value)
 const anchorWidth = computed(() => canvasSize.value)
 const anchorHeight = computed(() => isFloatingWrap.value
-  ? COMPACT_SIZE
+  ? 0
   : canvasSize.value)
 const hasStrokes = computed(() => strokes.value.length > 0 || Boolean(activeStroke.value))
 const currentScopeKey = computed(() => `${collectionId.value}:${sketchAlgorithm.value}`)
@@ -359,6 +359,7 @@ watch([isDark, themeName, canvasSize], () => {
 
 watch([
   isFloatingWrap,
+  canvasSize,
   collectionId,
   hasStrokes,
   themeName,
@@ -410,7 +411,10 @@ onUnmounted(() => {
     <div
       ref="boxRef"
       class="sketch-box"
-      :class="{ 'sketch-box-floating': isFloatingWrap }"
+      :class="{
+        'sketch-box-floating': isFloatingWrap,
+        'sketch-box-expanded': expanded,
+      }"
       :style="{ width: `${canvasSize}px`, height: `${canvasSize}px` }"
       role="region"
       aria-label="Draw to search icons"
@@ -513,8 +517,13 @@ onUnmounted(() => {
   transition:
     width 0.15s ease,
     height 0.15s ease,
-    border-color 0.15s,
-    box-shadow 0.15s;
+    border-color 0.15s;
+
+  @media (min-width: 768px) {
+    border-top: 0;
+    border-right: 0;
+    border-radius: 0 0 0 var(--k-radius);
+  }
 }
 
 .sketch-box-floating {
@@ -522,8 +531,10 @@ onUnmounted(() => {
   top: 0;
   right: 0;
   z-index: 15;
+}
+
+.sketch-box-floating.sketch-box-expanded {
   border-color: color-mix(in srgb, var(--k-accent) 55%, var(--k-line));
-  box-shadow: 0 8px 24px rgb(0 0 0 / 10%);
 }
 
 .sketch-box:hover {

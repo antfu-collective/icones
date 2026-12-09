@@ -1221,6 +1221,10 @@
   flex: none;
   margin: 0;
 
+  @media (min-width: 768px) {
+    margin: -20px -32px 0 0;
+  }
+
   @media (max-width: 767.9px) {
     align-self: flex-end;
   }
