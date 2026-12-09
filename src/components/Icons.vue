@@ -54,7 +54,14 @@ const props = defineProps({
     default: false,
   },
   /**
-   * Icon names (without namespace) visually related to the currently hovered icon.
+   * Full icon id (`prefix:name`) currently selected in the icon detail dialog.
+   */
+  current: {
+    type: String,
+    default: '',
+  },
+  /**
+   * Icon names (without namespace) visually related to the currently hovered or selected icon.
    */
   related: {
     type: Array as PropType<string[]>,
@@ -77,9 +84,6 @@ const hasWrapSpacer = computed(() => Boolean(props.wrapSpacer && props.wrapSpace
 const selectedSet = computed(() => new Set(props.selected))
 const relatedSet = computed(() => new Set(props.related))
 
-// One shared tooltip for the whole list, instead of one popper per icon
-const hovered = ref<{ name: string, x: number, y: number } | null>(null)
-
 function getItem(e: Event) {
   return (e.target as HTMLElement).closest<HTMLElement>('[data-icon]')
 }
@@ -95,26 +99,17 @@ function onPointerOver(e: PointerEvent) {
     return
   const item = getItem(e)
   if (!item) {
-    hovered.value = null
     emit('hover', null)
     return
   }
-  const name = item.dataset.icon!
-  emit('hover', name)
-  if (!props.tooltip || props.display === 'list')
-    return
-  if (hovered.value?.name === name)
-    return
-  const rect = item.getBoundingClientRect()
-  hovered.value = { name, x: rect.left + rect.width / 2, y: rect.bottom }
+  emit('hover', item.dataset.icon!)
 }
 
-function hideTooltip() {
-  hovered.value = null
+function clearHover() {
   emit('hover', null)
 }
 
-useEventListener('scroll', hideTooltip, { capture: true, passive: true })
+useEventListener('scroll', clearHover, { capture: true, passive: true })
 </script>
 
 <template>
@@ -129,7 +124,7 @@ useEventListener('scroll', hideTooltip, { capture: true, passive: true })
     ]"
     @click="onClick"
     @pointerover="onPointerOver"
-    @pointerleave="hideTooltip"
+    @pointerleave="clearHover"
   >
     <div
       v-if="hasWrapSpacer"
@@ -146,9 +141,11 @@ useEventListener('scroll', hideTooltip, { capture: true, passive: true })
         hasWrapSpacer ? 'inline-flex align-middle' : '',
         spacing,
         selectedSet.has(namespace + icon) ? 'active' : '',
+        current !== '' && current === namespace + icon ? 'current' : '',
         relatedSet.has(icon) ? 'related' : '',
       ]"
       :data-icon="icon"
+      :data-tooltip="tooltip && display !== 'list' ? icon : undefined"
       :aria-label="interactive ? namespace + icon : undefined"
       :aria-pressed="interactive && toggle ? selectedSet.has(namespace + icon) : undefined"
     >
@@ -168,15 +165,6 @@ useEventListener('scroll', hideTooltip, { capture: true, passive: true })
         :icon="namespace + icon"
       />
     </component>
-    <Teleport v-if="tooltip" to="body">
-      <div
-        v-if="hovered"
-        class="icons-tooltip fixed z-100 pointer-events-none px-2 py-1.5 leading-none text-sm text-primary bg-base border border-base rounded shadow-lg"
-        :style="{ left: `${hovered.x}px`, top: `${hovered.y + 8}px` }"
-      >
-        {{ hovered.name }}
-      </div>
-    </Teleport>
   </div>
 </template>
 
@@ -186,51 +174,50 @@ useEventListener('scroll', hideTooltip, { capture: true, passive: true })
 }
 
 .icons-item:hover,
-.icons-item.active {
+.icons-item.active,
+.icons-item.current {
   color: var(--k-accent);
 }
 
-.icons-item.related:not(:hover):not(.active) {
+.icons-item.related:not(:hover):not(.active):not(.current) {
   color: color-mix(in oklch, var(--k-accent) 60%, var(--k-icon));
   color: oklch(from var(--k-accent) l calc(c * 0.78) calc(h + 48));
-}
-
-.icons-tooltip {
-  transform: translateX(-50%);
-  animation: icons-tooltip-in 0.12s ease-out;
-}
-
-@keyframes icons-tooltip-in {
-  from {
-    opacity: 0;
-  }
 }
 
 .icon-border {
   position: relative;
 }
 
-.icon-border.active::after {
+.icons-item.active .icon-border::after,
+.icons-item.current .icon-border::after {
   content: '';
   position: absolute;
-  top: -3px;
-  left: -3px;
-  right: -3px;
-  bottom: -3px;
+  inset: -3px;
   border-radius: 4px;
   background: var(--k-accent);
   opacity: 0.1;
 }
 
-.icon-border:hover::before {
+.icons-item:hover .icon-border::before,
+.icons-item.current .icon-border::before {
   content: '';
   position: absolute;
-  top: -4px;
-  left: -4px;
-  right: -4px;
-  bottom: -4px;
+  inset: -4px;
   border-radius: 4px;
   border: 1px solid var(--k-accent);
   opacity: 0.4;
+}
+
+.icons-item.current .icon-border::before {
+  opacity: 0.65;
+}
+
+.icons-item.related:not(:hover):not(.current) .icon-border::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 4px;
+  border: 1px dashed currentColor;
+  opacity: 0.55;
 }
 </style>

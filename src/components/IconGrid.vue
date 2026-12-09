@@ -10,7 +10,7 @@ const RELATED_LIMIT = 12
 const RELATED_MIN_SCORE = 0.65
 const HOVER_LOAD_DELAY = 120
 
-const { icons, max, namespace, search, sketchWrap, select, loadMore } = inject(IconSetKey)!
+const { icons, max, namespace, search, current, sketchWrap, select, loadMore } = inject(IconSetKey)!
 
 const sentinel = ref<HTMLElement>()
 // On mobile the document scrolls, not the icon list (see App.vue)
@@ -22,7 +22,17 @@ const singleCollectionId = computed(() => namespace.value.endsWith(':')
   ? namespace.value.slice(0, -1)
   : '')
 
+const selectedIconName = computed(() => {
+  const icon = current.value
+  if (!icon || !singleCollectionId.value)
+    return null
+  return icon.startsWith(namespace.value)
+    ? icon.slice(namespace.value.length)
+    : null
+})
+
 const hoveredIcon = ref<string | null>(null)
+const focusIcon = computed(() => hoveredIcon.value ?? selectedIconName.value)
 const relatedIcons = ref<string[]>([])
 const collectionIndex = shallowRef<SketchIndex | null>(null)
 const relatedCache = new Map<string, string[]>()
@@ -42,9 +52,8 @@ function computeRelated(iconName: string, index: SketchIndex): string[] {
   return ids
 }
 
-async function onHover(iconName: string | null) {
+function resolveRelated(iconName: string | null, immediate: boolean) {
   clearTimeout(hoverTimer)
-  hoveredIcon.value = iconName
 
   const colId = singleCollectionId.value
   if (!iconName || !colId) {
@@ -58,22 +67,40 @@ async function onHover(iconName: string | null) {
     return
   }
 
-  // Defer index loading briefly so sweeping across the grid does not trigger work
-  const seq = ++loadSeq
-  hoverTimer = setTimeout(async () => {
+  const load = async (seq: number) => {
     try {
       const idx = await getCollectionSketchIndex(colId, sketchAlgorithm.value, false)
       if (seq !== loadSeq || singleCollectionId.value !== colId)
         return
       collectionIndex.value = idx
-      if (hoveredIcon.value === iconName)
+      if (focusIcon.value === iconName)
         relatedIcons.value = computeRelated(iconName, idx)
     }
     catch {
-      // Ignore fetch/index failures on hover
+      // Ignore fetch/index failures
     }
+  }
+
+  const seq = ++loadSeq
+  if (immediate) {
+    void load(seq)
+    return
+  }
+
+  // Defer index loading briefly so sweeping across the grid does not trigger work
+  hoverTimer = setTimeout(() => {
+    void load(seq)
   }, HOVER_LOAD_DELAY)
 }
+
+function onHover(iconName: string | null) {
+  hoveredIcon.value = iconName
+}
+
+watch(focusIcon, (iconName) => {
+  const immediate = iconName !== null && iconName === selectedIconName.value
+  resolveRelated(iconName, immediate)
+}, { immediate: true })
 
 watch([singleCollectionId, sketchAlgorithm], () => {
   clearTimeout(hoverTimer)
@@ -82,6 +109,8 @@ watch([singleCollectionId, sketchAlgorithm], () => {
   relatedIcons.value = []
   collectionIndex.value = null
   relatedCache.clear()
+  if (selectedIconName.value)
+    resolveRelated(selectedIconName.value, true)
 })
 
 watch(namespace, () => {
@@ -126,6 +155,7 @@ watch([
     :key="namespace"
     :icons="icons.slice(0, max)"
     :selected="bags"
+    :current="current"
     :related="relatedIcons"
     :style="{ fontSize: `${iconSize}px` }"
     :display="listType"

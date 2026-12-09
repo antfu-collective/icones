@@ -54,14 +54,14 @@ const collection = computed(() => collections.find(i => i.id === props.icon.spli
 const color = computed(() => copyPreviewColor.value ? previewColor.value : 'currentColor')
 
 onKeyStroke('ArrowLeft', (e) => {
-  if (!props.icon)
+  if (!props.icon || showHelp.value)
     return
   emit('prev')
   e.preventDefault()
 })
 
 onKeyStroke('ArrowRight', (e) => {
-  if (!props.icon)
+  if (!props.icon || showHelp.value)
     return
   emit('next')
   e.preventDefault()

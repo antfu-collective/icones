@@ -11,6 +11,7 @@ export interface IconSetContext {
   max: Ref<number>
   namespace: ComputedRef<string>
   search: Ref<string>
+  current: Readonly<Ref<string>>
   collectionId: ComputedRef<string>
   sketchMatches: Ref<string[] | null>
   sketchWrap: Ref<SketchWrapSpacer>
