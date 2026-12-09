@@ -1,4 +1,5 @@
 import type { CollectionInfo } from '../data'
+import type { SketchAlgorithm } from '../sketch-match'
 import type { IdCase } from '../utils/case'
 import { idCases } from '../utils/case'
 import { ICON_SIZE_DEFAULT, parseIconSize } from '../utils/icon-size'
@@ -33,6 +34,7 @@ export const drawerCollapsed = useStorage<boolean>('icones-drawer-collapsed', fa
 /** The width of the sidebar of an icon set's page, in px */
 export const drawerWidth = useStorage<number>('icones-drawer-width', 280)
 export const selectedPackageManager = useStorage<string>('icones-package-manager', 'pnpm')
+export const sketchAlgorithm = useStorage<SketchAlgorithm>('icones-sketch-algorithm', 'hybrid')
 
 export const excludedCollectionIds = useStorage<string[]>('icones-excluded-collections', [])
 export const excludedCategories = useStorage<string[]>('icones-excluded-categories', [

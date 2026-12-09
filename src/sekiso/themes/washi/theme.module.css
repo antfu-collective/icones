@@ -242,12 +242,14 @@
   text-align: center;
 }
 
-.settings-themes {
+.settings-themes,
+.settings-matchers {
   justify-content: center;
   grid-template-columns: repeat(auto-fit, minmax(200px, 260px));
 }
 
-.settings-theme {
+.settings-theme,
+.settings-matcher {
   justify-items: center;
   text-align: center;
 }

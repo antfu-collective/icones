@@ -298,11 +298,13 @@
   font-size: 0.875rem;
 }
 
-.settings-themes {
+.settings-themes,
+.settings-matchers {
   gap: 16px;
 }
 
-.settings-theme {
+.settings-theme,
+.settings-matcher {
   gap: 8px;
   padding: 20px;
 
@@ -312,7 +314,8 @@
   }
 }
 
-.settings-theme-name {
+.settings-theme-name,
+.settings-matcher-name {
   font-size: 1rem;
   font-weight: 600;
 }
@@ -967,6 +970,7 @@
 }
 
 .settings-themes,
+.settings-matchers,
 .settings-categories {
   @media (min-width: 1024px) {
     grid-column: 2;

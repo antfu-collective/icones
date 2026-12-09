@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { SettingsCategory, SettingsTheme } from '../sekiso/behavior/settings'
+import type { SketchAlgorithm } from '../sketch-match'
 import { View } from '@sekiso/vue'
 import { categories, collections, isInstalled } from '../data'
 import { themeOrder, themes } from '../sekiso/app'
@@ -8,11 +9,19 @@ import {
   isExcludedCategory,
   isExcludedCollection,
   isFavoritedCollection,
+  sketchAlgorithm,
   themeName,
   toggleExcludedCategory,
   toggleExcludedCollection,
   toggleFavoriteCollection,
 } from '../store'
+
+const SKETCH_ALGORITHMS: readonly SketchAlgorithm[] = [
+  'hybrid',
+  'hog',
+  'distance-grid',
+  'dhash',
+]
 
 /** A few colors of each theme, to preview it by */
 const themeChoices: SettingsTheme[] = themeOrder.map(name => ({
@@ -38,7 +47,10 @@ const options = computed(() => ({
   theme: themeName.value,
   themes: themeChoices,
   categories: settingsCategories.value,
+  sketchAlgorithm: sketchAlgorithm.value,
+  sketchAlgorithms: SKETCH_ALGORITHMS,
   setTheme: (name: string) => themeName.value = name,
+  setSketchAlgorithm: (algo: string) => sketchAlgorithm.value = algo as SketchAlgorithm,
   toggleCategory: toggleExcludedCategory,
   toggleFavorite: toggleFavoriteCollection,
   toggleCollection: toggleExcludedCollection,

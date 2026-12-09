@@ -29,9 +29,12 @@ export const settings = defineBehavior({
     theme: '',
     themes: [] as readonly SettingsTheme[],
     categories: [] as readonly SettingsCategory[],
+    sketchAlgorithm: 'hybrid',
+    sketchAlgorithms: [] as readonly string[],
   },
   ports: {
     setTheme: port<(name: string) => void>(),
+    setSketchAlgorithm: port<(algorithm: string) => void>(),
     toggleCategory: port<(name: string) => void>(),
     toggleFavorite: port<(id: string) => void>(),
     toggleCollection: port<(id: string) => void>(),
@@ -44,6 +47,13 @@ export const settings = defineBehavior({
         'aria-pressed': String(state.theme === part.key),
       }),
       press: ({ api, key }) => api.setTheme(key),
+    }),
+    'matcher': slot<{ value: string }>({
+      props: { value: 'key' },
+      attrs: (state, part) => ({
+        'aria-pressed': String(state.sketchAlgorithm === part.key),
+      }),
+      press: ({ api, key }) => api.setSketchAlgorithm(key),
     }),
     'category-toggle': slot<{ value: string, label: string }>({
       props: { value: 'key', label: 'string' },
@@ -77,6 +87,7 @@ export const settings = defineBehavior({
   agent: {
     actions: [
       'setTheme',
+      'setSketchAlgorithm',
       'toggleCategory',
       'toggleFavorite',
       'toggleCollection',

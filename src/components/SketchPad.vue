@@ -1,31 +1,23 @@
 <script setup lang="ts">
-import type { SketchAlgorithm, SketchIndex, Stroke } from '../sketch-match'
+import type { SketchIndex, Stroke } from '../sketch-match'
 import type { SketchLoadProgress } from '../utils/sketch-search'
 import { IconSetKey } from '../hooks'
 import { matchStrokes } from '../sketch-match'
-import { isDark, recentIconIds, themeName } from '../store'
+import { isDark, recentIconIds, sketchAlgorithm, themeName } from '../store'
 import {
   getCollectionSketchIndex,
   loadAllSketchIndex,
   loadRecentSketchIndex,
 } from '../utils/sketch-search'
 
-const CANVAS_SIZE = 156
+const CANVAS_SIZE = 116
 const MATCH_LIMIT = 150
-
-const ALGORITHMS: { value: SketchAlgorithm, label: string }[] = [
-  { value: 'hybrid', label: 'Hybrid' },
-  { value: 'hog', label: 'HOG' },
-  { value: 'distance-grid', label: 'Distance' },
-  { value: 'dhash', label: 'dHash' },
-]
 
 const { collectionId, sketchMatches } = inject(IconSetKey)!
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const strokes = ref<Stroke[]>([])
 const activeStroke = ref<Stroke | null>(null)
-const algorithm = ref<SketchAlgorithm>('hybrid')
 const mirror = ref(false)
 const rotate = ref(false)
 
@@ -54,11 +46,11 @@ const statusText = computed(() => {
   if (!hasStrokes.value) {
     const total = currentIndex.value?.ids.length ?? 0
     return total > 0
-      ? `Draw a shape to search ${total.toLocaleString()} icons`
-      : 'Draw a shape to search icons'
+      ? `Draw to search ${total.toLocaleString()} icons`
+      : 'Draw to search icons'
   }
   if (lastQueryMs.value != null)
-    return `${matchCount.value} matches in ${lastQueryMs.value.toFixed(1)} ms`
+    return `${matchCount.value} matches · ${lastQueryMs.value.toFixed(1)} ms`
   return ''
 })
 
@@ -97,10 +89,10 @@ function redrawCanvas() {
   const line = styles.getPropertyValue('--k-line').trim() || 'rgba(136, 136, 136, 0.25)'
 
   // Safe-area guide and subtle center crosshairs
-  const inset = 18
+  const inset = 12
   ctx.strokeStyle = line
   ctx.lineWidth = 1
-  ctx.setLineDash([4, 4])
+  ctx.setLineDash([3, 3])
   ctx.strokeRect(inset, inset, CANVAS_SIZE - inset * 2, CANVAS_SIZE - inset * 2)
   ctx.beginPath()
   ctx.moveTo(CANVAS_SIZE / 2, inset)
@@ -110,14 +102,13 @@ function redrawCanvas() {
   ctx.stroke()
   ctx.setLineDash([])
 
-  // Render strokes
   const allStrokes = activeStroke.value
     ? [...strokes.value, activeStroke.value]
     : strokes.value
 
   ctx.strokeStyle = fg
   ctx.fillStyle = fg
-  ctx.lineWidth = 5
+  ctx.lineWidth = 4
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
 
@@ -127,7 +118,7 @@ function redrawCanvas() {
       continue
     if (pts.length === 1) {
       ctx.beginPath()
-      ctx.arc(pts[0].x, pts[0].y, 2.5, 0, Math.PI * 2)
+      ctx.arc(pts[0].x, pts[0].y, 2, 0, Math.PI * 2)
       ctx.fill()
       continue
     }
@@ -243,7 +234,7 @@ async function loadIndexForCurrentScope() {
 
   try {
     if (id === 'all') {
-      const merged = await loadAllSketchIndex(algorithm.value, {
+      const merged = await loadAllSketchIndex(sketchAlgorithm.value, {
         signal,
         onUpdate: (idx, p) => {
           if (signal.aborted)
@@ -258,12 +249,12 @@ async function loadIndexForCurrentScope() {
         currentIndex.value = merged
     }
     else if (id === 'recent') {
-      const idx = await loadRecentSketchIndex(recentIconIds.value, algorithm.value, signal)
+      const idx = await loadRecentSketchIndex(recentIconIds.value, sketchAlgorithm.value, signal)
       if (!signal.aborted)
         currentIndex.value = idx
     }
     else {
-      const idx = await getCollectionSketchIndex(id, algorithm.value, false)
+      const idx = await getCollectionSketchIndex(id, sketchAlgorithm.value, false)
       if (!signal.aborted) {
         currentIndex.value = idx
         progress.value = {
@@ -291,7 +282,7 @@ async function loadIndexForCurrentScope() {
   }
 }
 
-watch([collectionId, algorithm], () => {
+watch([collectionId, sketchAlgorithm], () => {
   void loadIndexForCurrentScope()
 }, { immediate: true })
 
@@ -326,20 +317,18 @@ onUnmounted(() => {
 
 <template>
   <div class="sketch-pad" role="region" aria-label="Draw to search icons">
-    <div class="sketch-canvas-wrap">
-      <canvas
-        ref="canvasRef"
-        class="sketch-canvas"
-        :style="{ width: `${CANVAS_SIZE}px`, height: `${CANVAS_SIZE}px` }"
-        aria-label="Icon sketch canvas"
-        @pointerdown="onPointerDown"
-        @pointermove="onPointerMove"
-        @pointerup="finishStroke"
-        @pointercancel="finishStroke"
-      />
-    </div>
-    <div class="sketch-controls">
-      <div class="sketch-row">
+    <canvas
+      ref="canvasRef"
+      class="sketch-canvas"
+      :style="{ width: `${CANVAS_SIZE}px`, height: `${CANVAS_SIZE}px` }"
+      aria-label="Icon sketch canvas"
+      @pointerdown="onPointerDown"
+      @pointermove="onPointerMove"
+      @pointerup="finishStroke"
+      @pointercancel="finishStroke"
+    />
+    <div class="sketch-side">
+      <div class="sketch-actions">
         <button
           type="button"
           class="sketch-btn"
@@ -378,20 +367,7 @@ onUnmounted(() => {
           @click="rotate = !rotate"
         >
           <span class="sketch-btn-icon i-carbon-rotate-clockwise" aria-hidden="true" />
-          <span>Rotate 90°</span>
-        </button>
-      </div>
-      <div class="sketch-row" role="group" aria-label="Matching algorithm">
-        <span class="sketch-label">Matcher</span>
-        <button
-          v-for="item in ALGORITHMS"
-          :key="item.value"
-          type="button"
-          class="sketch-chip"
-          :aria-pressed="algorithm === item.value"
-          @click="algorithm = item.value"
-        >
-          {{ item.label }}
+          <span>Rotate</span>
         </button>
       </div>
       <p class="sketch-status" aria-live="polite">
@@ -404,10 +380,9 @@ onUnmounted(() => {
 <style scoped>
 .sketch-pad {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
-  padding: 12px 16px;
+  gap: 12px;
+  padding: 8px 12px;
   border: 1px solid var(--k-line);
   border-radius: 0 0 var(--k-radius) var(--k-radius);
   background: var(--k-raised);
@@ -418,12 +393,9 @@ onUnmounted(() => {
   }
 }
 
-.sketch-canvas-wrap {
-  flex: none;
-}
-
 .sketch-canvas {
   display: block;
+  flex: none;
   border: 1px solid var(--k-line);
   border-radius: var(--k-radius);
   background: var(--k-surface);
@@ -433,38 +405,31 @@ onUnmounted(() => {
   user-select: none;
 }
 
-.sketch-controls {
+.sketch-side {
   display: flex;
-  flex: 1 1 220px;
+  flex: 1 1 0;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
-.sketch-row {
+.sketch-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
 
-.sketch-label {
-  margin-right: 4px;
-  color: var(--k-muted);
-  font-size: 0.75rem;
-}
-
-.sketch-btn,
-.sketch-chip {
+.sketch-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
+  gap: 5px;
+  padding: 3px 8px;
   border: 1px solid var(--k-line);
   border-radius: var(--k-radius);
   background: var(--k-surface);
   color: var(--k-fg);
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   line-height: 1.4;
   cursor: pointer;
   transition:
@@ -479,8 +444,7 @@ onUnmounted(() => {
   flex: none;
 }
 
-.sketch-btn:hover:not(:disabled),
-.sketch-chip:hover:not(:disabled) {
+.sketch-btn:hover:not(:disabled) {
   border-color: var(--k-accent);
   color: var(--k-accent);
 }
@@ -490,8 +454,7 @@ onUnmounted(() => {
   cursor: not-allowed;
 }
 
-.sketch-btn[aria-pressed='true'],
-.sketch-chip[aria-pressed='true'] {
+.sketch-btn[aria-pressed='true'] {
   border-color: var(--k-accent);
   background: color-mix(in srgb, var(--k-accent) 12%, var(--k-surface));
   color: var(--k-accent);

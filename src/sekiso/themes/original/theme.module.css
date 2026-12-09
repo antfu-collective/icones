@@ -489,15 +489,18 @@
   font-size: 1rem;
 }
 
-.settings-themes {
+.settings-themes,
+.settings-matchers {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 12px;
   margin-bottom: 32px;
 }
 
-.settings-theme {
+.settings-theme,
+.settings-matcher {
   display: grid;
+  align-content: start;
   gap: 6px;
   padding: 12px;
   font: inherit;
@@ -512,11 +515,13 @@
   gap: 4px;
 }
 
-.settings-theme-name {
+.settings-theme-name,
+.settings-matcher-name {
   font-size: 1.125rem;
 }
 
 .settings-categories {
+  margin-bottom: 32px;
   column-gap: 1em;
   column-count: 1;
 
