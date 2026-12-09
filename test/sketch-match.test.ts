@@ -5,6 +5,7 @@ import {
   buildIndexFromIcons,
   deserializeIndex,
   extractContours,
+  matchById,
   matchIcon,
   matchStrokes,
   mergeIndexes,
@@ -383,5 +384,12 @@ describe('sketch-match on real Iconify sets', () => {
 
     expect(crossMatches[0]).toBe('lucide:heart')
     expect(crossMatches.some(id => id.startsWith('tabler:heart'))).toBe(true)
+
+    // matchById excludes self and finds visually similar icons in the same collection
+    const localIdx = buildIndexFromIconifyJSON(lucide, { algorithm: 'hybrid' })
+    const similar = matchById(localIdx, 'heart', { limit: 8 }).map(m => m.id)
+    expect(similar).not.toContain('heart')
+    expect(similar.length).toBe(8)
+    expect(similar.some(id => id.startsWith('heart-'))).toBe(true)
   })
 })

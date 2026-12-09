@@ -54,6 +54,13 @@ const props = defineProps({
     default: false,
   },
   /**
+   * Icon names (without namespace) visually related to the currently hovered icon.
+   */
+  related: {
+    type: Array as PropType<string[]>,
+    default: () => [],
+  },
+  /**
    * Optional top-right float cutout so icons wrap around an expanded drawing canvas without overlapping.
    */
   wrapSpacer: {
@@ -63,10 +70,12 @@ const props = defineProps({
 })
 const emit = defineEmits<{
   (event: 'select', id: string): void
+  (event: 'hover', id: string | null): void
 }>()
 
 const hasWrapSpacer = computed(() => Boolean(props.wrapSpacer && props.wrapSpacer.width > 0 && props.wrapSpacer.height > 0))
 const selectedSet = computed(() => new Set(props.selected))
+const relatedSet = computed(() => new Set(props.related))
 
 // One shared tooltip for the whole list, instead of one popper per icon
 const hovered = ref<{ name: string, x: number, y: number } | null>(null)
@@ -82,14 +91,18 @@ function onClick(e: MouseEvent) {
 }
 
 function onPointerOver(e: PointerEvent) {
-  if (!props.tooltip || props.display === 'list' || e.pointerType === 'touch')
+  if (e.pointerType === 'touch')
     return
   const item = getItem(e)
   if (!item) {
     hovered.value = null
+    emit('hover', null)
     return
   }
   const name = item.dataset.icon!
+  emit('hover', name)
+  if (!props.tooltip || props.display === 'list')
+    return
   if (hovered.value?.name === name)
     return
   const rect = item.getBoundingClientRect()
@@ -98,6 +111,7 @@ function onPointerOver(e: PointerEvent) {
 
 function hideTooltip() {
   hovered.value = null
+  emit('hover', null)
 }
 
 useEventListener('scroll', hideTooltip, { capture: true, passive: true })
@@ -132,6 +146,7 @@ useEventListener('scroll', hideTooltip, { capture: true, passive: true })
         hasWrapSpacer ? 'inline-flex align-middle' : '',
         spacing,
         selectedSet.has(namespace + icon) ? 'active' : '',
+        relatedSet.has(icon) ? 'related' : '',
       ]"
       :data-icon="icon"
       :aria-label="interactive ? namespace + icon : undefined"
@@ -166,9 +181,27 @@ useEventListener('scroll', hideTooltip, { capture: true, passive: true })
 </template>
 
 <style>
+.icons-item {
+  transition: color 0.15s;
+}
+
 .icons-item:hover,
 .icons-item.active {
   color: var(--k-accent);
+}
+
+.icons-item.related:not(:hover):not(.active) {
+  color: color-mix(in oklch, var(--k-accent) 45%, var(--k-icon));
+}
+
+.icons-item.related:not(:hover):not(.active) .icon-border::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border: 1px solid color-mix(in oklch, var(--k-accent) 26%, transparent);
+  border-radius: 4px;
+  background: color-mix(in oklch, var(--k-accent) 10%, transparent);
+  pointer-events: none;
 }
 
 .icons-tooltip {
