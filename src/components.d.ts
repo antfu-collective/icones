@@ -17,6 +17,7 @@ declare module 'vue' {
     DetailPreview: typeof import('./components/DetailPreview.vue')['default']
     Footer: typeof import('./components/Footer.vue')['default']
     HelpPage: typeof import('./components/HelpPage.vue')['default']
+    HomeCollections: typeof import('./components/HomeCollections.vue')['default']
     Icon: typeof import('./components/Icon.vue')['default']
     IconDetail: typeof import('./components/IconDetail.vue')['default']
     IconGrid: typeof import('./components/IconGrid.vue')['default']

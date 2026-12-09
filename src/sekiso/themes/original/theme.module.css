@@ -1225,6 +1225,46 @@
   }
 }
 
+.collection-collections-panel {
+  margin-bottom: 12px;
+
+  & .home-sections {
+    overflow-y: visible;
+  }
+
+  & .home-section {
+    padding: 0 8px;
+
+    @media (min-width: 768px) {
+      padding: 0 24px;
+    }
+  }
+}
+
+.collection-icons-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 16px;
+  background: var(--k-surface) var(--k-paper) fixed;
+
+  @media (min-width: 768px) {
+    padding: 4px 32px;
+  }
+
+  @media (max-width: 767.9px) {
+    top: var(--header-height);
+  }
+}
+
+.collection-icons-heading,
+.collection-icons-count {
+  margin: 0;
+}
+
 .collection-grid {
   padding: 0 4px;
   text-align: center;

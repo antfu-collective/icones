@@ -675,6 +675,14 @@
     padding-left: 0;
   }
 
+  .collection-collections-panel .home-section {
+    padding-left: 0;
+  }
+
+  .collection-icons-header {
+    padding-left: 0;
+  }
+
   /* The icon's sheet: the words on the left, the preview on the right */
   .detail-panel {
     grid-template-columns: minmax(0, 1fr) 220px;

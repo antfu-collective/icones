@@ -5,6 +5,7 @@ import { h, watchEffect } from 'vue'
 import BagIcons from '../components/BagIcons.vue'
 import CollectionSamples from '../components/CollectionSamples.vue'
 import DetailPreview from '../components/DetailPreview.vue'
+import HomeCollections from '../components/HomeCollections.vue'
 import IconGrid from '../components/IconGrid.vue'
 import NavbarSearch from '../components/NavbarSearch.vue'
 import SharedIcons from '../components/SharedIcons.vue'
@@ -17,6 +18,7 @@ import { createIconesApp, resolveTheme, themes } from './app'
 const outlets = {
   'samples': CollectionSamples,
   'search': NavbarSearch,
+  'home-collections': HomeCollections,
   'icons': IconGrid,
   'sketch-pad': SketchPad,
   'preview': DetailPreview,

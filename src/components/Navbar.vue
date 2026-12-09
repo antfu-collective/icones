@@ -8,7 +8,7 @@ const route = useRoute()
 
 const options = computed(() => ({
   home: route.path === '/',
-  collection: route.path.startsWith('/collection'),
+  collection: route.path === '/' || route.path.startsWith('/collection'),
   dark: isDark.value,
   canToggleDark: canToggleDark.value,
   toggleDark,

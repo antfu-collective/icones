@@ -83,6 +83,14 @@ export const collection = defineBehavior({
     copied: false,
     /** The sketch drawing pad is open. */
     drawOpen: false,
+    /** The page is the index route `/`. */
+    isHome: false,
+    /** Show the collections grid above the icons (used on `/`). */
+    showCollections: false,
+    /** Show the icons grid (always on `/collection/*`; on `/` when searching or drawing). */
+    showIcons: true,
+    /** Whether the icon index is currently loading (for lazy-loaded search on `/`). */
+    iconsLoading: false,
   },
   options: {
     /** The search of icons. The field follows it, ahead of it while the typing goes on. */

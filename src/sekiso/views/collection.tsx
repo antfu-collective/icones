@@ -63,6 +63,10 @@ const COLLECTION_PARTS = {
     'syntax-meaning': 'span.caption',
     'syntax-note': 'span.caption',
     'scroller': 'div',
+    'collections-panel': 'div',
+    'icons-header': 'div',
+    'icons-heading': 'h2.subheading',
+    'icons-count': 'span.caption',
     'grid': 'div',
     'more': 'div',
     'count': 'p.caption',
@@ -77,7 +81,7 @@ export const collectionSearchView = defineView(collection, {
 }, ({ state, input: { place }, t }, s) => (
   <s.Search value={place} data={{ place, draw: state.drawOpen }}>
     <Icon name="search" />
-    <s.Input value={place} label={t('collection.search')} />
+    <s.Input value={place} label={t(state.isHome ? 'collection.searchHome' : 'collection.search')} />
     <s.Clear value={place} label={t('search.clear')}>
       <Icon name="clear" />
     </s.Clear>
@@ -205,14 +209,35 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
             </s.Variants>
           )}
           <s.Scroller>
-            <s.Grid>
-              <Outlet name="icons" />
-            </s.Grid>
-            <s.More>
-              <s.LoadMore>{t('collection.loadMore')}</s.LoadMore>
-              <s.LoadAll>{t('collection.loadAll', { count: state.total - state.shown })}</s.LoadAll>
-            </s.More>
-            <s.Count>{t('home.total', { count: state.total })}</s.Count>
+            {state.showCollections && (
+              <s.CollectionsPanel>
+                <Outlet name="home-collections" />
+              </s.CollectionsPanel>
+            )}
+            {state.showIcons && (
+              <>
+                {state.isHome && (
+                  <s.IconsHeader>
+                    <s.IconsHeading>{t('home.section.icons')}</s.IconsHeading>
+                    {!state.iconsLoading && <s.IconsCount>{state.total}</s.IconsCount>}
+                  </s.IconsHeader>
+                )}
+                {state.iconsLoading
+                  ? <s.Loading>{t('collection.loading')}</s.Loading>
+                  : (
+                      <>
+                        <s.Grid>
+                          <Outlet name="icons" />
+                        </s.Grid>
+                        <s.More>
+                          <s.LoadMore>{t('collection.loadMore')}</s.LoadMore>
+                          <s.LoadAll>{t('collection.loadAll', { count: state.total - state.shown })}</s.LoadAll>
+                        </s.More>
+                        <s.Count>{t('home.total', { count: state.total })}</s.Count>
+                      </>
+                    )}
+              </>
+            )}
             <Embed view={footerView} />
           </s.Scroller>
         </s.Main>

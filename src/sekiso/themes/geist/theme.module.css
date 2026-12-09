@@ -871,6 +871,23 @@
   }
 }
 
+.collection-collections-panel {
+  & .home-section {
+    max-width: none;
+  }
+
+  & .home-section-header {
+    background: var(--k-raised);
+  }
+}
+
+.collection-icons-header {
+  @media (min-width: 768px) {
+    padding: 12px 24px 4px;
+    background: var(--k-raised);
+  }
+}
+
 .collection-grid {
   @media (min-width: 768px) {
     padding: 16px 20px;
