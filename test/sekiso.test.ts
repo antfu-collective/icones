@@ -147,6 +147,17 @@ describe('detail behavior (headless)', () => {
       ['all'],
     ])
   })
+
+  it('switches between copy, download, and install action tabs', () => {
+    const instance = detail({ id: 'detail-tabs', icon: 'lucide:home' })
+    expect(instance.get().activeTab).toBe('copy')
+    instance.api.preview('svg')
+    instance.api.setTab('download')
+    expect(instance.get().activeTab).toBe('download')
+    expect(instance.get().previewing).toBe('')
+    instance.api.setTab('install')
+    expect(instance.get().activeTab).toBe('install')
+  })
 })
 
 describe('bag behavior (headless)', () => {

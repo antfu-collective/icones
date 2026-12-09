@@ -678,7 +678,7 @@
 
 .detail-groups {
   display: grid;
-  gap: 16px;
+  gap: 8px;
 }
 
 .detail-group {
@@ -686,7 +686,7 @@
   gap: 6px;
 
   @media (min-width: 768px) {
-    grid-template-columns: 110px minmax(0, 1fr);
+    grid-template-columns: 96px minmax(0, 1fr);
     align-items: baseline;
   }
 }
@@ -704,14 +704,15 @@
 }
 
 .detail-install {
-  margin-top: 24px;
-  padding-top: 24px;
-  border-top: 1px solid var(--k-line);
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 
 .detail-managers,
 .detail-command {
-  min-width: 420px;
+  min-width: 0;
+  max-width: none;
   border-radius: 8px 8px 0 0;
   background: var(--k-surface);
 }

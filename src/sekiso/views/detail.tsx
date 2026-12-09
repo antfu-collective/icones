@@ -21,10 +21,12 @@ export const detailView = defineView(detail, {
     'bag': 'button.chip',
     'selecting': 'button.chip',
     'copy-color': 'button.chip',
+    'action-tabs': 'div',
+    'action-tab': 'button.tab',
     'snippet': 'button.button',
     'snippet-preview': 'div.popover',
     'download': 'button.button',
-    'link': 'a.button',
+    'link': 'a.link',
     'install-docs': 'a.link',
     'manager': 'button.tab',
     'copy-install': 'button.icon-button',
@@ -34,10 +36,13 @@ export const detailView = defineView(detail, {
     'artwork': 'span',
     'preview-text': 'span.caption',
     'body': 'div',
+    'id-row': 'div',
     'id': 'div',
     'id-text': 'span.code',
-    'meta': 'p.caption',
-    'categories': 'p.caption',
+    'meta-row': 'div.caption',
+    'meta': 'span',
+    'categories': 'span',
+    'links': 'span',
     'chips': 'div',
     'swatch': 'span.swatch',
     'color-text': 'code',
@@ -86,102 +91,116 @@ export const detailView = defineView(detail, {
             </s.Preview>
           </s.Aside>
           <s.Body>
-            <s.Help>{t('detail.help')}</s.Help>
-            <s.Id>
-              <s.IdText>{state.name}</s.IdText>
-              <s.CopyName label={t('detail.copyName')}>
-                <Icon name="copy" />
-              </s.CopyName>
-              <s.CaseToggle label={t('detail.case')}>
-                <Icon name="case" />
-              </s.CaseToggle>
-              <s.Cases>
-                {state.cases.map(item => (
-                  <s.Case key={item.key} value={item.key}>
-                    <Icon name="check" />
-                    {item.label}
-                  </s.Case>
-                ))}
-              </s.Cases>
-            </s.Id>
-            <s.License>{state.license?.title}</s.License>
-            {state.collection && (
-              <s.Meta>
-                {t('detail.collection')}
-                {' '}
-                <s.Collection>{state.collection.name}</s.Collection>
-              </s.Meta>
-            )}
-            {state.categories.length > 0 && (
-              <s.Categories>
-                {t('detail.categories', { count: state.categories.length })}
-                {' '}
-                {state.categories.map(category => (
-                  <s.Category key={category} value={category}>{category}</s.Category>
-                ))}
-              </s.Categories>
-            )}
-            <s.Chips>
-              <s.Bag>
-                <Icon name={state.inBag ? 'bag' : 'add'} />
-                {t(state.inBag ? 'detail.inBag' : 'detail.addToBag')}
-              </s.Bag>
-              <s.Selecting>
-                <Icon name="select" />
-                {t('detail.selecting')}
-              </s.Selecting>
-              <s.CopyColor>
-                <Icon name={state.copyColor ? 'checked' : 'unchecked'} />
-                {t('detail.copyColor')}
-                <s.Swatch vars={{ swatch: state.color }} />
-                <s.ColorText>{state.color}</s.ColorText>
-              </s.CopyColor>
-            </s.Chips>
-            <s.Groups>
-              {state.groups.map(group => (
-                <s.Group key={group.name}>
-                  <s.GroupName>{t(`detail.group.${group.name}`)}</s.GroupName>
-                  <s.GroupItems>
-                    {group.formats.map(format => (
-                      <s.Snippet key={format.type} value={format.type}>
-                        {format.name}
-                        {format.tag && <s.Tag>{format.tag}</s.Tag>}
-                      </s.Snippet>
-                    ))}
-                  </s.GroupItems>
-                </s.Group>
-              ))}
-              <s.Group>
-                <s.GroupName>{t('detail.group.Download')}</s.GroupName>
-                <s.GroupItems>
-                  {state.downloads.map(format => (
-                    <s.Download key={format.type} value={format.type}>
-                      {format.name}
-                      {format.tag && <s.Tag>{format.tag}</s.Tag>}
-                    </s.Download>
+            <s.IdRow>
+              <s.Id>
+                <s.IdText>{state.name}</s.IdText>
+                <s.CopyName label={t('detail.copyName')}>
+                  <Icon name="copy" />
+                </s.CopyName>
+                <s.CaseToggle label={t('detail.case')}>
+                  <Icon name="case" />
+                </s.CaseToggle>
+                <s.Cases>
+                  {state.cases.map(item => (
+                    <s.Case key={item.key} value={item.key}>
+                      <Icon name="check" />
+                      {item.label}
+                    </s.Case>
                   ))}
-                </s.GroupItems>
-              </s.Group>
-              <s.Group>
-                <s.GroupName>{t('detail.group.View')}</s.GroupName>
-                <s.GroupItems>
+                </s.Cases>
+              </s.Id>
+              <s.Chips>
+                <s.Bag>
+                  <Icon name={state.inBag ? 'bag' : 'add'} />
+                  {t(state.inBag ? 'detail.inBag' : 'detail.addToBag')}
+                </s.Bag>
+                <s.Selecting>
+                  <Icon name="select" />
+                  {t('detail.selecting')}
+                </s.Selecting>
+                <s.CopyColor>
+                  <Icon name={state.copyColor ? 'checked' : 'unchecked'} />
+                  {t('detail.copyColor')}
+                  <s.Swatch vars={{ swatch: state.color }} />
+                  <s.ColorText>{state.color}</s.ColorText>
+                </s.CopyColor>
+              </s.Chips>
+            </s.IdRow>
+            <s.MetaRow>
+              <s.License>{state.license?.title}</s.License>
+              {state.collection && (
+                <s.Meta>
+                  {t('detail.collection')}
+                  {' '}
+                  <s.Collection>{state.collection.name}</s.Collection>
+                </s.Meta>
+              )}
+              {state.categories.length > 0 && (
+                <s.Categories>
+                  {state.categories.map(category => (
+                    <s.Category key={category} value={category}>{category}</s.Category>
+                  ))}
+                </s.Categories>
+              )}
+              {state.links.length > 0 && (
+                <s.Links>
                   {state.links.map(link => (
                     <s.Link key={link.name} value={link.name}>{link.name}</s.Link>
                   ))}
-                </s.GroupItems>
-              </s.Group>
-            </s.Groups>
-            <s.SnippetPreview vars={{ x: `${state.previewX}px`, y: `${state.previewY}px` }}>
-              <s.PreviewTitle>
-                {t('detail.preview')}
-                {' '}
-                <s.PreviewHint>{t('detail.previewHint')}</s.PreviewHint>
-              </s.PreviewTitle>
-              <Outlet name="snippet-code" icon={state.icon} type={state.previewing} color={state.copyColor ? state.color : 'currentColor'} />
-            </s.SnippetPreview>
-            {state.packageName !== '' && (
+                </s.Links>
+              )}
+              <s.Help>{t('detail.help')}</s.Help>
+            </s.MetaRow>
+            <s.ActionTabs>
+              <s.ActionTab value="copy">
+                <Icon name="copy" />
+                {t('detail.tab.copy')}
+              </s.ActionTab>
+              <s.ActionTab value="download">
+                <Icon name="download" />
+                {t('detail.tab.download')}
+              </s.ActionTab>
+              {state.packageName !== '' && (
+                <s.ActionTab value="install">
+                  <Icon name="npm" />
+                  {t('detail.tab.install')}
+                </s.ActionTab>
+              )}
+            </s.ActionTabs>
+            {state.activeTab === 'copy' && (
+              <s.Groups>
+                {state.groups.map(group => (
+                  <s.Group key={group.name}>
+                    <s.GroupName>{t(`detail.group.${group.name}`)}</s.GroupName>
+                    <s.GroupItems>
+                      {group.formats.map(format => (
+                        <s.Snippet key={format.type} value={format.type}>
+                          {format.name}
+                          {format.tag && <s.Tag>{format.tag}</s.Tag>}
+                        </s.Snippet>
+                      ))}
+                    </s.GroupItems>
+                  </s.Group>
+                ))}
+              </s.Groups>
+            )}
+            {state.activeTab === 'download' && (
+              <s.Groups>
+                <s.Group>
+                  <s.GroupName>{t('detail.group.Download')}</s.GroupName>
+                  <s.GroupItems>
+                    {state.downloads.map(format => (
+                      <s.Download key={format.type} value={format.type}>
+                        {format.name}
+                        {format.tag && <s.Tag>{format.tag}</s.Tag>}
+                      </s.Download>
+                    ))}
+                  </s.GroupItems>
+                </s.Group>
+              </s.Groups>
+            )}
+            {state.activeTab === 'install' && state.packageName !== '' && (
               <s.Install>
-                <s.InstallDocs>{t('detail.install')}</s.InstallDocs>
                 <s.Managers>
                   {state.managers.map(manager => (
                     <s.Manager key={manager} value={manager}>
@@ -189,6 +208,7 @@ export const detailView = defineView(detail, {
                       <s.ManagerName>{manager}</s.ManagerName>
                     </s.Manager>
                   ))}
+                  <s.InstallDocs>{t('detail.install')}</s.InstallDocs>
                 </s.Managers>
                 <s.Command>
                   <s.Code>
@@ -206,6 +226,14 @@ export const detailView = defineView(detail, {
                 </s.Command>
               </s.Install>
             )}
+            <s.SnippetPreview vars={{ x: `${state.previewX}px`, y: `${state.previewY}px` }}>
+              <s.PreviewTitle>
+                {t('detail.preview')}
+                {' '}
+                <s.PreviewHint>{t('detail.previewHint')}</s.PreviewHint>
+              </s.PreviewTitle>
+              <Outlet name="snippet-code" icon={state.icon} type={state.previewing} color={state.copyColor ? state.color : 'currentColor'} />
+            </s.SnippetPreview>
             <s.Similar>
               <s.SimilarHeader>
                 <s.SimilarTitle>{t('detail.similar.title')}</s.SimilarTitle>

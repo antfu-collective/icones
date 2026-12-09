@@ -40,7 +40,6 @@ export default defineTheme({
     'collection-menu-option': '',
     'detail': '',
     'detail-color-text': '',
-    'detail-group': '',
     'detail-manager-name': '',
     'drawer-list': '',
     'help': '',
