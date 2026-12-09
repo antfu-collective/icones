@@ -108,10 +108,7 @@ export const detailView = defineView(detail, {
           <s.Handle />
           <s.Controls>
             <s.LayoutBox>
-              <s.LayoutToggle
-                label={t('detail.layout')}
-                data={{ docked: state.mode === 'dock' }}
-              >
+              <s.LayoutToggle label={t('detail.layout')}>
                 <Icon name={`panel-${state.direction}`} />
               </s.LayoutToggle>
               <s.LayoutMenu>

@@ -1746,11 +1746,6 @@
   font-size: 1.25rem;
 }
 
-.detail-layout-toggle[data-docked] {
-  color: var(--k-accent);
-  opacity: 1;
-}
-
 .detail-layout-menu {
   top: calc(100% + 4px);
   right: 0;
