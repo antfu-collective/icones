@@ -16,14 +16,14 @@ export interface IconSetContext {
   sketchMatches: Ref<string[] | null>
   sketchWrap: Ref<SketchWrapSpacer>
   canWrapIcons: ComputedRef<boolean>
-  select: (icon: string) => void
+  select: (icon: string, event?: MouseEvent) => void
   loadMore: () => void
 }
 
 export const IconSetKey: InjectionKey<IconSetContext> = Symbol('icon-set')
 
 /** What the outlet of the bag's icons reads from the bag. */
-export const BagSelectKey: InjectionKey<(icon: string) => void> = Symbol('bag-select')
+export const BagSelectKey: InjectionKey<(icon: string, event?: MouseEvent) => void> = Symbol('bag-select')
 
 /** What the similar-icons outlet reads from the icon detail sheet. */
 export const DetailSelectKey: InjectionKey<(icon: string) => void> = Symbol('detail-select')

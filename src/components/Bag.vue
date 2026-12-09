@@ -14,10 +14,10 @@ defineProps<{ open: boolean }>()
 
 const emit = defineEmits<{
   (event: 'close'): void
-  (event: 'select', value: string): void
+  (event: 'select', value: string, mouseEvent?: MouseEvent): void
 }>()
 
-provide(BagSelectKey, icon => emit('select', icon))
+provide(BagSelectKey, (icon, event) => emit('select', icon, event))
 
 const { copy, copied } = useClipboard({ legacy: true })
 

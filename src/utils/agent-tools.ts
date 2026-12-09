@@ -9,8 +9,10 @@ import { matchStrokes } from '../sketch-match'
 import { addToBag, bags, isDeprecatedCollection, removeFromBag } from '../store/localstorage'
 import { themeName } from '../store/theme'
 import { getBagShareUrl } from './bag'
+import { arrayIntersection, arrayUnion } from './filters'
 import { getIconSnippet, SnippetMap } from './icons'
 import { predictWords } from './predict'
+import { parseQueryList } from './query'
 import { findSimilarIcons, getCollectionSketchIndex, loadAllSketchIndex } from './sketch-search'
 
 /**
@@ -137,9 +139,8 @@ function findGroupIcons(groups: Record<string, string[]> | undefined, query: str
     : []
 }
 
-function intersectIds(a: string[], b: string[]) {
-  const set = new Set(b)
-  return a.filter(id => set.has(id))
+function unionGroupIcons(groups: Record<string, string[]> | undefined, queries: readonly string[]): string[] {
+  return arrayUnion(queries.map(query => findGroupIcons(groups, query)))
 }
 
 async function getIconIds({
@@ -149,34 +150,37 @@ async function getIconIds({
   includeDeprecated = false,
 }: {
   collection?: string
-  category?: string
-  variant?: string
+  category?: string | string[]
+  variant?: string | string[]
   includeDeprecated?: boolean
 }) {
+  const categories = parseQueryList(category)
+  const variants = parseQueryList(variant)
+
   if (collection) {
     const info = findCollection(collection)
     const meta = await getCollectionMeta(info.id)
     let names = meta?.icons || []
-    if (category)
-      names = intersectIds(names, findGroupIcons(meta?.categories, category))
-    if (variant)
-      names = intersectIds(names, findGroupIcons(meta?.variants, variant))
+    if (categories.length)
+      names = arrayIntersection(names, unionGroupIcons(meta?.categories, categories))
+    if (variants.length)
+      names = arrayIntersection(names, unionGroupIcons(meta?.variants, variants))
     return names.map(i => `${info.id}:${i}`)
   }
 
-  if (category || variant) {
+  if (categories.length || variants.length) {
     const meta = await getFullMeta()
     const source = includeDeprecated
       ? meta
       : meta.filter(c => !isDeprecatedCollection(c))
-    const categoryIds = category
-      ? findGroupIcons(getAllCollectionCategories(source), category)
+    const categoryIds = categories.length
+      ? unionGroupIcons(getAllCollectionCategories(source), categories)
       : undefined
-    const variantIds = variant
-      ? findGroupIcons(getAllCollectionVariants(source), variant)
+    const variantIds = variants.length
+      ? unionGroupIcons(getAllCollectionVariants(source), variants)
       : undefined
     if (categoryIds && variantIds)
-      return intersectIds(categoryIds, variantIds)
+      return arrayIntersection(categoryIds, variantIds)
     return categoryIds || variantIds || []
   }
 
@@ -229,8 +233,8 @@ export async function searchIcons({
 }: {
   query: string
   collection?: string
-  category?: string
-  variant?: string
+  category?: string | string[]
+  variant?: string | string[]
   limit?: number
   includeDeprecated?: boolean
 }) {
@@ -350,8 +354,26 @@ export function createAgentTools(router: Router): AgentTool[] {
         properties: {
           query: { type: 'string', description: 'Words of the icon name, for example "arrow left" or "home"' },
           collection: { type: 'string', description: 'Collection id to search in, for example "mdi". Omit to search all collections.' },
-          category: { type: 'string', description: 'Optional category filter. In one collection, matches an icon category (e.g. "Navigation"); across all collections, matches a collection category (e.g. "UI 24px", "Logos").' },
-          variant: { type: 'string', description: `Optional variation filter. In one collection, matches a set variant (e.g. "Outline", "Duotone"); across all collections, one of: ${ALL_VARIANT_ORDER.join(', ')}.` },
+          category: {
+            anyOf: [
+              { type: 'string' },
+              {
+                type: 'array',
+                items: { type: 'string' },
+              },
+            ],
+            description: 'Optional category filter (single name, comma-separated names, or array of names). In one collection, matches icon categories (e.g. "Navigation" or ["Navigation", "Arrows"]); across all collections, matches collection categories (e.g. "UI 24px", "Logos").',
+          },
+          variant: {
+            anyOf: [
+              { type: 'string' },
+              {
+                type: 'array',
+                items: { type: 'string' },
+              },
+            ],
+            description: `Optional variation filter (single name, comma-separated names, or array of names). In one collection, matches set variants (e.g. "Outline", "Duotone"); across all collections, any of: ${ALL_VARIANT_ORDER.join(', ')}.`,
+          },
           limit: { type: 'number', description: `Maximum number of icons, 50 by default, ${MAX_LIMIT} at most` },
           includeDeprecated: { type: 'boolean', description: 'Include deprecated icon sets when searching all collections (false by default)' },
         },

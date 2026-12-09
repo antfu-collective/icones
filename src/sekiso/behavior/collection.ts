@@ -50,6 +50,21 @@ function drawerOnLeft(drawer: Element | null): boolean {
   return rect.left + rect.width / 2 < window.innerWidth / 2
 }
 
+function isShiftEvent(event?: Event): boolean {
+  return Boolean(event && 'shiftKey' in event && event.shiftKey)
+}
+
+export function toggleFilterSelection(selected: readonly string[], item: string, multi: boolean): string[] {
+  if (multi) {
+    return selected.includes(item)
+      ? selected.filter(v => v !== item)
+      : [...selected, item]
+  }
+  return selected.length === 1 && selected[0] === item
+    ? []
+    : [item]
+}
+
 /** The menu's choices that are not a way to show the icons. */
 const TASKS: Record<string, CollectionTask> = {
   cache: 'cache',
@@ -64,8 +79,8 @@ export const collection = defineBehavior({
   inputs: {
     collection: null as CollectionView | null,
     loading: false,
-    category: '',
-    variant: '',
+    categories: [] as readonly string[],
+    variants: [] as readonly string[],
     /** How many icons match, and how many show. */
     total: 0,
     shown: 0,
@@ -105,8 +120,8 @@ export const collection = defineBehavior({
   },
   ports: {
     setSearch: port<(search: string) => void>(),
-    setCategory: port<(category: string) => void>(),
-    setVariant: port<(variant: string) => void>(),
+    setCategories: port<(categories: string[]) => void>(),
+    setVariants: port<(variants: string[]) => void>(),
     setSize: port<(size: number) => void>(),
     setList: port<(list: 'grid' | 'list') => void>(),
     setMode: port<(mode: ActiveMode) => void>(),
@@ -134,15 +149,11 @@ export const collection = defineBehavior({
 
     return {
       ...draft,
-      toggleCategory(category: string): void {
-        options().setCategory?.(store.get().category === category
-          ? ''
-          : category)
+      toggleCategory(category: string, multi = false): void {
+        options().setCategories?.(toggleFilterSelection(store.get().categories, category, multi))
       },
-      toggleVariant(variant: string): void {
-        options().setVariant?.(store.get().variant === variant
-          ? ''
-          : variant)
+      toggleVariant(variant: string, multi = false): void {
+        options().setVariants?.(toggleFilterSelection(store.get().variants, variant, multi))
       },
       toggleHelp(open = !store.get().helpOpen): void {
         store.set({ helpOpen: open })
@@ -384,16 +395,16 @@ export const collection = defineBehavior({
     'category': slot<{ value: string }>({
       props: { value: 'key' },
       attrs: (state, part) => ({
-        'aria-pressed': String(state.category === part.key),
+        'aria-pressed': String(state.categories.includes(part.key)),
       }),
-      press: ({ api, key }) => api.toggleCategory(key),
+      press: ({ api, key }, event) => api.toggleCategory(key, isShiftEvent(event)),
     }),
     'variant': slot<{ value: string }>({
       props: { value: 'key' },
       attrs: (state, part) => ({
-        'aria-pressed': String(state.variant === part.key),
+        'aria-pressed': String(state.variants.includes(part.key)),
       }),
-      press: ({ api, key }) => api.toggleVariant(key),
+      press: ({ api, key }, event) => api.toggleVariant(key, isShiftEvent(event)),
     }),
     // The search shows twice: in the page on large screens, in the bar on small ones
     'search': slot<{ value: string }>({

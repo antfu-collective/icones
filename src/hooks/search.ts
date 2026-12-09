@@ -5,31 +5,40 @@ import type { RankTerm } from '../utils/rank'
 import { asyncExtendedMatch, AsyncFzf } from 'fzf'
 import { computed, markRaw, ref, watch } from 'vue'
 import { specialTabs } from '../data'
+import { arrayIntersection, arrayUnion, filterCollectionIcons } from '../utils/filters'
 import { predictWords } from '../utils/predict'
-import { cleanupQuery } from '../utils/query'
+import { cleanupQuery, parseQueryList, serializeQueryList } from '../utils/query'
 import { rankIcons } from '../utils/rank'
+
+export { arrayIntersection, arrayUnion, filterCollectionIcons }
 
 export function useSearch(collection: Ref<CollectionMeta | null>) {
   const route = useRoute()
   const router = useRouter()
 
-  const category = computed({
+  const categories = computed({
     get() {
-      return route.query.category as string || ''
+      return parseQueryList(route.query.category)
     },
-    set(value: string) {
+    set(value: string[]) {
       router.replace({
-        query: cleanupQuery({ ...route.query, category: value }),
+        query: cleanupQuery({
+          ...route.query,
+          category: serializeQueryList(value),
+        }),
       })
     },
   })
-  const variant = computed({
+  const variants = computed({
     get() {
-      return route.query.variant as string || ''
+      return parseQueryList(route.query.variant)
     },
-    set(value: string) {
+    set(value: string[]) {
       router.replace({
-        query: cleanupQuery({ ...route.query, variant: value }),
+        query: cleanupQuery({
+          ...route.query,
+          variant: serializeQueryList(value),
+        }),
       })
     },
   })
@@ -55,16 +64,7 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
     if (!collection.value)
       return []
 
-    return (category.value && variant.value)
-      ? arrayIntersection(
-          collection.value.categories?.[category.value] || [],
-          collection.value.variants?.[variant.value] || [],
-        )
-      : category.value
-        ? (collection.value.categories?.[category.value] || [])
-        : variant.value
-          ? (collection.value.variants?.[variant.value] || [])
-          : collection.value.icons
+    return filterCollectionIcons(collection.value, categories.value, variants.value)
   })
 
   const fzf = computed(() => {
@@ -91,7 +91,7 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
     const sketch = sketchMatches.value
     if (!sketch)
       return textIcons.value
-    if (!search.value && !category.value && !variant.value && collection.value?.id !== 'recent')
+    if (!search.value && !categories.value.length && !variants.value.length && collection.value?.id !== 'recent')
       return sketch
     const allowed = new Set(textIcons.value)
     return sketch.filter(id => allowed.has(id))
@@ -183,8 +183,8 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
   const debouncedSearch = useDebounceFn(runSearch, 200)
 
   watch([
-    category,
-    variant,
+    categories,
+    variants,
     collection,
   ], () => {
     runSearch()
@@ -214,8 +214,8 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
   return {
     collection,
     search,
-    category,
-    variant,
+    categories,
+    variants,
     icons,
     sketchMatches,
   }
@@ -244,9 +244,4 @@ export function getSearchHighlightHTML(
 
   const end = start + search.length
   return `<span class="${baseClass}">${text.slice(0, start)}<b class="${activeClass}">${text.slice(start, end)}</b>${text.slice(end)}</span>`
-}
-
-export function arrayIntersection<T>(a: T[], b: T[]) {
-  const set = new Set(b)
-  return a.filter(i => set.has(i))
 }
