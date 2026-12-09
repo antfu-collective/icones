@@ -18,6 +18,10 @@
   font-size: 1.25rem;
   -webkit-app-region: drag;
 
+  & > .brand + * {
+    margin-inline-start: auto;
+  }
+
   @media (min-width: 768px) {
     gap: 16px;
     padding-block: 16px;
@@ -245,12 +249,6 @@
     font-size: 2.25rem;
     opacity: 0.2;
   }
-}
-
-/* Parts: only what a part alone has, such as its place. */
-
-.navbar-github {
-  margin-left: auto;
 }
 
 /* Home */
