@@ -12,6 +12,7 @@ import HomeCollections from '../components/HomeCollections.vue'
 import IconGrid from '../components/IconGrid.vue'
 import NavbarSearch from '../components/NavbarSearch.vue'
 import SharedIcons from '../components/SharedIcons.vue'
+import SimilarIcons from '../components/SimilarIcons.vue'
 import SketchPad from '../components/SketchPad.vue'
 import SnippetCode from '../components/SnippetCode.vue'
 import { isInstalled } from '../data'
@@ -32,6 +33,7 @@ const outlets = {
   'icons': IconGrid,
   'sketch-pad': SketchPad,
   'preview': DetailPreview,
+  'similar-icons': SimilarIcons,
   'snippet-code': SnippetCode,
   'bag-icons': BagIcons,
   'shared-icons': SharedIcons,

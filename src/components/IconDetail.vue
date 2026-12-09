@@ -1,13 +1,15 @@
 <script setup lang='ts'>
-import type { DetailGroup } from '../sekiso/behavior/detail'
+import type { DetailGroup, SimilarScope } from '../sekiso/behavior/detail'
 import { View } from '@sekiso/vue'
 import { collections, getIconCategories } from '../data'
+import { DetailSelectKey } from '../hooks'
 import { detailView } from '../sekiso/views/detail'
-import { activeMode, copyPreviewColor, getTransformedId, inBag, isDark, preferredCase, previewColor, pushRecentIcon, selectedPackageManager, showHelp, toggleBag } from '../store'
+import { activeMode, copyPreviewColor, favoritedCollectionIds, getTransformedId, inBag, isDark, preferredCase, previewColor, pushRecentIcon, selectedPackageManager, showHelp, toggleBag } from '../store'
 import { idCases } from '../utils/case'
 import { isLowContrast } from '../utils/color'
 import { dataUrlToBlob } from '../utils/dataUrlToBlob'
 import { Download, getIconSnippet, SnippetMap, toComponentName } from '../utils/icons'
+import { cleanupQuery } from '../utils/query'
 
 const props = defineProps<{
   icon: string
@@ -19,7 +21,34 @@ const emit = defineEmits<{
   (event: 'copy', ok: boolean): void
   (event: 'next'): void
   (event: 'prev'): void
+  (event: 'select', icon: string): void
 }>()
+
+const route = useRoute()
+const router = useRouter()
+
+const similarScope = computed<SimilarScope>({
+  get() {
+    const q = route.query.similar
+    if (q === 'all' || q === 'favorites')
+      return q
+    return 'collection'
+  },
+  set(value: SimilarScope) {
+    router.replace({
+      query: cleanupQuery({
+        ...route.query,
+        similar: value === 'collection'
+          ? ''
+          : value,
+      }),
+    })
+  },
+})
+
+provide(DetailSelectKey, (icon: string) => {
+  emit('select', icon)
+})
 
 const collection = computed(() => collections.find(i => i.id === props.icon.split(':')[0]))
 const color = computed(() => copyPreviewColor.value ? previewColor.value : 'currentColor')
@@ -171,6 +200,8 @@ const options = computed(() => {
       ? `@iconify-json/${set.id}`
       : '',
     copied: installCopied.value,
+    similarScope: similarScope.value,
+    hasFavorites: favoritedCollectionIds.value.length > 0,
     close: () => emit('close'),
     copy,
     download,
@@ -181,6 +212,7 @@ const options = computed(() => {
     setColor: (value: string) => previewColor.value = value,
     setCase: (key: string) => preferredCase.value = key as typeof preferredCase.value,
     setManager: (manager: string) => selectedPackageManager.value = manager,
+    setSimilarScope: (scope: SimilarScope) => similarScope.value = scope,
     showHelp: () => showHelp.value = !showHelp.value,
   }
 })

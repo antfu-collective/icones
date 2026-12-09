@@ -1684,6 +1684,46 @@
   }
 }
 
+.detail-similar {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--k-line);
+}
+
+.detail-similar-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.detail-similar-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.detail-similar-scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.detail-similar-scope {
+  font-size: 0.75rem;
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+.detail-similar-list {
+  min-height: 44px;
+}
+
 .detail-install-docs {
   display: block;
   width: fit-content;

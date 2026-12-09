@@ -8,6 +8,8 @@ export interface DetailFormat {
   tag?: string
 }
 
+export type SimilarScope = 'collection' | 'favorites' | 'all'
+
 export interface DetailGroup {
   name: string
   formats: readonly DetailFormat[]
@@ -49,6 +51,10 @@ export const detail = defineBehavior({
     packageName: '',
     /** Something was just copied. */
     copied: false,
+    /** Scope of the similar icons section. */
+    similarScope: 'collection' as SimilarScope,
+    /** Whether the user has any favorited collections. */
+    hasFavorites: false,
   },
   ports: {
     close: port(),
@@ -61,6 +67,7 @@ export const detail = defineBehavior({
     setColor: port<(color: string) => void>(),
     setCase: port<(key: string) => void>(),
     setManager: port<(manager: string) => void>(),
+    setSimilarScope: port<(scope: SimilarScope) => void>(),
     showHelp: port(),
   },
   state: () => ({
@@ -252,6 +259,16 @@ export const detail = defineBehavior({
       attrs: (_state, part) => ({ title: part.props.label }),
       press: ({ api }) => api.copyInstall(),
     }),
+    'similar-scope': slot<{ value: string }>({
+      props: { value: 'key' },
+      attrs: (state, part) => ({
+        'aria-pressed': String(state.similarScope === part.key),
+        'disabled': part.key === 'favorites' && !state.hasFavorites
+          ? ''
+          : undefined,
+      }),
+      press: ({ api, key }) => api.setSimilarScope(key as SimilarScope),
+    }),
     'toast': slot({
       attrs: () => ({ 'aria-live': 'polite' }),
     }),
@@ -267,6 +284,7 @@ export const detail = defineBehavior({
       'setColor',
       'setCase',
       'setManager',
+      'setSimilarScope',
     ],
   },
 })

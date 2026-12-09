@@ -130,6 +130,23 @@ describe('detail behavior (headless)', () => {
     expect(instance.get().previewing).toBe('')
     vi.useRealTimers()
   })
+
+  it('switches the similar icons scope through its port', () => {
+    const setSimilarScope = vi.fn()
+    const instance = detail({
+      id: 'detail-similar',
+      icon: 'lucide:home',
+      similarScope: 'collection',
+      hasFavorites: true,
+      setSimilarScope,
+    })
+    instance.api.setSimilarScope('favorites')
+    instance.api.setSimilarScope('all')
+    expect(setSimilarScope.mock.calls).toEqual([
+      ['favorites'],
+      ['all'],
+    ])
+  })
 })
 
 describe('bag behavior (headless)', () => {

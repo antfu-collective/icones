@@ -56,6 +56,12 @@ export const detailView = defineView(detail, {
     'code-manager': 'span',
     'code-verb': 'span',
     'code-package': 'span',
+    'similar': 'div',
+    'similar-header': 'div',
+    'similar-title': 'h3.caption',
+    'similar-scopes': 'div',
+    'similar-scope': 'button.chip',
+    'similar-list': 'div',
   },
 }, ({ state, t }, s) => (
   <s.Root data={{ open: state.open }}>
@@ -200,6 +206,19 @@ export const detailView = defineView(detail, {
                 </s.Command>
               </s.Install>
             )}
+            <s.Similar>
+              <s.SimilarHeader>
+                <s.SimilarTitle>{t('detail.similar.title')}</s.SimilarTitle>
+                <s.SimilarScopes>
+                  <s.SimilarScope value="collection">{t('detail.similar.collection')}</s.SimilarScope>
+                  <s.SimilarScope value="favorites">{t('detail.similar.favorites')}</s.SimilarScope>
+                  <s.SimilarScope value="all">{t('detail.similar.all')}</s.SimilarScope>
+                </s.SimilarScopes>
+              </s.SimilarHeader>
+              <s.SimilarList>
+                <Outlet name="similar-icons" icon={state.icon} scope={state.similarScope} />
+              </s.SimilarList>
+            </s.Similar>
           </s.Body>
         </>
       )}
