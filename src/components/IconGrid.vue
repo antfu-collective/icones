@@ -33,7 +33,7 @@ const selectedIconName = computed(() => {
 
 const hoveredIcon = ref<string | null>(null)
 const focusIcon = computed(() => hoveredIcon.value ?? selectedIconName.value)
-const relatedIcons = ref<string[]>([])
+const relatedIcons = shallowRef<string[]>([])
 const collectionIndex = shallowRef<SketchIndex | null>(null)
 const relatedCache = new Map<string, string[]>()
 let hoverTimer: ReturnType<typeof setTimeout> | undefined
@@ -57,7 +57,8 @@ function resolveRelated(iconName: string | null, immediate: boolean) {
 
   const colId = singleCollectionId.value
   if (!iconName || !colId) {
-    relatedIcons.value = []
+    if (relatedIcons.value.length)
+      relatedIcons.value = []
     return
   }
 
@@ -135,8 +136,25 @@ function isSentinelNear() {
   return sentinel.value.getBoundingClientRect().top < bottom + LOAD_MARGIN
 }
 
-// The sentinel can stay near after a load, when the icons are small.
-// The observer does not fire again in that case, so measure after the render.
+// Expand `max` in one batch to fill the viewport + margin instead of cascading +100 renders
+function ensureFilled() {
+  if (!sentinel.value || icons.value.length <= max.value)
+    return
+  const rootRect = scrollRoot.value?.getBoundingClientRect()
+  const bottom = rootRect?.bottom ?? window.innerHeight
+  const gap = bottom + LOAD_MARGIN - sentinel.value.getBoundingClientRect().top
+  if (gap <= 0)
+    return
+  const rowH = Math.max(iconSize.value, 20) + 16
+  const width = rootRect?.width ?? window.innerWidth
+  const approxCols = listType.value === 'list'
+    ? Math.max(1, Math.floor(width / 220))
+    : Math.max(1, Math.floor(width / (iconSize.value + 16)))
+  const neededRows = Math.ceil(gap / rowH) + 2
+  const neededIcons = Math.max(100, neededRows * approxCols)
+  loadMore(neededIcons)
+}
+
 watch([
   nearEnd,
   max,
@@ -146,23 +164,26 @@ watch([
     return
   await nextTick()
   if (icons.value.length > max.value && isSentinelNear())
-    loadMore()
+    ensureFilled()
 })
 </script>
 
 <template>
   <Icons
     :key="namespace"
-    :icons="icons.slice(0, max)"
+    :icons="icons"
+    :limit="max"
     :selected="bags"
     :current="current"
     :related="relatedIcons"
+    :icon-size="iconSize"
     :style="{ fontSize: `${iconSize}px` }"
     :display="listType"
     :search="search"
     :namespace="namespace"
     :toggle="activeMode === 'select'"
     :wrap-spacer="sketchWrap"
+    virtual
     @select="select"
     @hover="onHover"
   />

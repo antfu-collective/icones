@@ -34,7 +34,6 @@ function updateFallbackPosition(el: HTMLElement) {
 
 function hidePopover() {
   attrObserver?.disconnect()
-  attrObserver = null
   if (activeEl) {
     activeEl.removeAttribute('data-tooltip-anchor')
     activeEl = null
@@ -58,6 +57,20 @@ const controller = createTooltipController<HTMLElement>({
   onHide: hidePopover,
 })
 
+if (typeof MutationObserver !== 'undefined') {
+  attrObserver = new MutationObserver(() => {
+    if (!activeEl || !activeEl.isConnected) {
+      controller.leave()
+      return
+    }
+    const next = activeEl.dataset.tooltip
+    if (!next)
+      controller.leave()
+    else
+      text.value = next
+  })
+}
+
 function showPopover(el: HTMLElement): boolean {
   if (!el.isConnected)
     return false
@@ -78,18 +91,7 @@ function showPopover(el: HTMLElement): boolean {
     activeEl = el
     el.setAttribute('data-tooltip-anchor', '')
 
-    attrObserver = new MutationObserver(() => {
-      if (!activeEl || !activeEl.isConnected) {
-        controller.leave()
-        return
-      }
-      const next = activeEl.dataset.tooltip
-      if (!next)
-        controller.leave()
-      else
-        text.value = next
-    })
-    attrObserver.observe(el, {
+    attrObserver?.observe(el, {
       attributes: true,
       attributeFilter: ['data-tooltip'],
     })
