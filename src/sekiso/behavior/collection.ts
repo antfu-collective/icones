@@ -17,6 +17,7 @@ export interface CollectionView {
   /** The set is deprecated. */
   hidden?: boolean
   url?: string
+  github?: string
   npm?: string
   author?: string
   license?: { title: string, url: string }
@@ -248,21 +249,17 @@ export const collection = defineBehavior({
         },
       },
     }),
-    'website': slot<{ label: string }>({
-      props: { label: 'string' },
+    'website': slot({
       present: state => Boolean(state.collection?.url),
-      attrs: (state, part) => ({
-        ...external(state.collection?.url ?? ''),
-        'data-tooltip': part.props.label,
-      }),
+      attrs: state => external(state.collection?.url ?? ''),
     }),
-    'npm': slot<{ label: string }>({
-      props: { label: 'string' },
+    'repo': slot({
+      present: state => Boolean(state.collection?.github),
+      attrs: state => external(state.collection?.github ?? ''),
+    }),
+    'npm': slot({
       present: state => Boolean(state.collection?.npm),
-      attrs: (state, part) => ({
-        ...external(state.collection?.npm ?? ''),
-        'data-tooltip': part.props.label,
-      }),
+      attrs: state => external(state.collection?.npm ?? ''),
     }),
     'license': slot({
       present: state => Boolean(state.collection?.license),

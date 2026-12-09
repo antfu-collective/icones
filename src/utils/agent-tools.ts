@@ -9,6 +9,7 @@ import { matchStrokes } from '../sketch-match'
 import { addToBag, bags, isDeprecatedCollection, removeFromBag } from '../store/localstorage'
 import { themeName } from '../store/theme'
 import { getBagShareUrl } from './bag'
+import { resolveCollectionLinks } from './collection-links'
 import { getIconSnippet, SnippetMap } from './icons'
 import { predictWords } from './predict'
 import { findSimilarIcons, getCollectionSketchIndex, loadAllSketchIndex } from './sketch-search'
@@ -111,9 +112,12 @@ export async function getCollection({ id }: { id: string }) {
   const count = (groups?: Record<string, string[]>) => groups
     ? Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, v.length]))
     : undefined
+  const links = resolveCollectionLinks(info)
   return {
     ...summarizeCollection(info),
-    url: info.url,
+    url: links.website,
+    github: links.github,
+    npm: `https://npmx.dev/package/@iconify-json/${info.id}`,
     licenseUrl: info.license?.url,
     page: `${location.origin}/collection/${info.id}`,
     categories: count(meta?.categories),

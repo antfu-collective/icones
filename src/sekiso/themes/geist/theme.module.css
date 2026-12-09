@@ -622,6 +622,8 @@
   & > :not(:empty) + :not(:empty)::before {
     content: '·';
     margin-right: 8px;
+    color: var(--k-muted);
+    pointer-events: none;
   }
 }
 

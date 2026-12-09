@@ -640,7 +640,11 @@
     }
   }
 
-  .collection-links {
+  .collection-author {
+    overflow: visible;
+  }
+
+  .collection-deprecated {
     margin: 10px 0 0;
   }
 

@@ -39,6 +39,7 @@ import {
   toggleBag,
   toggleFavoriteCollection,
 } from '../store'
+import { resolveCollectionLinks } from '../utils/collection-links'
 import { toggleDark } from '../utils/dark'
 import { getIconSnippet } from '../utils/icons'
 import { PackIconFont, PackJsonZip, PackSvgZip } from '../utils/pack'
@@ -267,6 +268,9 @@ const view = computed((): CollectionView | null => {
   const set = collection.value
   if (!set)
     return null
+  const links = isSpecial.value
+    ? {}
+    : resolveCollectionLinks(set)
 
   const rawCategories = set.categories ?? {}
   const rawVariants = set.variants ?? {}
@@ -310,7 +314,8 @@ const view = computed((): CollectionView | null => {
     name: set.name,
     special: isSpecial.value,
     hidden: set.hidden,
-    url: set.url || set.author?.url,
+    url: links.website,
+    github: links.github,
     npm: isSpecial.value
       ? undefined
       : `https://npmx.dev/package/@iconify-json/${set.id}`,
