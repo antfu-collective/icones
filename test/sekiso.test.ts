@@ -2,8 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bag } from '../src/sekiso/behavior/bag'
 import { collection, DRAWER_WIDTH } from '../src/sekiso/behavior/collection'
 import { detail } from '../src/sekiso/behavior/detail'
+import { bindDialog } from '../src/sekiso/behavior/dialog'
 import { drawer, drawerHref } from '../src/sekiso/behavior/drawer'
+import { help, progress } from '../src/sekiso/behavior/help'
 import { home, searchAllHref } from '../src/sekiso/behavior/home'
+import { navbar } from '../src/sekiso/behavior/navbar'
 import { settings } from '../src/sekiso/behavior/settings'
 
 describe('home behavior (headless)', () => {
@@ -208,5 +211,83 @@ describe('settings behavior (headless)', () => {
       toggleCollectionIcons,
     })
     expect(disabled.get().collectionIcons).toBe(false)
+  })
+})
+
+describe('native dialog and tooltip bindings (headless)', () => {
+  it('uses data-tooltip instead of native title on icon buttons', () => {
+    const col = collection({ id: 'col-tip', isHome: true })
+    expect(collection.slots['drawer-toggle'].attrs?.(col.get(), col.part('drawer-toggle', { label: 'Toggle sidebar' }))).toMatchObject({
+      'data-tooltip': 'Toggle sidebar',
+    })
+    expect(collection.slots.menu.attrs?.(col.get(), col.part('menu', { label: 'Menu' }))).toMatchObject({
+      'data-tooltip': 'Menu',
+    })
+
+    const nav = navbar({ id: 'nav-tip', home: false, collection: false })
+    expect(navbar.slots.back.attrs?.(nav.get(), nav.part('back', { label: 'Back' }))).toEqual({
+      'href': '/',
+      'data-tooltip': 'Back',
+    })
+  })
+
+  it('uses native dialog attributes and manual popovers for top-layer toasts', () => {
+    const d = detail({ id: 'detail-dialog', open: true, icon: 'mdi:home' })
+    expect(detail.slots.panel.attrs?.(d.get(), d.part('panel'))).toMatchObject({
+      'aria-label': 'mdi:home',
+      'closedby': 'any',
+    })
+    expect(detail.slots.toast.attrs?.(d.get(), d.part('toast'))).toMatchObject({
+      popover: 'manual',
+    })
+
+    const h = help({ id: 'help-dialog', open: true })
+    expect(help.slots.panel.attrs?.(h.get(), h.part('panel'))).toMatchObject({
+      closedby: 'any',
+    })
+
+    const p = progress({ id: 'progress-pop', active: true, message: 'Packing...' })
+    expect(progress.slots.root.attrs?.(p.get(), p.part('root'))).toMatchObject({
+      popover: 'manual',
+    })
+  })
+
+  it('syncs native dialog showModal/close with store open state', () => {
+    const close = vi.fn()
+    const instance = help({ id: 'help-bind', open: false, close })
+    const listeners = new Map<string, Set<(event: any) => void>>()
+    const fakeDialog = {
+      open: false,
+      isConnected: true,
+      showModal: vi.fn(function (this: { open: boolean }) {
+        this.open = true
+      }),
+      close: vi.fn(function (this: { open: boolean }) {
+        this.open = false
+        listeners.get('close')?.forEach(fn => fn({}))
+      }),
+      addEventListener(type: string, fn: (event: any) => void) {
+        if (!listeners.has(type))
+          listeners.set(type, new Set())
+        listeners.get(type)!.add(fn)
+      },
+      removeEventListener(type: string, fn: (event: any) => void) {
+        listeners.get(type)?.delete(fn)
+      },
+    }
+
+    const cleanup = bindDialog(fakeDialog as unknown as HTMLElement, instance.part('panel').store, () => instance.api.close())
+    expect(fakeDialog.showModal).not.toHaveBeenCalled()
+
+    instance.setOptions({ id: 'help-bind', open: true, close })
+    expect(fakeDialog.showModal).toHaveBeenCalledTimes(1)
+    expect(fakeDialog.open).toBe(true)
+
+    // Native Escape / dismissal fires close while state.open is still true -> notifies api.close()
+    fakeDialog.open = false
+    listeners.get('close')?.forEach(fn => fn({}))
+    expect(close).toHaveBeenCalledTimes(1)
+
+    cleanup()
   })
 })
