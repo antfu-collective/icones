@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { createTooltipController } from '../utils/tooltip'
+
 const tooltipRef = ref<HTMLElement>()
 const text = ref('')
 const fallbackStyle = ref<Record<string, string>>({})
@@ -30,7 +32,7 @@ function updateFallbackPosition(el: HTMLElement) {
   }
 }
 
-function hide() {
+function hidePopover() {
   attrObserver?.disconnect()
   attrObserver = null
   if (activeEl) {
@@ -51,16 +53,21 @@ function hide() {
   }
 }
 
-function show(el: HTMLElement) {
+const controller = createTooltipController<HTMLElement>({
+  onShow: showPopover,
+  onHide: hidePopover,
+})
+
+function showPopover(el: HTMLElement): boolean {
+  if (!el.isConnected)
+    return false
   const label = el.dataset.tooltip
-  if (!label) {
-    hide()
-    return
-  }
+  if (!label)
+    return false
 
   const tip = tooltipRef.value
   if (!tip)
-    return
+    return false
 
   const nextDialog = el.closest<HTMLDialogElement>('dialog[open]')
   const sameEl = activeEl === el
@@ -73,12 +80,12 @@ function show(el: HTMLElement) {
 
     attrObserver = new MutationObserver(() => {
       if (!activeEl || !activeEl.isConnected) {
-        hide()
+        controller.leave()
         return
       }
       const next = activeEl.dataset.tooltip
       if (!next)
-        hide()
+        controller.leave()
       else
         text.value = next
     })
@@ -109,6 +116,7 @@ function show(el: HTMLElement) {
     }
   }
   activeDialog = nextDialog
+  return true
 }
 
 useEventListener(document, 'pointerover', (event: PointerEvent) => {
@@ -116,51 +124,55 @@ useEventListener(document, 'pointerover', (event: PointerEvent) => {
     return
   const el = findAnchor(event.target)
   if (el)
-    show(el)
-  else if (activeEl)
-    hide()
+    controller.enter(el)
+  else
+    controller.leave()
 }, { capture: true, passive: true })
 
 useEventListener(document, 'pointerout', (event: PointerEvent) => {
-  if (!activeEl)
+  if (event.pointerType === 'touch')
+    return
+  const current = controller.current()
+  if (!current)
     return
   const next = findAnchor(event.relatedTarget)
-  if (next === activeEl)
+  if (next === current)
     return
   if (next)
-    show(next)
+    controller.enter(next)
   else
-    hide()
+    controller.leave()
 }, { capture: true, passive: true })
 
 useEventListener(document, 'focusin', (event: FocusEvent) => {
   const el = findAnchor(event.target)
   if (el && el.matches(':focus-visible'))
-    show(el)
+    controller.showImmediate(el)
   else if (activeEl)
-    hide()
+    controller.dismiss()
 }, { capture: true })
 
 useEventListener(document, 'focusout', () => {
   if (activeEl)
-    hide()
+    controller.dismiss()
 }, { capture: true })
 
 useEventListener(document, 'pointerdown', () => {
-  if (activeEl && !activeEl.matches('input[type="range"]'))
-    hide()
+  const current = controller.current()
+  if (!current || !current.matches('input[type="range"]'))
+    controller.dismiss()
 }, { capture: true, passive: true })
 
-useEventListener(document, 'scroll', hide, { capture: true, passive: true })
+useEventListener(document, 'scroll', () => controller.dismiss(), { capture: true, passive: true })
 
-useEventListener(window, 'blur', hide)
+useEventListener(window, 'blur', () => controller.dismiss())
 
 useEventListener(document, 'keydown', (event: KeyboardEvent) => {
-  if (event.key === 'Escape' && activeEl)
-    hide()
+  if (event.key === 'Escape' && controller.current())
+    controller.dismiss()
 }, { capture: true })
 
-onUnmounted(hide)
+onUnmounted(() => controller.dismiss())
 </script>
 
 <template>
