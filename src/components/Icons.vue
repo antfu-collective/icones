@@ -191,17 +191,8 @@ useEventListener('scroll', hideTooltip, { capture: true, passive: true })
 }
 
 .icons-item.related:not(:hover):not(.active) {
-  color: color-mix(in oklch, var(--k-accent) 45%, var(--k-icon));
-}
-
-.icons-item.related:not(:hover):not(.active) .icon-border::after {
-  content: '';
-  position: absolute;
-  inset: -4px;
-  border: 1px solid color-mix(in oklch, var(--k-accent) 26%, transparent);
-  border-radius: 4px;
-  background: color-mix(in oklch, var(--k-accent) 10%, transparent);
-  pointer-events: none;
+  color: color-mix(in oklch, var(--k-accent) 60%, var(--k-icon));
+  color: oklch(from var(--k-accent) l calc(c * 0.78) calc(h + 48));
 }
 
 .icons-tooltip {
