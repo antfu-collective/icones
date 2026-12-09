@@ -1,6 +1,10 @@
 <script setup lang='ts'>
 import { Scope } from '@sekiso/vue'
+import { setupFavoriteCollectionAutoCache } from './data'
 import { footer } from './sekiso/behavior/footer'
+
+const stopFavoriteCache = setupFavoriteCollectionAutoCache()
+onUnmounted(stopFavoriteCache)
 
 const buildDate = new Date(__BUILD_TIME__)
 const time = useDateFormat(buildDate, 'YYYY/MM/DD HH:mm')

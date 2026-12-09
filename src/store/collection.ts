@@ -1,5 +1,6 @@
 import type { CollectionMeta } from '../data'
 import {
+  cacheFavoritedCollections,
   collections,
   downloadAndInstall,
   enabledCollections,
@@ -124,6 +125,7 @@ export async function setCurrentCollection(id: string) {
     loaded.value = true
   }
   else if (id === 'favorited') {
+    void cacheFavoritedCollections()
     await refreshFavoritedCollection()
   }
   else if (id === 'recent') {
