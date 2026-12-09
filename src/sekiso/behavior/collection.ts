@@ -2,6 +2,12 @@ import { defineBehavior, external, link, option, port } from '@sekiso/core/behav
 import { bindPopover } from './dialog'
 import { createDraft } from './draft'
 
+/** A category or variation filter option, with an optional preview icon id (`prefix:name`). */
+export interface FilterOption {
+  name: string
+  icon?: string
+}
+
 /** What the page shows of the open icon set. */
 export interface CollectionView {
   id: string
@@ -14,8 +20,8 @@ export interface CollectionView {
   npm?: string
   author?: string
   license?: { title: string, url: string }
-  categories: readonly string[]
-  variants: readonly string[]
+  categories: readonly FilterOption[]
+  variants: readonly FilterOption[]
 }
 
 /** What a click on an icon does: open it, put it in the bag, or copy its name. */
