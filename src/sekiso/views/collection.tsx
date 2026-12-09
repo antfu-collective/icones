@@ -51,8 +51,7 @@ const COLLECTION_PARTS = {
     'credits': 'div.caption',
     'author': 'span',
     'actions': 'div.toolbar',
-    'cached': 'span.caption',
-    'cached-text': 'span',
+    'cached': 'span.badge',
     'size-box': 'div',
     'size-value': 'span',
     'menu-box': 'span.icon-button',
@@ -160,7 +159,6 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                         }}
                       >
                         <Icon name="cached" />
-                        <s.CachedText>{t('collection.cached')}</s.CachedText>
                       </s.Cached>
                     )}
                   </s.Title>
