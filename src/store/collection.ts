@@ -10,7 +10,7 @@ import {
   isMetaLoaded,
   tryInstallFromLocal,
 } from '../data'
-import { buildFavoritedCollection, getAllCollectionCategories, getAllCollectionVariants } from '../data/all-filters'
+import { buildAllIconsCollection, buildFavoritedCollection } from '../data/all-filters'
 import { isLocalMode } from '../env'
 import { useSearch } from '../hooks'
 import { favoritedCollectionIds, isExcludedCollection, recentIconIds } from './localstorage'
@@ -37,13 +37,7 @@ const allIconsCollection = computed((): CollectionMeta | null => {
   if (!allMeta.value)
     return null
   const active = allMeta.value.filter(c => !isExcludedCollection(c))
-  return {
-    id: 'all',
-    name: 'All',
-    icons: active.flatMap(c => c.icons.map(i => `${c.id}:${i}`)),
-    categories: getAllCollectionCategories(active),
-    variants: getAllCollectionVariants(active),
-  }
+  return markRaw(buildAllIconsCollection(active))
 })
 
 watch(allIconsCollection, (value) => {

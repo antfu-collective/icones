@@ -14,13 +14,13 @@ import {
 
 const { search } = inject(IconSetKey)!
 
-const matchedCollections = ref(enabledCollections.value)
+const matchedCollections = shallowRef(enabledCollections.value)
 
-const fzf = computed(() => new AsyncFzf(enabledCollections.value, {
+const fzf = computed(() => markRaw(new AsyncFzf(enabledCollections.value, {
   casing: 'case-insensitive',
   fuzzy: 'v1',
   selector: v => `${v.name} ${v.id} ${v.category ?? ''} ${v.author?.name ?? ''}`,
-}))
+})))
 
 let searchId = 0
 watch([search, enabledCollections], ([query]) => {
@@ -52,6 +52,38 @@ const recentList = computed(() => {
     .sort((a, b) => index.get(b.id)! - index.get(a.id)!)
 })
 
+const collectionsByCategory = computed(() => {
+  const map = new Map<string, typeof enabledCollections.value>()
+  for (const collection of enabledCollections.value) {
+    if (!collection.category)
+      continue
+    let list = map.get(collection.category)
+    if (!list) {
+      list = []
+      map.set(collection.category, list)
+    }
+    list.push(collection)
+  }
+  return map
+})
+
+const hydratedAllSections = ref(false)
+let hydrateFrame: number | undefined
+
+onMounted(() => {
+  hydrateFrame = requestAnimationFrame(() => {
+    hydrateFrame = requestAnimationFrame(() => {
+      hydrateFrame = undefined
+      hydratedAllSections.value = true
+    })
+  })
+})
+
+onBeforeUnmount(() => {
+  if (hydrateFrame !== undefined)
+    cancelAnimationFrame(hydrateFrame)
+})
+
 const sections = computed<HomeSection[]>(() => {
   if (search.value.trim()) {
     return matchedCollections.value.length > 0
@@ -60,15 +92,31 @@ const sections = computed<HomeSection[]>(() => {
         ]
       : []
   }
-  return [
+  const byCategory = collectionsByCategory.value
+  const all: HomeSection[] = [
     { name: 'Favorites', type: 'favorite', collections: favoritedList.value },
     { name: 'Recent', type: 'recent', collections: recentList.value },
     ...categories.map(category => ({
       name: category,
       type: 'normal' as const,
-      collections: enabledCollections.value.filter(collection => collection.category === category),
+      collections: byCategory.get(category) ?? [],
     })),
   ]
+  if (hydratedAllSections.value)
+    return all
+  // On initial mount, render enough non-empty sections to fill the viewport immediately,
+  // then hydrate the remaining offscreen sections after first paint.
+  const initial: HomeSection[] = []
+  let cardCount = 0
+  for (const section of all) {
+    if (!section.collections.length)
+      continue
+    initial.push(section)
+    cardCount += section.collections.length
+    if (cardCount >= 24)
+      break
+  }
+  return initial
 })
 
 const options = computed(() => ({

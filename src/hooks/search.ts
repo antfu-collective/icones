@@ -3,7 +3,7 @@ import type { Ref } from 'vue'
 import type { CollectionMeta } from '../data'
 import type { RankTerm } from '../utils/rank'
 import { asyncExtendedMatch, AsyncFzf } from 'fzf'
-import { computed, markRaw, ref, watch } from 'vue'
+import { computed, markRaw, shallowRef, watch } from 'vue'
 import { specialTabs } from '../data'
 import { arrayIntersection, arrayUnion, filterCollectionIcons } from '../utils/filters'
 import { predictWords } from '../utils/predict'
@@ -83,8 +83,8 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
     }))
   })
 
-  const textIcons = ref<string[]>([])
-  const sketchMatches = ref<string[] | null>(null)
+  const textIcons = shallowRef<string[]>([])
+  const sketchMatches = shallowRef<string[] | null>(null)
   let controller: AbortController | undefined
 
   const icons = computed(() => {
@@ -98,7 +98,14 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
   })
 
   function filterAll(pattern: string) {
-    return iconSource.value.filter(i => i.includes(pattern))
+    const source = iconSource.value
+    const result: string[] = []
+    for (let i = 0; i < source.length; i++) {
+      const item = source[i]
+      if (item.includes(pattern))
+        result.push(item)
+    }
+    return result
   }
 
   async function find(pattern: string, extended: boolean) {
@@ -180,18 +187,35 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
     }
   }
 
-  const debouncedSearch = useDebounceFn(runSearch, 200)
+  let debounceTimer: ReturnType<typeof setTimeout> | undefined
+
+  function cancelDebouncedSearch() {
+    if (debounceTimer !== undefined) {
+      clearTimeout(debounceTimer)
+      debounceTimer = undefined
+    }
+  }
+
+  function scheduleSearch() {
+    cancelDebouncedSearch()
+    debounceTimer = setTimeout(() => {
+      debounceTimer = undefined
+      void runSearch()
+    }, 200)
+  }
 
   watch([
     categories,
     variants,
     collection,
   ], () => {
-    runSearch()
+    cancelDebouncedSearch()
+    void runSearch()
   })
 
-  watchEffect(() => {
-    if (!search.value) {
+  watch(search, (value) => {
+    if (!value) {
+      cancelDebouncedSearch()
       controller?.abort()
       textIcons.value = iconSource.value
       return
@@ -208,8 +232,8 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
       ])
     }
 
-    debouncedSearch()
-  })
+    scheduleSearch()
+  }, { immediate: true })
 
   return {
     collection,

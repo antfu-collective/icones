@@ -218,8 +218,8 @@ async function onSelect(icon: string, event?: MouseEvent) {
   }
 }
 
-function loadMore() {
-  max.value += 100
+function loadMore(step = 100) {
+  max.value += step
   maxMap.set(namespace.value, max.value)
 }
 
@@ -502,8 +502,40 @@ const drawerItems = computed((): DrawerItem[] => {
   ]
 })
 
+const drawerHydrated = ref(false)
+let drawerHydrateFrame: number | undefined
+
+watch([isDrawerCollapsed, isDesktop], ([collapsed, desktop]) => {
+  if (drawerHydrateFrame !== undefined) {
+    cancelAnimationFrame(drawerHydrateFrame)
+    drawerHydrateFrame = undefined
+  }
+  if (!collapsed && desktop && !drawerHydrated.value) {
+    drawerHydrateFrame = requestAnimationFrame(() => {
+      drawerHydrateFrame = requestAnimationFrame(() => {
+        drawerHydrateFrame = undefined
+        drawerHydrated.value = true
+      })
+    })
+  }
+}, { immediate: true })
+
+onBeforeUnmount(() => {
+  if (drawerHydrateFrame !== undefined)
+    cancelAnimationFrame(drawerHydrateFrame)
+})
+
+const visibleDrawerItems = computed((): DrawerItem[] => {
+  if (isDrawerCollapsed.value || !isDesktop.value)
+    return []
+  const items = drawerItems.value
+  if (drawerHydrated.value || categorySearch.value || items.length <= 30)
+    return items
+  return items.slice(0, 30)
+})
+
 const drawerOptions = computed(() => ({
-  items: drawerItems.value,
+  items: visibleDrawerItems.value,
   current: isHome.value
     ? ''
     : route.path.split('/').slice(-1)[0],

@@ -18,7 +18,7 @@ export interface IconSetContext {
   sketchWrap: Ref<SketchWrapSpacer>
   canWrapIcons: ComputedRef<boolean>
   select: (icon: string, event?: MouseEvent) => void
-  loadMore: () => void
+  loadMore: (step?: number) => void
 }
 
 export const IconSetKey: InjectionKey<IconSetContext> = Symbol('icon-set')

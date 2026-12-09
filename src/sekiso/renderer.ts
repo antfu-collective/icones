@@ -16,7 +16,7 @@ import SharedIcons from '../components/SharedIcons.vue'
 import SimilarIcons from '../components/SimilarIcons.vue'
 import SketchPad from '../components/SketchPad.vue'
 import SnippetCode from '../components/SnippetCode.vue'
-import { isInstalled } from '../data'
+import { ensurePrepacked, isInstalled } from '../data'
 import { DEFAULT_THEME, themeColor, themeName, themeScheme, useCollectionIcons, useCurrentCollection } from '../store'
 import {
   buildUiIconSvg,
@@ -55,6 +55,9 @@ function collectLoadedOverrides(
   const missing = new Set<string>()
 
   for (const [uiIcon, iconId] of Object.entries(mapping) as [UiIconName, string][]) {
+    const colon = iconId.indexOf(':')
+    if (colon > 0)
+      ensurePrepacked(iconId.slice(0, colon))
     const data = getIcon(iconId)
     if (data) {
       const svg = buildUiIconSvg(data)
