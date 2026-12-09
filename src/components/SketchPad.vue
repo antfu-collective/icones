@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import type { Stroke } from '../sketch-match'
+import type { Stroke, StrokePoint } from '../sketch-match'
 import type { SketchIndexSource, SketchLoadProgress } from '../utils/sketch-search'
 import { enabledCollections } from '../data'
 import { IconSetKey } from '../hooks'
 import { matchStrokes } from '../sketch-match'
 import { isDark, isFavoritedCollection, recentIconIds, sketchAlgorithm, themeName } from '../store'
+import { eraseSketchStrokes } from '../utils/sketch-eraser'
 import { decodeSketchQuery, encodeSketchStrokes } from '../utils/sketch-query'
 import {
   getCollectionSketchIndex,
@@ -24,10 +25,15 @@ const canvasRef = ref<HTMLCanvasElement | null>(null)
 // Strokes stored in normalized [0, 1] canvas coordinates so resizing preserves drawings cleanly
 const initialQuery = sketchQuery.value
 let lastSyncedQuery = initialQuery
-const strokes = ref<Stroke[]>(decodeSketchQuery(initialQuery))
-const redoStack = ref<Stroke[]>([])
+const strokes = shallowRef<Stroke[]>(decodeSketchQuery(initialQuery))
+const undoStack = shallowRef<Stroke[][]>([])
+const redoStack = shallowRef<Stroke[][]>([])
 const activeStroke = ref<Stroke | null>(null)
+const eraserActive = shallowRef(false)
 const expanded = ref(false)
+
+let activePointerId: number | null = null
+let eraseDrag: { initialStrokes: Stroke[], lastPoint: StrokePoint } | null = null
 
 const currentIndex = shallowRef<SketchIndexSource | null>(null)
 const loadedScopeKey = ref('')
@@ -54,8 +60,9 @@ const anchorHeight = computed(() => isFloatingWrap.value
   ? 0
   : canvasSize.value)
 const hasStrokes = computed(() => strokes.value.length > 0 || Boolean(activeStroke.value))
-const canUndo = computed(() => strokes.value.length > 0)
+const canUndo = computed(() => undoStack.value.length > 0 || strokes.value.length > 0)
 const canRedo = computed(() => redoStack.value.length > 0)
+const strokeWidth = computed(() => expanded.value ? 6 : 4)
 const favoritedEnabledIds = computed(() =>
   enabledCollections.value
     .filter(c => isFavoritedCollection(c.id))
@@ -166,7 +173,7 @@ function redrawCanvas() {
 
   ctx.strokeStyle = fg
   ctx.fillStyle = fg
-  ctx.lineWidth = expanded.value ? 6 : 4
+  ctx.lineWidth = strokeWidth.value
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
 
@@ -225,23 +232,48 @@ function ensureIndexLoaded() {
 }
 
 function onPointerDown(event: PointerEvent) {
-  if (event.button !== 0 && event.pointerType === 'mouse')
+  if (activePointerId !== null || (event.button !== 0 && event.pointerType === 'mouse'))
     return
   const canvas = canvasRef.value
   if (!canvas)
     return
   event.preventDefault()
-  ensureIndexLoaded()
+  activePointerId = event.pointerId
   canvas.setPointerCapture(event.pointerId)
+  const point = getNormalizedPoint(event)
+  if (eraserActive.value) {
+    eraseDrag = { initialStrokes: strokes.value, lastPoint: point }
+    eraseTo(point)
+    return
+  }
+  ensureIndexLoaded()
   activeStroke.value = {
-    points: [
-      getNormalizedPoint(event),
-    ],
+    points: [point],
   }
   redrawCanvas()
 }
 
+function eraseTo(point: StrokePoint) {
+  if (!eraseDrag)
+    return
+  // The eraser and the ink each contribute half the brush width to the clipping distance.
+  const clipRadius = strokeWidth.value / canvasSize.value
+  const remaining = eraseSketchStrokes(strokes.value, eraseDrag.lastPoint, point, clipRadius)
+  eraseDrag.lastPoint = point
+  if (remaining === strokes.value)
+    return
+  strokes.value = remaining
+  redrawCanvas()
+  throttledMatch()
+}
+
 function onPointerMove(event: PointerEvent) {
+  if (activePointerId !== event.pointerId)
+    return
+  if (eraseDrag) {
+    eraseTo(getNormalizedPoint(event))
+    return
+  }
   if (!activeStroke.value)
     return
   const pt = getNormalizedPoint(event)
@@ -261,51 +293,66 @@ function syncQueryFromStrokes() {
     sketchQuery.value = encoded
 }
 
-function finishStroke(event: PointerEvent) {
-  if (!activeStroke.value)
-    return
-  const canvas = canvasRef.value
-  if (canvas?.hasPointerCapture(event.pointerId))
-    canvas.releasePointerCapture(event.pointerId)
-  strokes.value = [...strokes.value, activeStroke.value]
-  redoStack.value = []
+function resetGesture() {
+  const pointerId = activePointerId
+  activePointerId = null
+  eraseDrag = null
   activeStroke.value = null
+  const canvas = canvasRef.value
+  if (pointerId !== null && canvas?.hasPointerCapture(pointerId))
+    canvas.releasePointerCapture(pointerId)
+}
+
+function updateSketch() {
   redrawCanvas()
   runMatch()
   syncQueryFromStrokes()
+}
+
+function finishGesture(event: PointerEvent) {
+  if (activePointerId !== event.pointerId)
+    return
+  const previous = eraseDrag?.initialStrokes ?? strokes.value
+  if (eraseDrag && event.type === 'pointerup')
+    eraseTo(getNormalizedPoint(event))
+  if (activeStroke.value)
+    strokes.value = [...strokes.value, activeStroke.value]
+  resetGesture()
+  if (previous === strokes.value)
+    return
+  undoStack.value = [...undoStack.value, previous]
+  redoStack.value = []
+  updateSketch()
 }
 
 function undo() {
-  if (!strokes.value.length)
+  if (activePointerId !== null || !canUndo.value)
     return
-  const popped = strokes.value[strokes.value.length - 1]
-  strokes.value = strokes.value.slice(0, -1)
-  redoStack.value = [...redoStack.value, popped]
-  redrawCanvas()
-  runMatch()
-  syncQueryFromStrokes()
+  // Sketches loaded from the URL have no edit history yet.
+  const previous = undoStack.value.at(-1) ?? strokes.value.slice(0, -1)
+  undoStack.value = undoStack.value.slice(0, -1)
+  redoStack.value = [...redoStack.value, strokes.value]
+  strokes.value = previous
+  updateSketch()
 }
 
 function redo() {
-  if (!redoStack.value.length)
+  const next = redoStack.value.at(-1)
+  if (activePointerId !== null || !next)
     return
-  const restored = redoStack.value[redoStack.value.length - 1]
+  undoStack.value = [...undoStack.value, strokes.value]
   redoStack.value = redoStack.value.slice(0, -1)
-  strokes.value = [...strokes.value, restored]
-  redrawCanvas()
-  runMatch()
-  syncQueryFromStrokes()
+  strokes.value = next
+  updateSketch()
 }
 
 function clear() {
+  resetGesture()
+  eraserActive.value = false
   strokes.value = []
+  undoStack.value = []
   redoStack.value = []
-  activeStroke.value = null
-  sketchMatches.value = null
-  lastQueryMs.value = null
-  matchCount.value = 0
-  redrawCanvas()
-  syncQueryFromStrokes()
+  updateSketch()
 }
 
 async function loadIndexForCurrentScope() {
@@ -396,9 +443,10 @@ watch(sketchQuery, (encoded) => {
     return
   lastSyncedQuery = encoded
   const decoded = decodeSketchQuery(encoded)
+  resetGesture()
   strokes.value = decoded
+  undoStack.value = []
   redoStack.value = []
-  activeStroke.value = null
   redrawCanvas()
   if (decoded.length) {
     ensureIndexLoaded()
@@ -441,7 +489,7 @@ watch([
 useEventListener('resize', updateWrapSpacer, { passive: true })
 
 onKeyStroke(['z', 'Z', 'y', 'Y'], (e) => {
-  if (!(e.ctrlKey || e.metaKey))
+  if (activePointerId !== null || !(e.ctrlKey || e.metaKey))
     return
   const el = e.target as HTMLElement | null
   if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)))
@@ -508,18 +556,20 @@ onUnmounted(() => {
       <canvas
         ref="canvasRef"
         class="sketch-canvas"
+        :class="{ 'sketch-canvas-erasing': eraserActive }"
         :style="{ width: `${canvasSize}px`, height: `${canvasSize}px` }"
         aria-label="Icon sketch canvas"
         @pointerdown="onPointerDown"
         @pointermove="onPointerMove"
-        @pointerup="finishStroke"
-        @pointercancel="finishStroke"
+        @pointerup="finishGesture"
+        @pointercancel="finishGesture"
+        @lostpointercapture="finishGesture"
       />
       <div v-if="canUndo || canRedo" class="sketch-history-bar">
         <button
           type="button"
           class="sketch-icon-btn"
-          aria-label="Undo last stroke"
+          aria-label="Undo last edit"
           data-tooltip="Undo (Ctrl+Z)"
           :disabled="!canUndo"
           @click="undo"
@@ -529,7 +579,7 @@ onUnmounted(() => {
         <button
           type="button"
           class="sketch-icon-btn"
-          aria-label="Redo stroke"
+          aria-label="Redo edit"
           data-tooltip="Redo (Ctrl+Shift+Z)"
           :disabled="!canRedo"
           @click="redo"
@@ -537,16 +587,28 @@ onUnmounted(() => {
           <span class="i-carbon-redo" aria-hidden="true" />
         </button>
       </div>
-      <button
-        v-if="hasStrokes"
-        type="button"
-        class="sketch-icon-btn sketch-clear-btn"
-        aria-label="Clear canvas"
-        data-tooltip="Clear"
-        @click="clear"
-      >
-        <span class="i-carbon-trash-can" aria-hidden="true" />
-      </button>
+      <div v-if="hasStrokes || eraserActive" class="sketch-edit-bar">
+        <button
+          type="button"
+          class="sketch-icon-btn"
+          aria-label="Eraser"
+          data-tooltip="Eraser"
+          :aria-pressed="eraserActive"
+          @click="eraserActive = !eraserActive"
+        >
+          <span class="i-carbon-erase" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          class="sketch-icon-btn"
+          aria-label="Clear canvas"
+          data-tooltip="Clear"
+          :disabled="!hasStrokes"
+          @click="clear"
+        >
+          <span class="i-carbon-trash-can" aria-hidden="true" />
+        </button>
+      </div>
       <button
         type="button"
         class="sketch-icon-btn sketch-expand-btn"
@@ -616,13 +678,25 @@ onUnmounted(() => {
   user-select: none;
 }
 
-.sketch-history-bar {
+.sketch-canvas-erasing {
+  cursor: cell;
+}
+
+.sketch-history-bar,
+.sketch-edit-bar {
   position: absolute;
   top: 6px;
-  left: 6px;
   display: flex;
   align-items: center;
   gap: 2px;
+}
+
+.sketch-history-bar {
+  left: 6px;
+}
+
+.sketch-edit-bar {
+  right: 6px;
 }
 
 .sketch-icon-btn {
@@ -658,12 +732,10 @@ onUnmounted(() => {
     font-size: 1rem;
     opacity: 0.7;
   }
-}
 
-.sketch-clear-btn {
-  position: absolute;
-  top: 6px;
-  right: 6px;
+  @media (max-width: 195px) {
+    width: 30px;
+  }
 }
 
 .sketch-expand-btn {

@@ -19,7 +19,7 @@ const FALLBACK_EPSILONS = [
 ]
 export const MAX_ENCODED_SKETCH_LENGTH = 1800
 const MAX_DECODE_LENGTH = 4096
-const MAX_DECODE_STROKES = 256
+const MAX_DECODE_STROKES = Math.floor(MAX_ENCODED_SKETCH_LENGTH / 3)
 const MAX_DECODE_POINTS = 2048
 
 function clamp01(n: number): number {
