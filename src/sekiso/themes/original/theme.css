@@ -26,6 +26,10 @@ html[data-theme].dark {
     display: inline-block;
     flex: none;
     vertical-align: middle;
+
+    & > svg {
+      display: block;
+    }
   }
 
   ::selection {

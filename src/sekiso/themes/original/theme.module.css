@@ -493,7 +493,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 12px;
-  margin-bottom: 32px;
+  margin-bottom: 16px;
 }
 
 .settings-theme {
@@ -514,6 +514,35 @@
 
 .settings-theme-name {
   font-size: 1.125rem;
+}
+
+.settings-collection-icons {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  max-width: 520px;
+  margin-bottom: 32px;
+  padding: 12px;
+  font: inherit;
+
+  & > [data-icon] {
+    margin-top: 2px;
+    font-size: 1.125rem;
+  }
+
+  &[aria-pressed='true'] {
+    box-shadow: 0 0 0 1px var(--k-accent);
+  }
+}
+
+.settings-option-body {
+  display: grid;
+  gap: 4px;
+}
+
+.settings-option-name {
+  font-size: 1rem;
 }
 
 .settings-categories {

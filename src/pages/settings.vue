@@ -12,6 +12,7 @@ import {
   toggleExcludedCategory,
   toggleExcludedCollection,
   toggleFavoriteCollection,
+  useCollectionIcons,
 } from '../store'
 
 /** A few colors of each theme, to preview it by */
@@ -37,8 +38,10 @@ const settingsCategories = computed<SettingsCategory[]>(() => categories.map(cat
 const options = computed(() => ({
   theme: themeName.value,
   themes: themeChoices,
+  collectionIcons: useCollectionIcons.value,
   categories: settingsCategories.value,
   setTheme: (name: string) => themeName.value = name,
+  toggleCollectionIcons: () => useCollectionIcons.value = !useCollectionIcons.value,
   toggleCategory: toggleExcludedCategory,
   toggleFavorite: toggleFavoriteCollection,
   toggleCollection: toggleExcludedCollection,

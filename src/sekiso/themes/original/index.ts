@@ -33,6 +33,7 @@ export default defineTheme({
   slots: {
     'home-search-all-text': '',
     'settings-intro': '',
+    'settings-option-about': '',
     'bag': '',
     'collection-author': '',
     'collection-menu-group': '',
