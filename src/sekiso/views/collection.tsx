@@ -226,48 +226,60 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
               </s.Header>
               {set.categories.length > 0 && (
                 <s.Categories label={t('collection.categories')}>
-                  {set.categories.map(category => (
-                    <s.Category
-                      key={category.name}
-                      value={category.name}
-                      data={{
-                        tooltip: state.category === category.name
+                  {set.categories.map((category) => {
+                    const active = state.categories.includes(category.name)
+                    const tooltip = active
+                      ? (state.categories.length === 1
                           ? t('collection.clearFilter')
-                          : t('collection.filterCategory', { name: category.name }),
-                      }}
-                    >
-                      {category.icon && (
-                        <s.CategoryIcon>
-                          <Outlet name="filter-icon" icon={category.icon} />
-                        </s.CategoryIcon>
-                      )}
-                      {category.name}
-                    </s.Category>
-                  ))}
+                          : t('collection.filterPillSelected', { name: category.name }))
+                      : (state.categories.length > 0
+                          ? t('collection.filterPillAdd', { name: category.name })
+                          : t('collection.filterPill', { name: category.name }))
+                    return (
+                      <s.Category
+                        key={category.name}
+                        value={category.name}
+                        data={{ tooltip }}
+                      >
+                        {category.icon && (
+                          <s.CategoryIcon>
+                            <Outlet name="filter-icon" icon={category.icon} />
+                          </s.CategoryIcon>
+                        )}
+                        {category.name}
+                      </s.Category>
+                    )
+                  })}
                 </s.Categories>
               )}
               <Embed view={collectionSearchView} input={{ place: 'page' }} />
               {set.variants.length > 0 && (
                 <s.Variants label={t('collection.variants')}>
                   <s.VariantsLabel>{t('collection.variants')}</s.VariantsLabel>
-                  {set.variants.map(variant => (
-                    <s.Variant
-                      key={variant.name}
-                      value={variant.name}
-                      data={{
-                        tooltip: state.variant === variant.name
+                  {set.variants.map((variant) => {
+                    const active = state.variants.includes(variant.name)
+                    const tooltip = active
+                      ? (state.variants.length === 1
                           ? t('collection.clearFilter')
-                          : t('collection.filterVariant', { name: variant.name }),
-                      }}
-                    >
-                      {variant.icon && (
-                        <s.VariantIcon>
-                          <Outlet name="filter-icon" icon={variant.icon} />
-                        </s.VariantIcon>
-                      )}
-                      {variant.name}
-                    </s.Variant>
-                  ))}
+                          : t('collection.filterPillSelected', { name: variant.name }))
+                      : (state.variants.length > 0
+                          ? t('collection.filterPillAdd', { name: variant.name })
+                          : t('collection.filterPill', { name: variant.name }))
+                    return (
+                      <s.Variant
+                        key={variant.name}
+                        value={variant.name}
+                        data={{ tooltip }}
+                      >
+                        {variant.icon && (
+                          <s.VariantIcon>
+                            <Outlet name="filter-icon" icon={variant.icon} />
+                          </s.VariantIcon>
+                        )}
+                        {variant.name}
+                      </s.Variant>
+                    )
+                  })}
                 </s.Variants>
               )}
             </s.TopMain>

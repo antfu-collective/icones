@@ -84,7 +84,7 @@ const current = computed({
   },
 })
 
-const { search, icons, category, collection, variant, sketchMatches } = getSearchResults()
+const { search, icons, categories, collection, variants, sketchMatches } = getSearchResults()
 const loading = isCurrentCollectionLoading()
 
 const rawDrawQuery = computed(() => {
@@ -192,7 +192,15 @@ async function copyText(text?: string) {
   return false
 }
 
-async function onSelect(icon: string) {
+async function onSelect(icon: string, event?: MouseEvent) {
+  if (event?.shiftKey) {
+    if (activeMode.value !== 'select')
+      activeMode.value = 'select'
+    if (current.value)
+      current.value = ''
+    toggleBag(icon)
+    return
+  }
   switch (activeMode.value) {
     case 'select':
       toggleBag(icon)
@@ -363,8 +371,8 @@ const options = computed(() => ({
   collection: view.value,
   loading: !isHome.value && (!collection.value || loading.value),
   search: search.value,
-  category: category.value,
-  variant: variant.value,
+  categories: categories.value,
+  variants: variants.value,
   total: icons.value.length,
   shown: Math.min(max.value, icons.value.length),
   cached: Boolean(!isHome.value && id.value && isInstalled(id.value)),
@@ -390,8 +398,8 @@ const options = computed(() => ({
   showIcons: showIcons.value,
   iconsLoading: iconsLoading.value,
   setSearch: (value: string) => search.value = value,
-  setCategory: (value: string) => category.value = value,
-  setVariant: (value: string) => variant.value = value,
+  setCategories: (value: string[]) => categories.value = value,
+  setVariants: (value: string[]) => variants.value = value,
   setSize: (size: number) => iconSize.value = clampIconSize(size),
   setList: (list: 'grid' | 'list') => listType.value = list,
   setMode: (mode: ActiveMode) => activeMode.value = mode,

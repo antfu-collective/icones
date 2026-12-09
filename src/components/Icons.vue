@@ -76,7 +76,7 @@ const props = defineProps({
   },
 })
 const emit = defineEmits<{
-  (event: 'select', id: string): void
+  (event: 'select', id: string, mouseEvent: MouseEvent): void
   (event: 'hover', id: string | null): void
 }>()
 
@@ -91,7 +91,7 @@ function getItem(e: Event) {
 function onClick(e: MouseEvent) {
   const item = getItem(e)
   if (item)
-    emit('select', props.namespace + item.dataset.icon)
+    emit('select', props.namespace + item.dataset.icon, e)
 }
 
 function onPointerOver(e: PointerEvent) {

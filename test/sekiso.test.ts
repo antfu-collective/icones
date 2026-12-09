@@ -70,12 +70,105 @@ describe('collection behavior (headless)', () => {
   })
 
   it('turns a category off when it is picked again', () => {
-    const setCategory = vi.fn()
-    collection({ id: 'a', category: 'Arrows', setCategory }).api.toggleCategory('Arrows')
-    collection({ id: 'b', category: 'Arrows', setCategory }).api.toggleCategory('Media')
-    expect(setCategory.mock.calls).toEqual([
-      [''],
-      ['Media'],
+    const setCategories = vi.fn()
+    collection({
+      id: 'a',
+      categories: ['Arrows'],
+      setCategories,
+    }).api.toggleCategory('Arrows')
+    collection({
+      id: 'b',
+      categories: ['Arrows'],
+      setCategories,
+    }).api.toggleCategory('Media')
+    collection({
+      id: 'c',
+      categories: ['Arrows', 'Media'],
+      setCategories,
+    }).api.toggleCategory('Arrows')
+    expect(setCategories.mock.calls).toEqual([
+      [[]],
+      [
+        ['Media'],
+      ],
+      [
+        ['Arrows'],
+      ],
+    ])
+  })
+
+  it('adds and removes multiple categories and variants when shift-clicked', () => {
+    const setCategories = vi.fn()
+    const setVariants = vi.fn()
+
+    const c1 = collection({
+      id: 'c1',
+      categories: ['Arrows'],
+      setCategories,
+    })
+    const catPart = c1.part('category', { value: 'Media' })
+    const catPress = collection.slots.category.press
+    expect(typeof catPress).toBe('function')
+    if (typeof catPress === 'function') {
+      catPress({
+        api: c1.api,
+        key: 'Media',
+        props: catPart.props,
+        store: catPart.store,
+      } as any, { shiftKey: true } as MouseEvent)
+    }
+
+    const c2 = collection({
+      id: 'c2',
+      categories: ['Arrows', 'Media'],
+      setCategories,
+    })
+    expect(collection.slots.category.attrs?.(c2.get(), c2.part('category', { value: 'Arrows' }))).toEqual({ 'aria-pressed': 'true' })
+    expect(collection.slots.category.attrs?.(c2.get(), c2.part('category', { value: 'Media' }))).toEqual({ 'aria-pressed': 'true' })
+    expect(collection.slots.category.attrs?.(c2.get(), c2.part('category', { value: 'Shapes' }))).toEqual({ 'aria-pressed': 'false' })
+    c2.api.toggleCategory('Arrows', true)
+
+    const v1 = collection({
+      id: 'v1',
+      variants: ['Outline'],
+      setVariants,
+    })
+    const varPart = v1.part('variant', { value: 'Solid' })
+    const varPress = collection.slots.variant.press
+    expect(typeof varPress).toBe('function')
+    if (typeof varPress === 'function') {
+      varPress({
+        api: v1.api,
+        key: 'Solid',
+        props: varPart.props,
+        store: varPart.store,
+      } as any, { shiftKey: true } as MouseEvent)
+    }
+
+    const v2 = collection({
+      id: 'v2',
+      variants: ['Outline', 'Solid'],
+      setVariants,
+    })
+    expect(collection.slots.variant.attrs?.(v2.get(), v2.part('variant', { value: 'Outline' }))).toEqual({ 'aria-pressed': 'true' })
+    expect(collection.slots.variant.attrs?.(v2.get(), v2.part('variant', { value: 'Solid' }))).toEqual({ 'aria-pressed': 'true' })
+    v2.api.toggleVariant('Solid', true)
+
+    expect(setCategories.mock.calls).toEqual([
+      [
+        ['Arrows', 'Media'],
+      ],
+      [
+        ['Media'],
+      ],
+    ])
+    expect(setVariants.mock.calls).toEqual([
+      [
+        ['Outline', 'Solid'],
+      ],
+      [
+        ['Outline'],
+      ],
     ])
   })
 
