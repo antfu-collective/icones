@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { COLLECTION_ICON_OVERRIDES } from '../src/utils/collection-icon-overrides'
 import {
   buildUiIconSvg,
   MIN_COLLECTION_ICON_COVERAGE,
@@ -207,6 +208,43 @@ describe('resolveCollectionUiIcons', () => {
       category: 'Logos',
       icons: FULL_UI_ICON_SET,
     })).toEqual({})
+  })
+
+  it('matches compound style/size variants via normalized-stem matching without false positives', () => {
+    const resolved = resolveCollectionUiIcons(
+      {
+        id: 'custom',
+        icons: [
+          'settings-01-stroke-rounded',
+          'search-02-stroke-rounded',
+          'account-search-01-stroke-rounded',
+          'star-outline-rounded',
+          'star-bold-duotone',
+        ],
+      },
+      { minCoverage: 0 },
+    )
+
+    expect(resolved.settings).toBe('custom:settings-01-stroke-rounded')
+    expect(resolved.search).toBe('custom:search-02-stroke-rounded')
+    expect(resolved.star).toBe('custom:star-outline-rounded')
+    expect(resolved.starred).toBe('custom:star-bold-duotone')
+  })
+
+  it('validates every manual override exists in collection metadata and major sets meet coverage', async () => {
+    for (const [collectionId, overrides] of Object.entries(COLLECTION_ICON_OVERRIDES)) {
+      const { default: meta } = await import(`../public/collections/${collectionId}-meta.json`)
+      const icons: string[] = meta.icons
+      const iconSet = new Set(icons)
+
+      for (const [uiIcon, name] of Object.entries(overrides))
+        expect(iconSet.has(name!), `missing override ${collectionId}.${uiIcon} -> ${name}`).toBe(true)
+
+      const resolved = resolveCollectionUiIcons({ id: collectionId, icons })
+      expect(Object.keys(resolved).length, `${collectionId} should meet 80% coverage`).toBeGreaterThanOrEqual(
+        Math.ceil(OVERRIDABLE_UI_ICON_COUNT * MIN_COLLECTION_ICON_COVERAGE),
+      )
+    }
   })
 })
 

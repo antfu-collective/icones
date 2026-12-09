@@ -1,6 +1,7 @@
 import type { IconifyIcon } from 'iconify-icon'
 import type { icons as schemaIcons } from '../sekiso/schema'
 import { buildIcon } from 'iconify-icon'
+import { COLLECTION_ICON_OVERRIDES } from './collection-icon-overrides'
 
 export type UiIconName = (typeof schemaIcons)[number]
 
@@ -55,6 +56,8 @@ const STANDARD_SUFFIXES = [
   '-1-line',
   '-2-line',
   '-light',
+  '-stroke-rounded',
+  '-stroke-standard',
   '-solid',
   '-filled',
   '-fill',
@@ -73,6 +76,8 @@ const STANDARD_SUFFIXES = [
   '-2-fill',
   '-sharp',
   '-rounded',
+  '-alt',
+  '-remix',
 ] as const
 
 const STANDARD_PREFIXES = [
@@ -85,6 +90,8 @@ const STANDARD_PREFIXES = [
   'ios-',
   'md-',
   'bxs-',
+  'sign-',
+  'mode-',
 ] as const
 
 const OUTLINE_FIRST_SUFFIXES = [
@@ -107,7 +114,9 @@ const OUTLINE_FIRST_SUFFIXES = [
   '-1-line',
   '-2-line',
   '-light',
+  '-stroke-rounded',
   '-o',
+  '-alt',
 ] as const
 
 const FILLED_SUFFIXES = [
@@ -138,6 +147,74 @@ const FILLED_PREFIXES = [
   'sharp-',
 ] as const
 
+const STYLE_TOKENS = new Set([
+  'outline',
+  'outlined',
+  'line',
+  'linear',
+  'regular',
+  'solid',
+  'filled',
+  'fill',
+  'bold',
+  'light',
+  'thin',
+  'duotone',
+  'twotone',
+  'sharp',
+  'rounded',
+  'baseline',
+  'round',
+  'stroke',
+  'standard',
+  'remix',
+  'broken',
+  '24',
+  '20',
+  '16',
+  '12',
+  '01',
+  '02',
+  '1',
+  '2',
+  'o',
+  'lg',
+  'sm',
+  'alt',
+  'bx',
+  'bxs',
+  'bxl',
+  'ios',
+  'md',
+  'ic',
+  'icon',
+])
+
+const OUTLINE_STYLE_TOKENS = new Set([
+  'outline',
+  'outlined',
+  'line',
+  'linear',
+  'regular',
+  'light',
+  'thin',
+  'stroke',
+  'empty',
+  'border',
+  'o',
+])
+
+const FILLED_STYLE_TOKENS = new Set([
+  'filled',
+  'fill',
+  'solid',
+  'bold',
+  'full',
+  'bxs',
+  'duotone',
+  'twotone',
+])
+
 /**
  * Candidate base icon names for each overridable Sekiso UI icon, ordered from
  * most specific to fallback synonyms. Package manager brand logos (`manager-*`)
@@ -151,7 +228,9 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'left-arrow',
     'arrow-narrow-left',
     'arrow-small-left',
+    'arrow-round-left',
     'back',
+    'left',
     'chevron-left',
     'caret-left',
   ],
@@ -163,7 +242,11 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'github-icon',
     'github-original',
     'mark-github',
+    'bxl-github',
     'social-github',
+    'github-one',
+    'github-cat',
+    'octocat',
   ],
   'settings': [
     'settings',
@@ -173,6 +256,7 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'cog',
     'settings-gear',
     'cogwheel',
+    'options',
     'preferences',
   ],
   'light': [
@@ -180,23 +264,31 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'sunny',
     'wb-sunny',
     'light-mode',
+    'mode-light',
     'brightness-high',
     'brightness-7',
+    'brightness',
     'sun-light',
+    'sun-bright',
     'day-sunny',
     'weather-sunny',
+    'light',
   ],
   'dark': [
     'moon',
     'crescent-moon',
     'dark-mode',
+    'mode-dark',
     'weather-night',
     'weather-moon',
     'nightlight',
     'half-moon',
     'moon-stars',
     'moon-clear',
+    'clear-night',
+    'bedtime',
     'night',
+    'dark',
   ],
   'search': [
     'search',
@@ -218,6 +310,8 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'cross',
     'dismiss',
     'cancel',
+    'close-small',
+    'close-one',
   ],
   'help': [
     'help',
@@ -228,13 +322,20 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'question-mark-circle',
     'circle-question',
     'question-mark',
+    'info-circle',
+    'info',
   ],
   'search-all': [
     'corner-down-right',
     'arrow-bend-down-right',
     'direction-right-01',
     'subdirectory-arrow-right',
+    'subdirectory-right',
+    'arrow-turn-down-right',
     'return-down-forward',
+    'return-right',
+    'enter',
+    'arrow-forward',
     'arrow-right',
   ],
   'star': ['star'],
@@ -249,6 +350,7 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'bin',
     'trash-can',
     'wastebasket',
+    'remove',
   ],
   'hidden': [
     'eye-off',
@@ -258,6 +360,16 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'visibility-off',
     'browse-off',
     'eye-invisible',
+    'eye-hide',
+    'hide-eye',
+    'watch-off',
+    'eye-disable',
+    'eye-blocked',
+    'eye-crossed',
+    'preview-close',
+    'preview-close-one',
+    'low-vision',
+    'blind',
     'hide',
   ],
   'visible': [
@@ -266,60 +378,101 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'visibility',
     'browse',
     'eye-open',
+    'eye-opened',
+    'eye-show',
+    'eye-optic',
+    'watch',
+    'preview-open',
     'show',
+    'eyes',
   ],
   'cached': [
     'cloud-check',
     'cloud-done',
     'cloud-auditing',
     'hard-drive-download',
+    'archive-box',
     'archive',
     'database-check',
     'database',
     'cloud-download',
+    'cloud-alt-download',
+    'folder-checked',
+    'hard-drive',
+    'hdd',
     'save',
     'floppy-disk',
   ],
   'deprecated': [
     'ban',
     'prohibit',
+    'prohibition',
     'forbid',
+    'forbid-2',
+    'forbidden',
     'block',
+    'blocked',
     'do-not-disturb',
     'information-disabled',
+    'slash',
+    'circle-slash',
     'alert-triangle',
     'warning',
     'exclamation-triangle',
+    'alert-circle',
+    'warning-circle',
+    'attention-circle',
     'error-warning',
+    'error-circle',
+    'alert',
+    'close-circle',
   ],
   'empty': [
     'search-x',
     'search-off',
     'x-circle',
     'circle-x',
+    'circle-xmark',
     'close-circle',
+    'circle-close',
+    'cross-circled',
+    'times-circle',
+    'cancel-circle',
     'inbox',
     'wind',
     'folder-open',
   ],
   'drawer': [
     'chevron-left',
+    'chevron-back',
     'caret-left',
+    'caret-back',
     'angle-left',
     'nav-arrow-left',
     'arrow-left-s',
     'left',
     'arrow-left',
+    'arrow-back',
   ],
   'website': [
     'external-link',
+    'link-external',
+    'external',
     'arrow-square-out',
     'open-in-new',
     'arrow-top-right-on-square',
     'arrow-up-right-from-square',
     'box-arrow-up-right',
     'external-link-square-alt',
+    'share-box',
+    'export',
+    'launch',
+    'jump',
+    'top-right',
+    'arrow-up-right',
     'globe',
+    'global',
+    'internet',
     'world',
   ],
   'npm': [
@@ -328,8 +481,13 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'brand-npm',
     'package',
     'box',
+    'box-seam',
     'cube',
     'archive-box',
+    'archive',
+    'bundle',
+    'appstore',
+    'inbox',
   ],
   'size': [
     'zoom-in',
@@ -337,18 +495,29 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'magnifier-plus',
     'magnifer-zoom-in',
     'search-plus',
+    'magnify-plus',
     'resize',
     'maximize',
+    'maximize-2',
+    'arrows-maximize',
+    'fullscreen',
+    'expand',
   ],
   'menu': [
     'menu',
+    'menu-burger-horizontal',
+    'burger-classic',
+    'hamburger-button',
     'ellipsis',
+    'ellipsis-h',
+    'ellipsis-v',
     'dots-horizontal',
     'dots-vertical',
     'ellipsis-horizontal',
     'ellipsis-vertical',
     'more-horizontal',
     'more-vertical',
+    'three-dots',
     'more',
     'bars',
     'list',
@@ -360,14 +529,17 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'shopping-cart',
     'cart',
     'briefcase',
+    'backpack',
     'basket',
   ],
   'check': [
     'check',
     'checkmark',
+    'confirm',
     'done',
     'tick',
     'check-mark',
+    'correct',
   ],
   'color': [
     'palette',
@@ -375,14 +547,25 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'swatch',
     'color-swatch',
     'artist-palette',
+    'color-wheel',
+    'color-lens',
+    'color-filter',
+    'bg-colors',
+    'format-painter',
+    'paint-drop',
     'paint-brush',
+    'paintbrush',
+    'paintcan',
+    'symbol-color',
     'brush',
     'eyedropper',
+    'pipette',
     'droplet',
   ],
   'copy': [
     'copy',
     'content-copy',
+    'copy-paste',
     'document-duplicate',
     'duplicate',
     'clipboard',
@@ -391,13 +574,16 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
   ],
   'case': [
     'chevron-up',
+    'chevron-top',
     'caret-up',
+    'caret-top',
     'angle-up',
     'nav-arrow-up',
     'arrow-up-s',
     'keyboard-arrow-up',
     'up',
     'arrow-up',
+    'arrow-top',
   ],
   'add': [
     'plus',
@@ -409,22 +595,42 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'list-checks',
     'list-checked',
     'checklist',
+    'check-list',
+    'check-list-3',
+    'checkbox-list',
     'list-check',
+    'list-select',
+    'task-list',
+    'list-todo',
     'select-all',
     'check-all',
+    'checkmark-done',
+    'check-double',
     'done-all',
+    'checks',
     'tasks',
+    'task',
     'queue-list',
+    'list-bullet',
+    'list-bulleted',
+    'ordered-list',
+    'finished',
   ],
   'checked': [
     'checkbox-checked',
     'check-square',
     'square-check',
+    'checked-box',
     'checkbox-marked',
     'check-box',
+    'confirm-square',
     'checkbox-on',
     'checkbox-circle',
     'check-circle',
+    'circle-check',
+    'checkmark-circle',
+    'check-one',
+    'checkbox',
   ],
   'unchecked': [
     'checkbox-unchecked',
@@ -432,6 +638,11 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'checkbox-blank',
     'check-box-outline-blank',
     'square',
+    'primitive-square',
+    'border',
+    'rectangle',
+    'stop',
+    'box',
     'checkbox',
   ],
   'link': [
@@ -440,6 +651,7 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'chain',
     'hyperlink',
     'paperclip',
+    'attach',
   ],
   'download': [
     'download',
@@ -448,48 +660,150 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'arrow-down-tray',
     'arrow-down-to-line',
     'cloud-download',
+    'cloud-arrow-down',
+    'download-box',
+    'download-cloud',
+    'download-circle',
+    'software-download',
     'get-app',
     'file-download',
+    'import',
   ],
   'font': [
     'type',
     'text-aa',
     'font',
+    'font-size',
     'typography',
     'format-size',
+    'text-size',
+    'text-t',
     'text',
     'letter-t',
+    'a-large-small',
+    'bold',
+    'format-bold',
     'function',
     'case-sensitive',
+    'document-text',
+    'doc-text',
+    'document',
   ],
   'sprite': [
     'layout-grid',
     'apps',
+    'all-application',
+    'applications',
+    'appstore',
     'squares-four',
     'squares-2x2',
     'grid',
     'grid-2x2',
+    'grid-3',
+    'grid-4',
     'view-grid',
+    'view-module',
+    'layout-cells',
+    'dashboard',
+    'darhboard',
     'widgets',
+    'widget',
+    'blocks',
+    'extensions',
     'th-large',
+    'app',
   ],
   'busy': [
     'loader',
     'loader-2',
     'loader-circle',
+    'loader-dots',
+    'loader-lines',
     'circle-notch',
     'circle-dash',
     'spinner',
     'spinner-ios',
+    'loading-loop',
+    'loading-twotone-loop',
     'progress-activity',
     'loading',
     'arrow-path',
+    'arrow-clockwise',
+    'arrow-repeat',
+    'arrows-rotate-right',
+    'rotate-cw',
+    'refresh-cw',
     'refresh',
+    'reload',
+    'retry',
+    'repeat',
     'sync',
+    'loop',
+    'hourglass',
   ],
 }
 
 export const OVERRIDABLE_UI_ICON_COUNT = Object.keys(UI_ICON_CANDIDATES).length
+
+interface StemBucket {
+  regular?: string
+  outline?: string
+  filled?: string
+}
+
+function normalizeStem(name: string): { stem: string, isOutline: boolean, isFilled: boolean } {
+  const parts = name.split('-')
+  const core: string[] = []
+  let isOutline = false
+  let isFilled = false
+
+  for (const part of parts) {
+    if (STYLE_TOKENS.has(part)) {
+      if (OUTLINE_STYLE_TOKENS.has(part))
+        isOutline = true
+      if (FILLED_STYLE_TOKENS.has(part))
+        isFilled = true
+    }
+    else {
+      core.push(part)
+    }
+  }
+
+  return {
+    stem: core.length
+      ? core.join('-')
+      : name,
+    isOutline,
+    isFilled,
+  }
+}
+
+function buildStemIndex(icons: readonly string[]): Map<string, StemBucket> {
+  const index = new Map<string, StemBucket>()
+
+  for (const icon of icons) {
+    const { stem, isOutline, isFilled } = normalizeStem(icon)
+    let bucket = index.get(stem)
+    if (!bucket) {
+      bucket = {}
+      index.set(stem, bucket)
+    }
+    if (isFilled && !isOutline) {
+      if (!bucket.filled || icon.length < bucket.filled.length)
+        bucket.filled = icon
+    }
+    else if (isOutline) {
+      if (!bucket.outline || icon.length < bucket.outline.length)
+        bucket.outline = icon
+    }
+    else {
+      if (!bucket.regular || icon.length < bucket.regular.length)
+        bucket.regular = icon
+    }
+  }
+
+  return index
+}
 
 function findMatchingIcon(
   iconSet: ReadonlySet<string>,
@@ -510,11 +824,38 @@ function findMatchingIcon(
   return undefined
 }
 
+function findNormalizedMatch(
+  stemIndex: ReadonlyMap<string, StemBucket>,
+  candidates: readonly string[],
+  preference: 'standard' | 'outline' | 'filled',
+  disallow?: string,
+): string | undefined {
+  const pickOrder = preference === 'filled'
+    ? (['filled', 'regular', 'outline'] as const)
+    : preference === 'outline'
+      ? (['outline', 'regular', 'filled'] as const)
+      : (['regular', 'outline', 'filled'] as const)
+
+  for (const base of candidates) {
+    const { stem } = normalizeStem(base)
+    const bucket = stemIndex.get(stem)
+    if (!bucket)
+      continue
+    for (const key of pickOrder) {
+      const match = bucket[key]
+      if (match && match !== disallow)
+        return match
+    }
+  }
+  return undefined
+}
+
 /**
  * Resolve matching Iconify icon IDs (`prefix:name`) for each Sekiso UI icon
- * available in the given collection. When matched coverage is below
- * `minCoverage` (80% by default), returns `{}` so the active theme's default
- * icons are used instead of partial overrides.
+ * available in the given collection. Applies curated manual overrides first,
+ * then exact variant matching, then normalized-stem matching. When matched
+ * coverage is below `minCoverage` (80% by default), returns `{}` so the active
+ * theme's default icons are used instead of partial overrides.
  */
 export function resolveCollectionUiIcons(
   collection: CollectionIconSource | null | undefined,
@@ -526,12 +867,20 @@ export function resolveCollectionUiIcons(
   const { minCoverage = MIN_COLLECTION_ICON_COVERAGE } = options
   const iconSet = new Set(collection.icons)
   const logosOnly = collection.category === 'Logos'
+  const manualOverrides = COLLECTION_ICON_OVERRIDES[collection.id]
   const matchedNames: Partial<Record<UiIconName, string>> = {}
+  let stemIndex: Map<string, StemBucket> | undefined
 
   const entries = Object.entries(UI_ICON_CANDIDATES) as [UiIconName, readonly string[]][]
   for (const [uiIcon, candidates] of entries) {
     if (logosOnly && !BRAND_UI_ICONS.has(uiIcon))
       continue
+
+    const manual = manualOverrides?.[uiIcon]
+    if (manual && iconSet.has(manual)) {
+      matchedNames[uiIcon] = manual
+      continue
+    }
 
     let match: string | undefined
     if (uiIcon === 'star')
@@ -542,6 +891,18 @@ export function resolveCollectionUiIcons(
       match = findMatchingIcon(iconSet, candidates, STANDARD_PREFIXES, OUTLINE_FIRST_SUFFIXES, matchedNames.checked)
     else
       match = findMatchingIcon(iconSet, candidates, STANDARD_PREFIXES, STANDARD_SUFFIXES)
+
+    if (!match) {
+      stemIndex ??= buildStemIndex(collection.icons)
+      if (uiIcon === 'star')
+        match = findNormalizedMatch(stemIndex, candidates, 'outline')
+      else if (uiIcon === 'starred')
+        match = findNormalizedMatch(stemIndex, candidates, 'filled', matchedNames.star)
+      else if (uiIcon === 'unchecked')
+        match = findNormalizedMatch(stemIndex, candidates, 'outline', matchedNames.checked)
+      else
+        match = findNormalizedMatch(stemIndex, candidates, 'standard')
+    }
 
     if (match)
       matchedNames[uiIcon] = match
