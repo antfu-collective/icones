@@ -9,7 +9,6 @@ import { buildIndexFromIconifyJSON, mergeIndexes, serializeIndex } from '../src/
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const DEFAULT_COLLECTIONS = [
-  'feather',
   'radix-icons',
   'octicon',
   'heroicons',
@@ -37,13 +36,17 @@ async function main() {
   const algorithm: SketchAlgorithm = algoArg ?? 'hybrid'
   const outArg = args.find(a => a.startsWith('--out='))?.split('=')[1]
   const outPath = path.resolve(process.cwd(), outArg ?? 'public/sketch-index.bin')
-  const jsonDir = path.resolve(__dirname, '../node_modules/@iconify/json/json')
+  const iconifyDir = path.resolve(__dirname, '../node_modules/@iconify/json')
+  const jsonDir = path.join(iconifyDir, 'json')
+  const collectionsMeta = JSON.parse(await fsp.readFile(path.join(iconifyDir, 'collections.json'), 'utf-8')) as Record<string, { hidden?: boolean }>
 
   const t0 = performance.now()
   const indexes = []
   let totalIcons = 0
 
   for (const id of DEFAULT_COLLECTIONS) {
+    if (collectionsMeta[id]?.hidden)
+      continue
     const file = path.join(jsonDir, `${id}.json`)
     if (!fs.existsSync(file))
       continue

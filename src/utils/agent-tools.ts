@@ -4,7 +4,7 @@ import type { SketchAlgorithm, Stroke } from '../sketch-match'
 import { collections, getCollectionMeta, getFullMeta, getIconCategories } from '../data'
 import { themeOrder } from '../sekiso/app'
 import { matchStrokes } from '../sketch-match'
-import { addToBag, bags, removeFromBag } from '../store/localstorage'
+import { addToBag, bags, isDeprecatedCollection, removeFromBag } from '../store/localstorage'
 import { themeName } from '../store/theme'
 import { getBagShareUrl } from './bag'
 import { getIconSnippet, SnippetMap } from './icons'
@@ -75,9 +75,22 @@ function parseIconId(id: string) {
   return `${match[1]}:${match[2]}`
 }
 
-export function listCollections({ query = '', category = '', limit }: { query?: string, category?: string, limit?: number } = {}) {
+export function listCollections({
+  query = '',
+  category = '',
+  limit,
+  includeDeprecated = false,
+}: {
+  query?: string
+  category?: string
+  limit?: number
+  includeDeprecated?: boolean
+} = {}) {
   const words = String(query).toLowerCase().split(/\s+/).filter(Boolean)
-  const matched = collections.filter((c) => {
+  const source = includeDeprecated
+    ? collections
+    : collections.filter(c => !isDeprecatedCollection(c))
+  const matched = source.filter((c) => {
     if (category && c.category?.toLowerCase() !== String(category).toLowerCase())
       return false
     const text = `${c.id} ${c.name} ${c.category} ${c.author?.name}`.toLowerCase()
@@ -85,7 +98,7 @@ export function listCollections({ query = '', category = '', limit }: { query?: 
   })
   return {
     total: matched.length,
-    categories: Array.from(new Set(collections.map(c => c.category).filter(Boolean))),
+    categories: Array.from(new Set(source.map(c => c.category).filter(Boolean))),
     collections: matched.slice(0, clampLimit(limit, 300)).map(summarizeCollection),
   }
 }
@@ -108,15 +121,21 @@ export async function getCollection({ id }: { id: string }) {
 }
 
 let allIconIds: Promise<string[]> | undefined
+let allIconIdsWithDeprecated: Promise<string[]> | undefined
 
-async function getIconIds(collection?: string) {
+async function getIconIds(collection?: string, includeDeprecated = false) {
   if (collection) {
     const info = findCollection(collection)
     const meta = await getCollectionMeta(info.id)
     return (meta?.icons || []).map(i => `${info.id}:${i}`)
   }
+  if (includeDeprecated) {
+    allIconIdsWithDeprecated ??= getFullMeta().then(meta => meta
+      .flatMap(c => c.icons.map(i => `${c.id}:${i}`)))
+    return allIconIdsWithDeprecated
+  }
   allIconIds ??= getFullMeta().then(meta => meta
-    .filter(c => !c.hidden)
+    .filter(c => !isDeprecatedCollection(c))
     .flatMap(c => c.icons.map(i => `${c.id}:${i}`)))
   return allIconIds
 }
@@ -149,11 +168,21 @@ function rank(ids: string[], words: string[]) {
     .map(([id]) => id)
 }
 
-export async function searchIcons({ query, collection, limit }: { query: string, collection?: string, limit?: number }) {
+export async function searchIcons({
+  query,
+  collection,
+  limit,
+  includeDeprecated = false,
+}: {
+  query: string
+  collection?: string
+  limit?: number
+  includeDeprecated?: boolean
+}) {
   const words = String(query || '').trim().toLowerCase().split(/[\s:]+/).filter(Boolean)
   if (!words.length)
     throw new Error('The query is empty.')
-  const ids = await getIconIds(collection || undefined)
+  const ids = await getIconIds(collection || undefined, includeDeprecated)
   const results = rank(matchWords(ids, words), words)
 
   // Add the matches of related words from the search model, after the direct matches
@@ -225,13 +254,14 @@ export function createAgentTools(router: Router): AgentTool[] {
     {
       name: 'list_collections',
       title: 'List icon collections',
-      description: 'List the icon collections (icon sets) of Icônes, like Material Design Icons (mdi) or Carbon (carbon). Filter by words in the id, name, category or author.',
+      description: 'List the icon collections (icon sets) of Icônes, like Material Design Icons (mdi) or Carbon (carbon). Excludes deprecated icon sets by default. Filter by words in the id, name, category or author.',
       inputSchema: {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Words to match, for example "material" or "brand"' },
           category: { type: 'string', description: 'Exact category name, for example "Material" or "Brands / Social"' },
           limit: { type: 'number', description: 'Maximum number of collections, 300 by default' },
+          includeDeprecated: { type: 'boolean', description: 'Include deprecated icon sets (false by default)' },
         },
       },
       annotations: { readOnlyHint: true },
@@ -254,13 +284,14 @@ export function createAgentTools(router: Router): AgentTool[] {
     {
       name: 'search_icons',
       title: 'Search icons',
-      description: 'Search icons by name across all collections, or in one collection. Returns icon ids in the "prefix:name" form, best matches first. Matches of related words (synonyms) come after the direct matches.',
+      description: 'Search icons by name across all collections, or in one collection. Excludes deprecated icon sets by default when searching all collections. Returns icon ids in the "prefix:name" form, best matches first. Matches of related words (synonyms) come after the direct matches.',
       inputSchema: {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Words of the icon name, for example "arrow left" or "home"' },
           collection: { type: 'string', description: 'Collection id to search in, for example "mdi". Omit to search all collections.' },
           limit: { type: 'number', description: `Maximum number of icons, 50 by default, ${MAX_LIMIT} at most` },
+          includeDeprecated: { type: 'boolean', description: 'Include deprecated icon sets when searching all collections (false by default)' },
         },
         required: ['query'],
       },

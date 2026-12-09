@@ -119,6 +119,7 @@ async function writeAgentFiles(collections: any[]) {
   }))
   await writeJSON(path.join(out, 'collections.json'), index)
 
+  const active = index.filter(c => !c.deprecated)
   const list = collections
     .filter(c => !c.hidden)
     .map(c => `- [${c.name}](${SITE}/collections/${c.id}-meta.json): \`${c.id}\`, ${c.total} icons, ${c.license?.title || 'unknown license'}`)
@@ -126,7 +127,7 @@ async function writeAgentFiles(collections: any[]) {
 
   const llms = `# Icônes
 
-> Icônes is an icon explorer for ${index.length} open source icon sets (${index.reduce((sum, c) => sum + (c.total || 0), 0).toLocaleString('en-US')} icons), powered by Iconify. Every icon has an id in the form \`prefix:name\`, for example \`mdi:home\`. The prefix is the id of the icon set.
+> Icônes is an icon explorer for ${active.length} open source icon sets (${active.reduce((sum, c) => sum + (c.total || 0), 0).toLocaleString('en-US')} icons), powered by Iconify. Every icon has an id in the form \`prefix:name\`, for example \`mdi:home\`. The prefix is the id of the icon set. Deprecated icon sets are hidden by default and excluded from collection and icon search.
 
 ## Use the website
 
