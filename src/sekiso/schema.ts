@@ -55,6 +55,7 @@ export const icons = [
   'format-jsx',
   'format-vue',
   'format-react',
+  'format-react-ts',
   'format-svelte',
   'format-qwik',
   'format-solid',

@@ -14,7 +14,7 @@ const FORMAT_ICONS: Record<string, FormatIconName> = {
   'vue': 'format-vue',
   'vue-ts': 'format-vue',
   'jsx': 'format-react',
-  'tsx': 'format-react',
+  'tsx': 'format-react-ts',
   'svelte': 'format-svelte',
   'qwik': 'format-qwik',
   'solid': 'format-solid',

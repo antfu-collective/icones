@@ -1700,6 +1700,16 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+
+  /* Catppuccin icons use pastel Macchiato strokes; deepen slightly on light backgrounds */
+  & > :first-child {
+    filter: brightness(0.75) saturate(1.3);
+  }
+}
+
+:global(.dark) .detail-snippet > :first-child,
+:global(.dark) .detail-download > :first-child {
+  filter: none;
 }
 
 .detail-snippet-preview {
