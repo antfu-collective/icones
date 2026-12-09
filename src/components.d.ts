@@ -15,6 +15,7 @@ declare module 'vue' {
     BagIcons: typeof import('./components/BagIcons.vue')['default']
     CollectionSamples: typeof import('./components/CollectionSamples.vue')['default']
     DetailPreview: typeof import('./components/DetailPreview.vue')['default']
+    FilterIcon: typeof import('./components/FilterIcon.vue')['default']
     Footer: typeof import('./components/Footer.vue')['default']
     HelpPage: typeof import('./components/HelpPage.vue')['default']
     HomeCollections: typeof import('./components/HomeCollections.vue')['default']

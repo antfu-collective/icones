@@ -57,8 +57,10 @@ const COLLECTION_PARTS = {
     'size-value': 'span',
     'menu-box': 'span.icon-button',
     'categories': 'div',
+    'category-icon': 'span',
     'variants': 'div',
     'variants-label': 'span.caption',
+    'variant-icon': 'span',
     'help-box': 'span',
     'syntax': 'span',
     'syntax-row': 'span',
@@ -200,7 +202,14 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
               {set.categories.length > 0 && (
                 <s.Categories label={t('collection.categories')}>
                   {set.categories.map(category => (
-                    <s.Category key={category} value={category}>{category}</s.Category>
+                    <s.Category key={category.name} value={category.name}>
+                      {category.icon && (
+                        <s.CategoryIcon>
+                          <Outlet name="filter-icon" icon={category.icon} />
+                        </s.CategoryIcon>
+                      )}
+                      {category.name}
+                    </s.Category>
                   ))}
                 </s.Categories>
               )}
@@ -209,7 +218,14 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                 <s.Variants label={t('collection.variants')}>
                   <s.VariantsLabel>{t('collection.variants')}</s.VariantsLabel>
                   {set.variants.map(variant => (
-                    <s.Variant key={variant} value={variant}>{variant}</s.Variant>
+                    <s.Variant key={variant.name} value={variant.name}>
+                      {variant.icon && (
+                        <s.VariantIcon>
+                          <Outlet name="filter-icon" icon={variant.icon} />
+                        </s.VariantIcon>
+                      )}
+                      {variant.name}
+                    </s.Variant>
                   ))}
                 </s.Variants>
               )}

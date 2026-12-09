@@ -8,6 +8,7 @@ import { h, shallowRef, watchEffect } from 'vue'
 import BagIcons from '../components/BagIcons.vue'
 import CollectionSamples from '../components/CollectionSamples.vue'
 import DetailPreview from '../components/DetailPreview.vue'
+import FilterIcon from '../components/FilterIcon.vue'
 import HomeCollections from '../components/HomeCollections.vue'
 import IconGrid from '../components/IconGrid.vue'
 import NavbarSearch from '../components/NavbarSearch.vue'
@@ -28,6 +29,7 @@ import { createIconesApp, resolveTheme, themes } from './app'
 /** The framework-native components the views place by name, with `<Outlet>`. */
 const outlets = {
   'samples': CollectionSamples,
+  'filter-icon': FilterIcon,
   'search': NavbarSearch,
   'home-collections': HomeCollections,
   'icons': IconGrid,

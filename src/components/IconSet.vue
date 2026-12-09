@@ -1,8 +1,14 @@
 <script setup lang='ts'>
-import type { ActiveMode, CollectionTask, CollectionView } from '../sekiso/behavior/collection'
+import type { ActiveMode, CollectionTask, CollectionView, FilterOption } from '../sekiso/behavior/collection'
 import type { DrawerItem } from '../sekiso/behavior/drawer'
 import { Scope, View } from '@sekiso/vue'
-import { cacheCollection, categorySearch, downloadAndInstall, filteredCollections, isInstalled, sortedCollectionsInfo, specialTabs } from '../data'
+import { cacheCollection, categorySearch, downloadAndInstall, enabledCollections, filteredCollections, isInstalled, sortedCollectionsInfo, specialTabs } from '../data'
+import {
+  pickAllCategoryPreviewIcon,
+  pickAllVariantPreviewIcon,
+  pickCategoryPreviewIcon,
+  pickVariantPreviewIcons,
+} from '../data/all-filters'
 import { isLocalMode } from '../env'
 import { IconSetKey } from '../hooks'
 import { collection as collectionPrimitive } from '../sekiso/behavior/collection'
@@ -267,6 +273,44 @@ const view = computed((): CollectionView | null => {
   const set = collection.value
   if (!set)
     return null
+
+  const rawCategories = set.categories ?? {}
+  const rawVariants = set.variants ?? {}
+  const isAll = set.id === 'all'
+
+  let categories: FilterOption[]
+  let variants: FilterOption[]
+
+  if (isAll) {
+    const active = enabledCollections.value
+    categories = Object.entries(rawCategories).map(([name, list]) => ({
+      name,
+      icon: pickAllCategoryPreviewIcon(name, active, list),
+    }))
+    variants = Object.entries(rawVariants).map(([name, list]) => ({
+      name,
+      icon: pickAllVariantPreviewIcon(name, active, list),
+    }))
+  }
+  else {
+    const prefix = isSpecial.value
+      ? ''
+      : `${set.id}:`
+    categories = Object.keys(rawCategories)
+      .sort()
+      .map(name => ({
+        name,
+        icon: pickCategoryPreviewIcon(name, rawCategories[name] || [], prefix),
+      }))
+    const variantIcons = pickVariantPreviewIcons(set.id, rawVariants)
+    variants = Object.keys(rawVariants)
+      .sort()
+      .map(name => ({
+        name,
+        icon: variantIcons[name],
+      }))
+  }
+
   return {
     id: set.id,
     name: set.name,
@@ -278,8 +322,8 @@ const view = computed((): CollectionView | null => {
       : `https://npmx.dev/package/@iconify-json/${set.id}`,
     author: set.author?.name,
     license: set.license,
-    categories: Object.keys(set.categories ?? {}).sort(),
-    variants: Object.keys(set.variants ?? {}).sort(),
+    categories,
+    variants,
   }
 })
 

@@ -1184,6 +1184,16 @@
   white-space: nowrap;
 }
 
+.collection-category-icon,
+.collection-variant-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  font-size: 1em;
+  line-height: 1;
+}
+
 .collection-search {
   position: relative;
   margin: 0;
