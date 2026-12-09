@@ -254,6 +254,10 @@
   text-align: center;
 }
 
+.settings-collection-icons {
+  margin: 0 auto 32px;
+}
+
 /* The icon set's page: a book, with its table of contents on the side */
 
 /* A filter is a word to underline, not a pill */

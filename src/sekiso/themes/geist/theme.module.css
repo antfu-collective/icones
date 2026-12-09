@@ -320,6 +320,19 @@
   font-weight: 600;
 }
 
+.settings-collection-icons {
+  padding: 16px 20px;
+
+  &[aria-pressed='true'] {
+    border-color: var(--k-fg);
+    box-shadow: 0 0 0 1px var(--k-fg);
+  }
+}
+
+.settings-option-name {
+  font-weight: 600;
+}
+
 .settings-category-header {
   padding: 8px 4px;
   border-bottom: 1px solid var(--k-line);
@@ -994,6 +1007,7 @@
 
 .settings-themes,
 .settings-matchers,
+.settings-collection-icons,
 .settings-categories {
   @media (min-width: 1024px) {
     grid-column: 2;

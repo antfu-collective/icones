@@ -91,14 +91,6 @@ describe('drawer behavior (headless)', () => {
   })
 })
 
-describe('settings behavior (headless)', () => {
-  it('updates sketch matcher algorithm through its port', () => {
-    const setSketchAlgorithm = vi.fn()
-    settings({ id: 'settings', sketchAlgorithm: 'hybrid', setSketchAlgorithm }).api.setSketchAlgorithm('hog')
-    expect(setSketchAlgorithm).toHaveBeenCalledWith('hog')
-  })
-})
-
 describe('sidebar width (headless)', () => {
   it('keeps the width between its bounds', () => {
     const setDrawerWidth = vi.fn()
@@ -145,5 +137,32 @@ describe('bag behavior (headless)', () => {
     const pack = vi.fn()
     bag({ id: 'bag', count: 2, pack }).api.pack('zip:vue')
     expect(pack).toHaveBeenCalledWith('zip:vue')
+  })
+})
+
+describe('settings behavior (headless)', () => {
+  it('updates sketch matcher algorithm through its port', () => {
+    const setSketchAlgorithm = vi.fn()
+    settings({ id: 'settings', sketchAlgorithm: 'hybrid', setSketchAlgorithm }).api.setSketchAlgorithm('hog')
+    expect(setSketchAlgorithm).toHaveBeenCalledWith('hog')
+  })
+
+  it('toggles collection UI icons and reflects the state', () => {
+    const toggleCollectionIcons = vi.fn()
+    const instance = settings({
+      id: 'settings',
+      collectionIcons: true,
+      toggleCollectionIcons,
+    })
+    expect(instance.get().collectionIcons).toBe(true)
+    instance.api.toggleCollectionIcons()
+    expect(toggleCollectionIcons).toHaveBeenCalledTimes(1)
+
+    const disabled = settings({
+      id: 'settings-off',
+      collectionIcons: false,
+      toggleCollectionIcons,
+    })
+    expect(disabled.get().collectionIcons).toBe(false)
   })
 })

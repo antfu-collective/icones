@@ -14,6 +14,7 @@ import {
   toggleExcludedCategory,
   toggleExcludedCollection,
   toggleFavoriteCollection,
+  useCollectionIcons,
 } from '../store'
 
 const SKETCH_ALGORITHMS: readonly SketchAlgorithm[] = [
@@ -46,11 +47,13 @@ const settingsCategories = computed<SettingsCategory[]>(() => categories.map(cat
 const options = computed(() => ({
   theme: themeName.value,
   themes: themeChoices,
+  collectionIcons: useCollectionIcons.value,
   categories: settingsCategories.value,
   sketchAlgorithm: sketchAlgorithm.value,
   sketchAlgorithms: SKETCH_ALGORITHMS,
   setTheme: (name: string) => themeName.value = name,
   setSketchAlgorithm: (algo: string) => sketchAlgorithm.value = algo as SketchAlgorithm,
+  toggleCollectionIcons: () => useCollectionIcons.value = !useCollectionIcons.value,
   toggleCategory: toggleExcludedCategory,
   toggleFavorite: toggleFavoriteCollection,
   toggleCollection: toggleExcludedCollection,
