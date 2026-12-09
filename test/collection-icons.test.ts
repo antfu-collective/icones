@@ -108,7 +108,7 @@ describe('resolveCollectionUiIcons', () => {
     expect(fluent.starred).toBe('fluent:star-24-filled')
   })
 
-  it('restricts logo-only collections to brand UI icons', () => {
+  it('restricts logo-only collections to brand UI icons and keeps package manager logos consistent', () => {
     const logos = resolveCollectionUiIcons({
       id: 'logos',
       category: 'Logos',
@@ -124,20 +124,17 @@ describe('resolveCollectionUiIcons', () => {
     })
 
     expect(logos).toEqual({
-      'github': 'logos:github-icon',
-      'npm': 'logos:npm-icon',
-      'manager-pnpm': 'logos:pnpm',
-      'manager-npm': 'logos:npm-icon',
-      'manager-yarn': 'logos:yarn',
-      'manager-bun': 'logos:bun',
+      github: 'logos:github-icon',
+      npm: 'logos:npm-icon',
     })
     expect(logos.clear).toBeUndefined()
     expect(logos.dark).toBeUndefined()
+    expect(logos['manager-pnpm']).toBeUndefined()
   })
 })
 
 describe('buildUiIconSvg', () => {
-  it('builds a 1.2em inline svg with viewBox', () => {
+  it('builds a 1em inline svg with viewBox', () => {
     const svg = buildUiIconSvg({
       body: '<path fill="currentColor" d="M0 0h24v24H0z"/>',
       width: 24,
@@ -145,7 +142,7 @@ describe('buildUiIconSvg', () => {
     })
 
     expect(svg).toBe(
-      '<svg xmlns="http://www.w3.org/2000/svg" width="1.2em" height="1.2em" viewBox="0 0 24 24"><path fill="currentColor" d="M0 0h24v24H0z"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><path fill="currentColor" d="M0 0h24v24H0z"/></svg>',
     )
   })
 

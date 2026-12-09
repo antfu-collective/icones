@@ -12,6 +12,7 @@ import IconGrid from '../components/IconGrid.vue'
 import NavbarSearch from '../components/NavbarSearch.vue'
 import SharedIcons from '../components/SharedIcons.vue'
 import SnippetCode from '../components/SnippetCode.vue'
+import { isInstalled } from '../data'
 import { DEFAULT_THEME, themeColor, themeName, themeScheme, useCollectionIcons, useCurrentCollection } from '../store'
 import { buildUiIconSvg, resolveCollectionUiIcons } from '../utils/collection-icons'
 import { createIconesApp, resolveTheme, themes } from './app'
@@ -73,7 +74,12 @@ function useCollectionIconOverrides() {
       return
     }
 
-    const mapping = resolveCollectionUiIcons(currentCollection.value)
+    const current = currentCollection.value
+    // Re-run once a collection is downloaded and installed locally (e.g. via "Cache in Browser")
+    if (current)
+      isInstalled(current.id)
+
+    const mapping = resolveCollectionUiIcons(current)
     if (!Object.keys(mapping).length) {
       overrides.value = {}
       return

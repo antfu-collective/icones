@@ -980,6 +980,7 @@
 }
 
 .settings-themes,
+.settings-collection-icons,
 .settings-categories {
   @media (min-width: 1024px) {
     grid-column: 2;

@@ -19,10 +19,6 @@ const SPECIAL_COLLECTION_IDS = new Set(['all', 'recent'])
 const BRAND_UI_ICONS = new Set<UiIconName>([
   'github',
   'npm',
-  'manager-pnpm',
-  'manager-npm',
-  'manager-yarn',
-  'manager-bun',
 ])
 
 const STANDARD_SUFFIXES = [
@@ -127,9 +123,12 @@ const FILLED_PREFIXES = [
 ] as const
 
 /**
- * Candidate base icon names for each Sekiso UI icon, ordered from most specific to fallback synonyms.
+ * Candidate base icon names for each overridable Sekiso UI icon, ordered from
+ * most specific to fallback synonyms. Package manager brand logos (`manager-*`)
+ * are intentionally excluded so the install tabs keep uniform brand icons and
+ * dimensions across collections.
  */
-const UI_ICON_CANDIDATES: Record<UiIconName, readonly string[]> = {
+const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
   'back': [
     'arrow-left',
     'arrow-back',
@@ -472,10 +471,6 @@ const UI_ICON_CANDIDATES: Record<UiIconName, readonly string[]> = {
     'refresh',
     'sync',
   ],
-  'manager-pnpm': ['pnpm', 'pnpm-icon', 'pnpm-light'],
-  'manager-npm': ['npm', 'npm-icon', 'npm-wordmark'],
-  'manager-yarn': ['yarn', 'yarn-icon'],
-  'manager-bun': ['bun', 'bun-icon'],
 }
 
 function findMatchingIcon(
@@ -542,7 +537,7 @@ export function resolveCollectionUiIcons(
  * Build an inline SVG string for a Sekiso UI icon from Iconify icon data.
  */
 export function buildUiIconSvg(data: IconifyIcon): string | undefined {
-  const built = buildIcon(data, { width: '1.2em', height: '1.2em' })
+  const built = buildIcon(data, { width: '1em', height: '1em' })
   if (!built)
     return undefined
   const xlink = built.body.includes('xlink:')
