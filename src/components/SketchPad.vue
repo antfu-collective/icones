@@ -17,7 +17,7 @@ const COMPACT_SIZE = 180
 const EXPANDED_SIZE = 300
 const MATCH_LIMIT = 150
 
-const { collectionId, sketchMatches, sketchQuery, sketchWrap, canWrapIcons } = inject(IconSetKey)!
+const { collectionId, sketchMatches, sketchQuery, sketchWrap, canWrapIcons, isHome } = inject(IconSetKey)!
 
 const boxRef = ref<HTMLElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
@@ -489,7 +489,9 @@ onUnmounted(() => {
       :class="{
         'sketch-box-floating': isFloatingWrap,
         'sketch-box-expanded': expanded,
+        'sketch-box-home': isHome,
       }"
+      :data-sketch-expanded="expanded ? '' : undefined"
       :style="{ width: `${canvasSize}px`, height: `${canvasSize}px` }"
       role="region"
       aria-label="Draw to search icons"
@@ -565,20 +567,35 @@ onUnmounted(() => {
 
 .sketch-box {
   position: relative;
-  border: 1px solid var(--k-line);
+  border: 1px solid color-mix(in srgb, var(--k-line) 120%, transparent);
   border-radius: var(--k-radius);
-  background: var(--k-raised);
+  background: color-mix(in srgb, var(--k-raised) 82%, transparent);
+  backdrop-filter: blur(18px) saturate(160%);
   color: var(--k-fg);
   overflow: hidden;
   transition:
     width 0.15s ease,
     height 0.15s ease,
-    border-color 0.15s;
+    border-color 0.15s,
+    box-shadow 0.15s;
 
   @media (min-width: 768px) {
     border-top: 0;
     border-right: 0;
     border-radius: 0 0 0 var(--k-radius);
+  }
+}
+
+.sketch-box-home {
+  @media (min-width: 768px) {
+    border: 1px solid color-mix(in srgb, var(--k-line) 130%, transparent);
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--k-raised) 76%, transparent);
+    backdrop-filter: blur(22px) saturate(170%);
+    box-shadow:
+      0 14px 36px -12px rgb(0 0 0 / 28%),
+      0 2px 8px -2px rgb(0 0 0 / 12%),
+      inset 0 1px 0 color-mix(in srgb, var(--k-fg) 7%, transparent);
   }
 }
 
@@ -589,7 +606,8 @@ onUnmounted(() => {
   z-index: 15;
 }
 
-.sketch-box-floating.sketch-box-expanded {
+.sketch-box-floating.sketch-box-expanded,
+.sketch-box-home.sketch-box-expanded {
   border-color: color-mix(in srgb, var(--k-accent) 55%, var(--k-line));
 }
 
