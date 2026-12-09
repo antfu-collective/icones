@@ -1,4 +1,3 @@
-import type { BuiltInParserName as PrettierParser } from 'prettier'
 import type { CollectionInfo } from '../data'
 import { isVSCode } from '../env'
 import { getTransformedId } from '../store'
@@ -25,7 +24,7 @@ export interface Snippet {
   name: string
   tag?: string
   lang: string // for shiki
-  prettierParser: PrettierParser // for prettier
+  prettierParser: string // for prettier
 }
 export { toComponentName }
 
