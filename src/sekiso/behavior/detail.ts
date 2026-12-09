@@ -13,6 +13,14 @@ export type SimilarScope = 'collection' | 'favorites' | 'all'
 
 export type DetailTab = 'copy' | 'download' | 'install'
 
+export type DetailMode = 'modal' | 'dock'
+
+export type DetailDirection = 'bottom' | 'left' | 'right'
+
+export const DETAIL_MODES: readonly DetailMode[] = ['modal', 'dock']
+
+export const DETAIL_DIRECTIONS: readonly DetailDirection[] = ['bottom', 'left', 'right']
+
 export interface DetailGroup {
   name: string
   formats: readonly DetailFormat[]
@@ -29,6 +37,10 @@ export const detail = defineBehavior({
   name: 'detail',
   inputs: {
     open: false,
+    /** Whether the detail panel overlays as a modal or docks into the layout. */
+    mode: 'modal' as DetailMode,
+    /** Which edge the detail panel attaches to. */
+    direction: 'bottom' as DetailDirection,
     /** The icon id, `prefix:name`. */
     icon: '',
     /** The id in the case the user picked. */
@@ -61,6 +73,8 @@ export const detail = defineBehavior({
   },
   ports: {
     close: port(),
+    setMode: port<(mode: DetailMode) => void>(),
+    setDirection: port<(direction: DetailDirection) => void>(),
     copy: port<(type: string) => void>(),
     download: port<(type: string) => void>(),
     copyInstall: port(),
@@ -75,6 +89,7 @@ export const detail = defineBehavior({
   },
   state: () => ({
     caseOpen: false,
+    layoutOpen: false,
     activeTab: 'copy' as DetailTab,
     /** The format whose code shows in the preview, and where its button is. */
     previewing: '',
@@ -95,8 +110,26 @@ export const detail = defineBehavior({
     return {
       close(): void {
         cancelHide()
-        store.set({ caseOpen: false, previewing: '' })
+        store.set({ caseOpen: false, layoutOpen: false, previewing: '' })
         options().close?.()
+      },
+      toggleMode(): void {
+        const next: DetailMode = store.get().mode === 'modal'
+          ? 'dock'
+          : 'modal'
+        store.set({ layoutOpen: false })
+        options().setMode?.(next)
+      },
+      setMode(mode: DetailMode): void {
+        store.set({ layoutOpen: false })
+        options().setMode?.(mode)
+      },
+      toggleLayoutMenu(open = !store.get().layoutOpen): void {
+        store.set({ layoutOpen: open })
+      },
+      setDirection(direction: DetailDirection): void {
+        store.set({ layoutOpen: false })
+        options().setDirection?.(direction)
       },
       toggleCase(open = !store.get().caseOpen): void {
         store.set({ caseOpen: open })
@@ -136,9 +169,58 @@ export const detail = defineBehavior({
       attrs: (state, part) => ({
         'aria-label': state.icon || undefined,
         'id': `${part.id}-panel`,
-        'closedby': 'any',
+        'closedby': state.mode === 'modal'
+          ? 'any'
+          : undefined,
       }),
-      bind: (el, part) => bindDialog(el, part.store, () => part.api.close()),
+      bind: (el, part) => bindDialog(el, part.store, () => part.api.close(), state => state.mode === 'modal'),
+    }),
+    'controls': slot({}),
+    'layout-box': slot({}),
+    'layout-toggle': slot<{ label: string }>({
+      props: { label: 'string' },
+      attrs: (state, part) => ({
+        'data-tooltip': part.props.label,
+        'aria-haspopup': 'true',
+        'aria-expanded': String(state.layoutOpen),
+      }),
+      press: ({ api }) => api.toggleLayoutMenu(),
+    }),
+    'layout-menu': slot({
+      present: state => state.layoutOpen,
+      on: {
+        keydown: (event, { api }) => {
+          if ((event as KeyboardEvent).key !== 'Escape')
+            return
+          event.stopPropagation()
+          api.toggleLayoutMenu(false)
+        },
+      },
+      bind: (el, part) => {
+        const close = (event: PointerEvent) => {
+          const target = event.target as HTMLElement
+          if (!el.contains(target) && !target.closest('[data-slot="detail-layout-toggle"]'))
+            part.api.toggleLayoutMenu(false)
+        }
+        document.addEventListener('pointerdown', close)
+        return () => document.removeEventListener('pointerdown', close)
+      },
+    }),
+    'layout-group': slot({}),
+    'layout-label': slot({}),
+    'layout-mode': slot<{ value: string }>({
+      props: { value: 'key' },
+      attrs: (state, part) => ({
+        'aria-pressed': String(state.mode === part.key),
+      }),
+      press: ({ api, key }) => api.setMode(key as DetailMode),
+    }),
+    'layout-direction': slot<{ value: string }>({
+      props: { value: 'key' },
+      attrs: (state, part) => ({
+        'aria-pressed': String(state.direction === part.key),
+      }),
+      press: ({ api, key }) => api.setDirection(key as DetailDirection),
     }),
     'close': slot<{ label: string }>({
       props: { label: 'string' },
@@ -295,6 +377,9 @@ export const detail = defineBehavior({
   agent: {
     actions: [
       'close',
+      'toggleMode',
+      'setMode',
+      'setDirection',
       'copy',
       'download',
       'toggleBag',

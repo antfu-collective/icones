@@ -19,6 +19,8 @@ import {
   bags,
   canToggleDark,
   clampIconSize,
+  detailDirection,
+  detailMode,
   drawerCollapsed,
   drawerWidth,
   favoritedCollectionIds,
@@ -288,12 +290,24 @@ function isTyping(e: KeyboardEvent) {
 
 // `+` and `-` resize the icons, unless the user types in a field
 onKeyStroke(['+', '=', '-'], (e) => {
-  if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey || current.value)
+  if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey || (current.value && detailMode.value === 'modal'))
     return
   e.preventDefault()
   iconSize.value = clampIconSize(iconSize.value + (e.key === '-'
     ? -ICON_SIZE_STEP
     : ICON_SIZE_STEP))
+})
+
+const isDetailDocked = computed(() => Boolean(current.value) && detailMode.value === 'dock')
+const drawerSide = computed<'left' | 'right'>(() => (isDetailDocked.value && detailDirection.value === 'left')
+  ? 'right'
+  : 'left')
+const detailLayoutClass = computed(() => {
+  if (!isDetailDocked.value || detailDirection.value === 'bottom')
+    return 'flex-col'
+  return detailDirection.value === 'left'
+    ? 'flex-col md:flex-row-reverse'
+    : 'flex-col md:flex-row'
 })
 
 const view = computed((): CollectionView | null => {
@@ -422,6 +436,8 @@ const options = computed(() => ({
   mode: activeMode.value,
   drawerCollapsed: isDrawerCollapsed.value,
   drawerWidth: drawerWidth.value,
+  drawerSide: drawerSide.value,
+  detailDocked: isDetailDocked.value,
   bag: bags.value.length,
   copied: copied.value,
   drawOpen: drawOpen.value,
@@ -509,17 +525,22 @@ const drawerOptions = computed(() => ({
   <Scope :of="collectionPrimitive" :options="options">
     <Scope :of="drawer" :options="drawerOptions">
       <WithNavbar>
-        <View :of="collectionView" />
+        <div
+          class="flex-auto flex min-h-0 min-w-0 md:of-hidden"
+          :class="detailLayoutClass"
+        >
+          <View :of="collectionView" />
+          <IconDetail
+            :icon="current"
+            :show-collection="isSpecial || (current !== '' && current.split(':')[0] !== id)"
+            @close="current = ''"
+            @copy="onCopy"
+            @next="next(1)"
+            @prev="next(-1)"
+            @select="icon => current = icon"
+          />
+        </div>
         <Bag :open="showBag" @close="showBag = false" @select="onSelect" />
-        <IconDetail
-          :icon="current"
-          :show-collection="isSpecial || (current !== '' && current.split(':')[0] !== id)"
-          @close="current = ''"
-          @copy="onCopy"
-          @next="next(1)"
-          @prev="next(-1)"
-          @select="icon => current = icon"
-        />
         <HelpPage :open="showHelp" @close="showHelp = false" />
       </WithNavbar>
     </Scope>

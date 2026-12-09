@@ -113,7 +113,16 @@ export const collectionSearchView = defineView(collection, {
 export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state, t }, s) => {
   const set = state.collection
   return (
-    <s.Root data={{ collapsed: state.drawerCollapsed, mode: state.mode, resizing: state.resizing }} vars={{ 'drawer-width': `${state.drawerWidth}px` }}>
+    <s.Root
+      data={{
+        'collapsed': state.drawerCollapsed,
+        'mode': state.mode,
+        'resizing': state.resizing,
+        'drawer-side': state.drawerSide,
+        'detail-docked': state.detailDocked,
+      }}
+      vars={{ 'drawer-width': `${state.drawerWidth}px` }}
+    >
       <Embed view={drawerView} />
       <s.Resizer label={t('collection.resizeDrawer')} />
       {state.loading && <s.Loading>{t('collection.loading')}</s.Loading>}

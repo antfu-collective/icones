@@ -6,56 +6,86 @@ function isInsideRect(rect: DOMRect, x: number, y: number): boolean {
 
 /**
  * Binds a native `<dialog>` element to a primitive's `open` state:
- * calls `showModal()` / `close()`, syncs native dismissal (`Escape` / `closedby`)
- * back to `api.close()`, and closes on backdrop clicks without misfiring when
+ * calls `showModal()` / `show()` / `close()`, syncs native dismissal (`Escape` / `closedby`)
+ * back to `api.close()`, and in modal mode closes on backdrop clicks without misfiring when
  * a text selection drag starts inside the dialog.
  */
-export function bindDialog(
+export function bindDialog<State extends { open: boolean }>(
   el: HTMLElement,
-  store: Store<{ open: boolean }>,
+  store: Store<State>,
   close: () => void,
+  isModal: (state: State) => boolean = () => true,
 ): () => void {
   const dialog = el as HTMLDialogElement
   let frame = 0
   let backdropDown = false
+  let currentModal = false
+  let syncing = false
 
-  const sync = () => {
-    const open = store.get().open
-    if (open) {
-      if (!dialog.open) {
-        if (!dialog.isConnected) {
-          if (typeof requestAnimationFrame === 'function')
-            frame = requestAnimationFrame(sync)
-          return
-        }
-        if (typeof dialog.showModal === 'function')
-          dialog.showModal()
-        else
-          dialog.setAttribute('open', '')
-      }
-    }
-    else if (dialog.open) {
+  const closeDialog = () => {
+    syncing = true
+    try {
       if (typeof dialog.close === 'function')
         dialog.close()
       else
         dialog.removeAttribute('open')
     }
+    finally {
+      syncing = false
+    }
+  }
+
+  const openDialog = (wantModal: boolean) => {
+    syncing = true
+    try {
+      if (wantModal && typeof dialog.showModal === 'function')
+        dialog.showModal()
+      else if (!wantModal && typeof dialog.show === 'function')
+        dialog.show()
+      else
+        dialog.setAttribute('open', '')
+      currentModal = wantModal
+    }
+    finally {
+      syncing = false
+    }
+  }
+
+  const sync = () => {
+    const state = store.get()
+    if (state.open) {
+      const wantModal = isModal(state)
+      if (!dialog.isConnected) {
+        if (typeof requestAnimationFrame === 'function')
+          frame = requestAnimationFrame(sync)
+        return
+      }
+      if (dialog.open && currentModal !== wantModal)
+        closeDialog()
+      if (!dialog.open)
+        openDialog(wantModal)
+    }
+    else if (dialog.open) {
+      closeDialog()
+      currentModal = false
+    }
   }
 
   const onClose = () => {
-    if (store.get().open)
+    if (!syncing && !dialog.open && store.get().open)
       close()
   }
 
   const onPointerDown = (event: PointerEvent) => {
-    backdropDown = event.target === dialog
+    backdropDown = currentModal
+      && event.target === dialog
       && !isInsideRect(dialog.getBoundingClientRect(), event.clientX, event.clientY)
   }
 
   const onClick = (event: MouseEvent) => {
     const shouldClose = backdropDown
     backdropDown = false
-    if (!shouldClose || event.target !== dialog)
+    if (!currentModal || !shouldClose || event.target !== dialog)
       return
     if (event.clientX === 0 && event.clientY === 0)
       return
@@ -77,8 +107,8 @@ export function bindDialog(
     dialog.removeEventListener('close', onClose)
     dialog.removeEventListener('pointerdown', onPointerDown)
     dialog.removeEventListener('click', onClick)
-    if (dialog.open && typeof dialog.close === 'function')
-      dialog.close()
+    if (dialog.open)
+      closeDialog()
   }
 }
 
