@@ -1127,17 +1127,9 @@
   white-space: nowrap;
 }
 
-.collection-links {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: 4px;
+.collection-deprecated {
+  margin-left: 6px;
   font-size: 1rem;
-}
-
-.collection-website,
-.collection-npm {
-  opacity: 0.25;
 }
 
 .collection-credits {
@@ -1156,6 +1148,8 @@
     & > :not(:empty) + :not(:empty)::before {
       content: '·';
       margin-right: 6px;
+      color: var(--k-muted);
+      pointer-events: none;
     }
   }
 
@@ -1164,8 +1158,19 @@
   }
 }
 
-.collection-license:hover {
-  color: var(--k-fg);
+.collection-author {
+  @media (min-width: 768px) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.collection-license,
+.collection-website,
+.collection-repo,
+.collection-npm {
+  flex-shrink: 0;
 }
 
 .collection-actions {
