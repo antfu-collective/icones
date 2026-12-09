@@ -193,6 +193,7 @@ provide(IconSetKey, {
   max,
   namespace,
   search,
+  current,
   collectionId: computed(() => id.value || ''),
   sketchMatches,
   sketchWrap,
@@ -251,13 +252,6 @@ onKeyStroke(['+', '=', '-'], (e) => {
   iconSize.value = clampIconSize(iconSize.value + (e.key === '-'
     ? -ICON_SIZE_STEP
     : ICON_SIZE_STEP))
-})
-
-onKeyStroke('Escape', () => {
-  if (current.value !== '') {
-    current.value = ''
-    document.querySelector<HTMLElement>('[data-slot="collection-search"][data-place="page"] [data-slot="collection-input"]')?.focus()
-  }
 })
 
 const view = computed((): CollectionView | null => {

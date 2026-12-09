@@ -17,6 +17,7 @@ const footerOptions = computed(() => ({ time: time.value, ago: ago.value }))
         <RouterView />
       </div>
       <Progress />
+      <AnchorTooltip />
     </div>
   </Scope>
 </template>

@@ -130,7 +130,12 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                     <s.Name>{set.name}</s.Name>
                     <s.Links>
                       {set.hidden && (
-                        <s.Deprecated label={t('collection.deprecated')}>
+                        <s.Deprecated
+                          label={t('collection.deprecated')}
+                          data={{
+                            tooltip: t('collection.deprecated'),
+                          }}
+                        >
                           <Icon name="deprecated" />
                         </s.Deprecated>
                       )}
@@ -144,12 +149,22 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                   </s.Title>
                   <s.Credits>
                     <s.Author>{set.author}</s.Author>
-                    <s.License>{set.license?.title}</s.License>
+                    <s.License data={{
+                      tooltip: t('collection.license'),
+                    }}
+                    >
+                      {set.license?.title}
+                    </s.License>
                   </s.Credits>
                 </s.Intro>
                 <s.Actions>
                   {state.cached && (
-                    <s.Cached label={t('settings.cached')}>
+                    <s.Cached
+                      label={t('settings.cached')}
+                      data={{
+                        tooltip: t('settings.cached'),
+                      }}
+                    >
                       <Icon name="cached" />
                       <s.CachedText>{t('collection.cached')}</s.CachedText>
                     </s.Cached>
@@ -202,7 +217,15 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
               {set.categories.length > 0 && (
                 <s.Categories label={t('collection.categories')}>
                   {set.categories.map(category => (
-                    <s.Category key={category.name} value={category.name}>
+                    <s.Category
+                      key={category.name}
+                      value={category.name}
+                      data={{
+                        tooltip: state.category === category.name
+                          ? t('collection.clearFilter')
+                          : t('collection.filterCategory', { name: category.name }),
+                      }}
+                    >
                       {category.icon && (
                         <s.CategoryIcon>
                           <Outlet name="filter-icon" icon={category.icon} />
@@ -218,7 +241,15 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                 <s.Variants label={t('collection.variants')}>
                   <s.VariantsLabel>{t('collection.variants')}</s.VariantsLabel>
                   {set.variants.map(variant => (
-                    <s.Variant key={variant.name} value={variant.name}>
+                    <s.Variant
+                      key={variant.name}
+                      value={variant.name}
+                      data={{
+                        tooltip: state.variant === variant.name
+                          ? t('collection.clearFilter')
+                          : t('collection.filterVariant', { name: variant.name }),
+                      }}
+                    >
                       {variant.icon && (
                         <s.VariantIcon>
                           <Outlet name="filter-icon" icon={variant.icon} />
@@ -256,8 +287,18 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                           <Outlet name="icons" />
                         </s.Grid>
                         <s.More>
-                          <s.LoadMore>{t('collection.loadMore')}</s.LoadMore>
-                          <s.LoadAll>{t('collection.loadAll', { count: state.total - state.shown })}</s.LoadAll>
+                          <s.LoadMore data={{
+                            tooltip: t('collection.loadMoreTip'),
+                          }}
+                          >
+                            {t('collection.loadMore')}
+                          </s.LoadMore>
+                          <s.LoadAll data={{
+                            tooltip: t('collection.loadAllTip'),
+                          }}
+                          >
+                            {t('collection.loadAll', { count: state.total - state.shown })}
+                          </s.LoadAll>
                         </s.More>
                         <s.Count>{t('home.total', { count: state.total })}</s.Count>
                       </>
@@ -272,7 +313,10 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
         <Icon name="bag" />
         <s.BagCount>{state.bag}</s.BagCount>
       </s.Bag>
-      <s.Mode>
+      <s.Mode data={{
+        tooltip: t('collection.exitMode'),
+      }}
+      >
         {t(state.mode === 'copy'
           ? 'collection.mode.copy'
           : 'collection.mode.select')}

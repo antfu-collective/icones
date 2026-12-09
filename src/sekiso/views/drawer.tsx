@@ -40,7 +40,19 @@ export const drawerView = defineView(drawer, {
       {state.items.map((item) => {
         const favorite = state.favorites.includes(item.id)
         return (
-          <s.Link key={item.id} value={item.id} data={{ current: state.current === item.id, hidden: item.hidden }}>
+          <s.Link
+            key={item.id}
+            value={item.id}
+            data={{
+              current: state.current === item.id,
+              hidden: item.hidden,
+              tooltip: item.hidden
+                ? t('collection.deprecated')
+                : (item.special
+                    ? t(`drawer.${item.id}`)
+                    : item.name),
+            }}
+          >
             <s.Text>
               <s.Name>
                 {item.special

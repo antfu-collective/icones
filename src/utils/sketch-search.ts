@@ -1,14 +1,32 @@
-import type { IconifyJSONLike, IconSvgInput, SketchAlgorithm, SketchIndex, SketchMatch } from '../sketch-match'
-import type { SketchWorkerRequest, SketchWorkerResponse } from './sketch-worker'
+import type {
+  IconifyJSONLike,
+  IconSvgInput,
+  PreparedQuery,
+  ResolvedIconifyIcon,
+  SketchAlgorithm,
+  SketchIndex,
+  SketchMatch,
+} from '../sketch-match'
 import { addCollection } from 'iconify-icon'
 import { collections } from '../data'
 import { staticPath } from '../env'
-import { buildIndexFromIconifyJSON, deserializeIndex, matchIcon, mergeIndexes, serializeIndex } from '../sketch-match'
+import {
+  createWorkerIndexer,
+  deserializeIndex,
+  filterIndex,
+  isSketchIndexBuffer,
+  matchById,
+  matchPrepared,
+  mergeMatches,
+  prepareIconQuery,
+  prepareIdQuery,
+  resolveIconifyIcon,
+} from '../sketch-match'
 import { loadCollection, loadSketchIndex, saveSketchIndex } from '../store/indexedDB'
 import { favoritedCollectionIds, isExcludedCollection } from '../store/localstorage'
 import SketchWorker from './sketch-worker?worker'
 
-const CACHE_VERSION = 'v1'
+const CACHE_VERSION = 'v2'
 
 /**
  * Curated popular icon sets indexed progressively for `/collection/all`,
@@ -43,73 +61,15 @@ export interface SketchLoadProgress {
   source: 'prebuilt' | 'progressive' | 'collection'
 }
 
+export type SketchIndexSource = SketchIndex | readonly SketchIndex[]
+
 const memoryCache = new Map<string, SketchIndex>()
 const jsonCache = new Map<string, IconifyJSONLike>()
 const inFlight = new Map<string, Promise<SketchIndex>>()
 let prebuiltChecked = false
 let prebuiltIndex: SketchIndex | null = null
 
-let workerInstance: Worker | null = null
-let nextRequestId = 1
-const pendingWorkerRequests = new Map<number, {
-  resolve: (buffer: ArrayBuffer) => void
-  reject: (err: Error) => void
-}>()
-
-function getWorker(): Worker | null {
-  if (typeof Worker === 'undefined')
-    return null
-  if (!workerInstance) {
-    try {
-      workerInstance = new SketchWorker({ name: 'IconesSketchWorker' })
-      workerInstance.addEventListener('message', (event: MessageEvent<SketchWorkerResponse>) => {
-        const { requestId, buffer, error } = event.data
-        const pending = pendingWorkerRequests.get(requestId)
-        if (!pending)
-          return
-        pendingWorkerRequests.delete(requestId)
-        if (error || !buffer)
-          pending.reject(new Error(error || 'Empty worker response'))
-        else
-          pending.resolve(buffer)
-      })
-      workerInstance.addEventListener('error', (err) => {
-        for (const pending of pendingWorkerRequests.values())
-          pending.reject(new Error(err.message || 'Sketch worker crashed'))
-        pendingWorkerRequests.clear()
-        workerInstance = null
-      })
-    }
-    catch {
-      return null
-    }
-  }
-  return workerInstance
-}
-
-async function buildInWorker(
-  iconifyJson: IconifyJSONLike,
-  algorithm: SketchAlgorithm,
-  includePrefix: boolean,
-): Promise<ArrayBuffer> {
-  const worker = getWorker()
-  if (!worker) {
-    const index = buildIndexFromIconifyJSON(iconifyJson, { algorithm, includePrefix })
-    return serializeIndex(index)
-  }
-
-  const requestId = nextRequestId++
-  return await new Promise<ArrayBuffer>((resolve, reject) => {
-    pendingWorkerRequests.set(requestId, { resolve, reject })
-    const message: SketchWorkerRequest = {
-      requestId,
-      iconifyJson,
-      algorithm,
-      includePrefix,
-    }
-    worker.postMessage(message)
-  })
-}
+const workerIndexer = createWorkerIndexer(() => new SketchWorker({ name: 'IconesSketchWorker' }))
 
 async function fetchCollectionIconifyJSON(id: string): Promise<IconifyJSONLike> {
   const mem = jsonCache.get(id)
@@ -168,7 +128,7 @@ export async function getCollectionSketchIndex(
     }
 
     const json = await fetchCollectionIconifyJSON(id)
-    const buffer = await buildInWorker(json, algorithm, includePrefix)
+    const buffer = await workerIndexer.build(json, algorithm, includePrefix)
     const index = deserializeIndex(buffer)
     memoryCache.set(key, index)
     void saveSketchIndex(key, buffer)
@@ -199,11 +159,8 @@ async function tryLoadPrebuiltAllIndex(algorithm: SketchAlgorithm): Promise<Sket
     if (!res.ok)
       return null
     const buffer = await res.arrayBuffer()
-    if (buffer.byteLength < 16)
-      return null
-    // Verify 'SKM1' magic so SPA HTML fallback responses are cleanly ignored
-    const magic = new DataView(buffer).getUint32(0, true)
-    if (magic !== 0x314D4B53)
+    // Verify 'SKM1' header so SPA HTML fallback responses are cleanly ignored
+    if (!isSketchIndexBuffer(buffer))
       return null
     prebuiltIndex = deserializeIndex(buffer)
     return prebuiltIndex
@@ -220,58 +177,27 @@ export function filterSketchIndexByCollections(
   index: SketchIndex,
   allowedCollections: ReadonlySet<string>,
 ): SketchIndex {
-  const keptIndices: number[] = []
-  for (let i = 0; i < index.ids.length; i++) {
-    const id = index.ids[i]
+  return filterIndex(index, (id) => {
     const colon = id.indexOf(':')
     const prefix = colon === -1
       ? id
       : id.slice(0, colon)
-    if (allowedCollections.has(prefix))
-      keptIndices.push(i)
-  }
-
-  if (keptIndices.length === index.ids.length)
-    return index
-
-  const { dims, algorithm } = index
-  const ids = keptIndices.map(i => index.ids[i])
-
-  if (index.vectors instanceof Uint8Array) {
-    const vectors = new Uint8Array(keptIndices.length * dims)
-    for (let k = 0; k < keptIndices.length; k++) {
-      const src = keptIndices[k] * dims
-      vectors.set(index.vectors.subarray(src, src + dims), k * dims)
-    }
-    return { algorithm, dims, ids, vectors }
-  }
-
-  const vectors = new Int8Array(keptIndices.length * dims)
-  const norms = index.norms
-    ? new Float32Array(keptIndices.length)
-    : undefined
-  for (let k = 0; k < keptIndices.length; k++) {
-    const srcIdx = keptIndices[k]
-    const src = srcIdx * dims
-    vectors.set(index.vectors.subarray(src, src + dims), k * dims)
-    if (norms && index.norms)
-      norms[k] = index.norms[srcIdx]
-  }
-  return { algorithm, dims, ids, vectors, norms }
+    return allowedCollections.has(prefix)
+  })
 }
 
 /**
- * Load or progressively build a merged SketchIndex across favorited and popular collections
- * for `/collection/all`. Calls `onUpdate` as each collection finishes indexing so the user
- * gets live results almost immediately.
+ * Load or progressively build SketchIndexes across favorited and popular collections
+ * for `/collection/all`. Streams individual chunk indexes without quadratic copying
+ * and invokes `onUpdate` as each collection finishes indexing.
  */
 export async function loadAllSketchIndex(
   algorithm: SketchAlgorithm,
   options: {
     signal?: AbortSignal
-    onUpdate: (index: SketchIndex, progress: SketchLoadProgress) => void
+    onUpdate: (indexes: readonly SketchIndex[], progress: SketchLoadProgress, latestChunk: SketchIndex) => void
   },
-): Promise<SketchIndex | null> {
+): Promise<readonly SketchIndex[] | null> {
   const availableIds = new Set(
     collections
       .filter(c => !isExcludedCollection(c))
@@ -283,13 +209,14 @@ export async function loadAllSketchIndex(
     return null
   if (prebuilt) {
     const filtered = filterSketchIndexByCollections(prebuilt, availableIds)
-    options.onUpdate(filtered, {
+    const chunks = [filtered]
+    options.onUpdate(chunks, {
       doneSets: 1,
       totalSets: 1,
       iconCount: filtered.ids.length,
       source: 'prebuilt',
-    })
-    return filtered
+    }, filtered)
+    return chunks
   }
 
   // Prioritize user's favorite collections first, then curated popular sets
@@ -320,36 +247,31 @@ export async function loadAllSketchIndex(
         return null
       loaded.push(idx)
       iconCount += idx.ids.length
-      const merged = loaded.length === 1
-        ? loaded[0]
-        : mergeIndexes(loaded)
-      options.onUpdate(merged, {
+      options.onUpdate([...loaded], {
         doneSets: i + 1,
         totalSets: queue.length,
         iconCount,
         source: 'progressive',
-      })
+      }, idx)
     }
     catch {
       // Skip any collection that fails to fetch
     }
   }
 
-  if (!loaded.length)
-    return null
-  return loaded.length === 1
-    ? loaded[0]
-    : mergeIndexes(loaded)
+  return loaded.length > 0
+    ? loaded
+    : null
 }
 
 /**
- * Load a merged SketchIndex covering the collections present in `/collection/recent`.
+ * Load SketchIndexes covering the collections present in `/collection/recent`.
  */
 export async function loadRecentSketchIndex(
   recentIconIds: readonly string[],
   algorithm: SketchAlgorithm,
   signal?: AbortSignal,
-): Promise<SketchIndex | null> {
+): Promise<readonly SketchIndex[] | null> {
   const prefixes = Array.from(new Set(
     recentIconIds
       .map(id => id.split(':')[0])
@@ -371,19 +293,14 @@ export async function loadRecentSketchIndex(
     }
   }
 
-  if (!loaded.length)
-    return null
-  return loaded.length === 1
-    ? loaded[0]
-    : mergeIndexes(loaded)
+  return loaded.length > 0
+    ? loaded
+    : null
 }
 
 export type SimilarScope = 'collection' | 'favorites' | 'all'
 
-/**
- * Resolve an icon's SVG definition (`body`, dimensions) from its Iconify collection JSON.
- */
-export async function getIconSvgInput(iconId: string): Promise<IconSvgInput | null> {
+async function resolveIconForSimilarity(iconId: string): Promise<ResolvedIconifyIcon | null> {
   const sep = iconId.indexOf(':')
   if (sep <= 0)
     return null
@@ -392,42 +309,29 @@ export async function getIconSvgInput(iconId: string): Promise<IconSvgInput | nu
   if (!prefix || !name)
     return null
 
-  const json = await fetchCollectionIconifyJSON(prefix) as IconifyJSONLike & {
-    aliases?: Record<string, { parent: string }>
-  }
-
-  let resolvedName = name
-  const seen = new Set<string>()
-  while (!json.icons[resolvedName] && json.aliases?.[resolvedName] && !seen.has(resolvedName)) {
-    seen.add(resolvedName)
-    resolvedName = json.aliases[resolvedName].parent
-  }
-
-  const entry = json.icons[resolvedName]
-  if (!entry)
-    return null
-
-  return {
-    id: iconId,
-    body: entry.body,
-    width: entry.width ?? json.width ?? 24,
-    height: entry.height ?? json.height ?? 24,
-    left: entry.left ?? json.left ?? 0,
-    top: entry.top ?? json.top ?? 0,
-  }
+  const json = await fetchCollectionIconifyJSON(prefix)
+  return resolveIconifyIcon(json, name, { includePrefix: true })
 }
 
 /**
- * Load or progressively build a merged SketchIndex across the user's favorited collections.
+ * Resolve an icon's SVG definition (`body`, dimensions) from its Iconify collection JSON.
+ */
+export async function getIconSvgInput(iconId: string): Promise<IconSvgInput | null> {
+  const resolved = await resolveIconForSimilarity(iconId)
+  return resolved?.icon ?? null
+}
+
+/**
+ * Load or progressively build SketchIndexes across the user's favorited collections.
  */
 export async function loadFavoriteSketchIndex(
   favoriteIds: readonly string[],
   algorithm: SketchAlgorithm,
   options: {
     signal?: AbortSignal
-    onUpdate: (index: SketchIndex, progress: SketchLoadProgress) => void
+    onUpdate: (indexes: readonly SketchIndex[], progress: SketchLoadProgress, latestChunk: SketchIndex) => void
   },
-): Promise<SketchIndex | null> {
+): Promise<readonly SketchIndex[] | null> {
   const availableIds = new Set(collections.map(c => c.id))
   const queue = Array.from(new Set(favoriteIds)).filter(id => availableIds.has(id))
   if (!queue.length)
@@ -445,26 +349,49 @@ export async function loadFavoriteSketchIndex(
         return null
       loaded.push(idx)
       iconCount += idx.ids.length
-      const merged = loaded.length === 1
-        ? loaded[0]
-        : mergeIndexes(loaded)
-      options.onUpdate(merged, {
+      options.onUpdate([...loaded], {
         doneSets: i + 1,
         totalSets: queue.length,
         iconCount,
         source: 'progressive',
-      })
+      }, idx)
     }
     catch {
       // Skip any collection that fails to fetch
     }
   }
 
-  if (!loaded.length)
-    return null
-  return loaded.length === 1
-    ? loaded[0]
-    : mergeIndexes(loaded)
+  return loaded.length > 0
+    ? loaded
+    : null
+}
+
+function buildPreparedQueryForResolved(
+  prefix: string,
+  resolved: ResolvedIconifyIcon,
+  algorithm: SketchAlgorithm,
+): PreparedQuery {
+  // Fast path: reuse an already-cached vector in memory when no alias transform applies
+  if (!resolved.hasTransform) {
+    const cachedPrefixed = memoryCache.get(cacheKey(prefix, algorithm, true))
+    if (cachedPrefixed) {
+      const q = prepareIdQuery(cachedPrefixed, `${prefix}:${resolved.canonicalName}`)
+      if (q)
+        return q
+    }
+    const cachedBare = memoryCache.get(cacheKey(prefix, algorithm, false))
+    if (cachedBare) {
+      const q = prepareIdQuery(cachedBare, resolved.canonicalName)
+      if (q)
+        return q
+    }
+  }
+
+  return prepareIconQuery(resolved.icon, algorithm, {
+    hFlip: resolved.hFlip,
+    vFlip: resolved.vFlip,
+    iconRotate: resolved.rotate,
+  })
 }
 
 /**
@@ -483,40 +410,40 @@ export async function findSimilarIcons(
   } = {},
 ): Promise<SketchMatch[]> {
   const limit = options.limit ?? 24
-  const svgInput = await getIconSvgInput(iconId)
-  if (!svgInput || options.signal?.aborted)
-    return []
-
   const sep = iconId.indexOf(':')
+  if (sep <= 0)
+    return []
   const prefix = iconId.slice(0, sep)
   const bareName = iconId.slice(sep + 1)
+  if (!prefix || !bareName)
+    return []
 
-  const rank = (index: SketchIndex, prefixed: boolean): SketchMatch[] => {
-    const raw = matchIcon(index, svgInput, { limit: limit + 1 })
-    const out: SketchMatch[] = []
-    for (const m of raw) {
-      const isSelf = prefixed
-        ? m.id === iconId
-        : m.id === bareName
-      if (isSelf)
-        continue
-      out.push({
-        id: prefixed
-          ? m.id
-          : `${prefix}:${m.id}`,
-        score: m.score,
-      })
-      if (out.length >= limit)
-        break
-    }
-    return out
-  }
+  const resolved = await resolveIconForSimilarity(iconId)
+  if (!resolved || options.signal?.aborted)
+    return []
 
   if (scope === 'collection') {
     const index = await getCollectionSketchIndex(prefix, algorithm, false)
     if (options.signal?.aborted)
       return []
-    const matches = rank(index, false)
+
+    const excludeBare = new Set<string>([bareName])
+    if (!resolved.hasTransform)
+      excludeBare.add(resolved.canonicalName)
+
+    const raw = !resolved.hasTransform
+      ? matchById(index, resolved.canonicalName, { limit, excludeIds: excludeBare })
+      : matchPrepared(
+          index,
+          prepareIconQuery(resolved.icon, algorithm, {
+            hFlip: resolved.hFlip,
+            vFlip: resolved.vFlip,
+            iconRotate: resolved.rotate,
+          }),
+          { limit, excludeIds: excludeBare },
+        )
+
+    const matches = raw.map(m => ({ id: `${prefix}:${m.id}`, score: m.score }))
     options.onUpdate?.(matches, {
       doneSets: 1,
       totalSets: 1,
@@ -526,34 +453,41 @@ export async function findSimilarIcons(
     return matches
   }
 
-  if (scope === 'favorites') {
-    const favs = options.favoriteIds ?? favoritedCollectionIds.value
-    let latest: SketchMatch[] = []
-    const merged = await loadFavoriteSketchIndex(favs, algorithm, {
-      signal: options.signal,
-      onUpdate: (idx, progress) => {
-        if (options.signal?.aborted)
-          return
-        latest = rank(idx, true)
-        options.onUpdate?.(latest, progress)
-      },
+  const excludePrefixed = new Set<string>([iconId])
+  if (!resolved.hasTransform)
+    excludePrefixed.add(`${prefix}:${resolved.canonicalName}`)
+
+  // Prepare query descriptor once and score each loaded collection chunk incrementally
+  const query = buildPreparedQueryForResolved(prefix, resolved, algorithm)
+  let best: SketchMatch[] = []
+
+  const scoreChunk = (chunk: SketchIndex, progress: SketchLoadProgress) => {
+    if (options.signal?.aborted)
+      return
+    const chunkMatches = matchPrepared(chunk, query, {
+      limit,
+      excludeIds: excludePrefixed,
     })
-    if (!merged || options.signal?.aborted)
-      return latest
-    return rank(merged, true)
+    best = mergeMatches(best, chunkMatches, limit)
+    options.onUpdate?.(best, progress)
   }
 
-  let latest: SketchMatch[] = []
-  const merged = await loadAllSketchIndex(algorithm, {
+  if (scope === 'favorites') {
+    const favs = options.favoriteIds ?? favoritedCollectionIds.value
+    await loadFavoriteSketchIndex(favs, algorithm, {
+      signal: options.signal,
+      onUpdate: (_indexes, progress, latestChunk) => scoreChunk(latestChunk, progress),
+    })
+    return options.signal?.aborted
+      ? []
+      : best
+  }
+
+  await loadAllSketchIndex(algorithm, {
     signal: options.signal,
-    onUpdate: (idx, progress) => {
-      if (options.signal?.aborted)
-        return
-      latest = rank(idx, true)
-      options.onUpdate?.(latest, progress)
-    },
+    onUpdate: (_indexes, progress, latestChunk) => scoreChunk(latestChunk, progress),
   })
-  if (!merged || options.signal?.aborted)
-    return latest
-  return rank(merged, true)
+  return options.signal?.aborted
+    ? []
+    : best
 }

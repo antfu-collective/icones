@@ -853,11 +853,15 @@
 .toast {
   position: fixed;
   top: 0;
+  right: auto;
+  bottom: auto;
   left: 50%;
   z-index: 70;
   display: flex;
   align-items: center;
   gap: 8px;
+  width: fit-content;
+  height: fit-content;
   margin: 12px 0;
   padding: 4px 12px;
   border: 1px solid var(--k-line);
@@ -866,31 +870,78 @@
   color: var(--k-accent);
   box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
   transform: translate(-50%, -150%);
-  transition: transform 0.3s;
+  transition:
+    transform 0.3s,
+    overlay 0.3s allow-discrete,
+    display 0.3s allow-discrete;
   pointer-events: none;
+
+  &:not([data-shown]) {
+    display: none;
+  }
 
   &[data-shown] {
     transform: translate(-50%, 0);
+
+    @starting-style {
+      transform: translate(-50%, -150%);
+    }
   }
 }
 
 /* A panel that slides up from the bottom; its shade fades in behind it */
 .sheet {
   position: fixed;
+  top: auto;
   right: 0;
   bottom: 0;
   left: 0;
   z-index: 40;
+  width: 100%;
+  max-width: none;
   max-height: 85vh;
+  margin: 0;
+  padding: 0;
   overflow: auto;
+  border: 0;
   border-top: 1px solid var(--k-line);
   background: var(--k-surface);
+  color: var(--k-fg);
   box-shadow: 0 25px 50px -12px rgb(0 0 0 / 25%);
   transform: translateY(100%);
-  transition: transform 0.2s ease-out;
+  transition:
+    transform 0.2s ease-out,
+    opacity 0.2s ease-out,
+    overlay 0.2s allow-discrete,
+    display 0.2s allow-discrete;
 
-  [data-open] > & {
+  &:not([open]) {
+    display: none;
+  }
+
+  &[open] {
     transform: none;
+
+    @starting-style {
+      transform: translateY(100%);
+    }
+  }
+
+  &::backdrop {
+    background: var(--k-surface);
+    opacity: 0;
+    transition:
+      opacity 0.3s ease-out,
+      overlay 0.3s allow-discrete,
+      display 0.3s allow-discrete;
+  }
+
+  &[open]::backdrop {
+    opacity: 0.85;
+
+    @starting-style {
+      opacity: 0;
+    }
   }
 
   @media (max-width: 599.9px) {
@@ -901,48 +952,54 @@
 
 .dialog {
   position: fixed;
-  top: 50%;
-  left: 50%;
+  inset: 0;
   z-index: 60;
   width: min(30rem, 100vw - 32px);
+  max-width: none;
+  height: fit-content;
   max-height: 90vh;
+  margin: auto;
   overflow: auto;
   padding: 24px;
   border: 1px solid var(--k-line);
   border-radius: calc(var(--k-radius) * 0.75);
   background: var(--k-surface);
+  color: var(--k-fg);
   box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
   opacity: 0;
-  transform: translate(-50%, -50%);
-  transition: opacity 0.2s;
-  pointer-events: none;
+  transition:
+    opacity 0.2s,
+    overlay 0.2s allow-discrete,
+    display 0.2s allow-discrete;
 
-  [data-open] > & {
+  &:not([open]) {
+    display: none;
+  }
+
+  &[open] {
     opacity: 1;
-    pointer-events: auto;
+
+    @starting-style {
+      opacity: 0;
+    }
   }
-}
 
-/* The shade behind a sheet or a dialog */
-.detail-backdrop,
-.bag-backdrop,
-.help-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background: var(--k-surface);
-  opacity: 0;
-  transition: opacity 0.5s ease-out;
-  pointer-events: none;
+  &::backdrop {
+    background: var(--k-surface);
+    opacity: 0;
+    transition:
+      opacity 0.3s ease-out,
+      overlay 0.3s allow-discrete,
+      display 0.3s allow-discrete;
+  }
 
-  [data-open] > & {
+  &[open]::backdrop {
     opacity: 0.85;
-    pointer-events: auto;
-  }
-}
 
-.help-backdrop {
-  z-index: 60;
+    @starting-style {
+      opacity: 0;
+    }
+  }
 }
 
 /* The icon set's page */
@@ -1475,8 +1532,11 @@
 /* The icon's sheet */
 
 .detail-panel {
-  display: grid;
   padding: 8px;
+
+  &[open] {
+    display: grid;
+  }
 
   @media (min-width: 768px) {
     grid-template-columns: auto minmax(0, 1fr);
@@ -1880,14 +1940,25 @@
 
 .bag-panel {
   top: 0;
+  right: 0;
+  bottom: 0;
   left: auto;
-  display: flex;
   flex-direction: column;
   width: 100vw;
+  height: 100dvh;
   max-height: none;
   border-top: 0;
   border-left: 1px solid var(--k-line);
   transform: translateX(100%);
+
+  &[open] {
+    display: flex;
+    transform: none;
+
+    @starting-style {
+      transform: translateX(100%);
+    }
+  }
 
   @media (min-width: 768px) {
     width: 24rem;
@@ -2039,6 +2110,7 @@
 /* The progress of a download, in the corner */
 .progress {
   top: auto;
+  right: auto;
   bottom: 0;
   left: 0;
   margin: 0;
@@ -2049,6 +2121,10 @@
 
   &[data-shown] {
     transform: none;
+
+    @starting-style {
+      transform: translateY(120%);
+    }
   }
 
   & > [data-icon] {

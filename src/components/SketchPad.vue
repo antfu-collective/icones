@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { SketchIndex, Stroke } from '../sketch-match'
-import type { SketchLoadProgress } from '../utils/sketch-search'
+import type { Stroke } from '../sketch-match'
+import type { SketchIndexSource, SketchLoadProgress } from '../utils/sketch-search'
 import { IconSetKey } from '../hooks'
 import { matchStrokes } from '../sketch-match'
 import { isDark, recentIconIds, sketchAlgorithm, themeName } from '../store'
@@ -24,7 +24,7 @@ const redoStack = ref<Stroke[]>([])
 const activeStroke = ref<Stroke | null>(null)
 const expanded = ref(false)
 
-const currentIndex = shallowRef<SketchIndex | null>(null)
+const currentIndex = shallowRef<SketchIndexSource | null>(null)
 const loadedScopeKey = ref('')
 const indexing = ref(false)
 const indexError = ref('')
@@ -446,7 +446,7 @@ onUnmounted(() => {
           type="button"
           class="sketch-icon-btn"
           aria-label="Undo last stroke"
-          title="Undo (Ctrl+Z)"
+          data-tooltip="Undo (Ctrl+Z)"
           :disabled="!canUndo"
           @click="undo"
         >
@@ -456,7 +456,7 @@ onUnmounted(() => {
           type="button"
           class="sketch-icon-btn"
           aria-label="Redo stroke"
-          title="Redo (Ctrl+Shift+Z)"
+          data-tooltip="Redo (Ctrl+Shift+Z)"
           :disabled="!canRedo"
           @click="redo"
         >
@@ -468,7 +468,7 @@ onUnmounted(() => {
         type="button"
         class="sketch-icon-btn sketch-clear-btn"
         aria-label="Clear canvas"
-        title="Clear"
+        data-tooltip="Clear"
         @click="clear"
       >
         <span class="i-carbon-trash-can" aria-hidden="true" />
@@ -477,7 +477,7 @@ onUnmounted(() => {
         type="button"
         class="sketch-icon-btn sketch-expand-btn"
         :aria-label="expanded ? 'Make canvas smaller' : 'Make canvas larger'"
-        :title="expanded ? 'Smaller' : 'Larger'"
+        :data-tooltip="expanded ? 'Smaller' : 'Larger'"
         :aria-pressed="expanded"
         @click="expanded = !expanded"
       >

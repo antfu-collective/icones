@@ -1,4 +1,5 @@
 import { defineBehavior, link, port } from '@sekiso/core/behavior'
+import { bindDialog } from './dialog'
 
 /** What the bag can pack its icons into. */
 export type BagPack = 'iconfont' | 'sprite' | `zip:${string}`
@@ -29,31 +30,25 @@ export const bag = defineBehavior({
   }),
   slots: slot => ({
     'root': slot({}),
-    'backdrop': slot({
-      attrs: () => ({ 'aria-hidden': 'true' }),
-      on: {
-        click: (_event, { api }) => api.close(),
-      },
-    }),
     'panel': slot({
-      role: 'dialog',
-      attrs: () => ({ 'aria-modal': 'true' }),
+      attrs: () => ({ closedby: 'any' }),
+      bind: (el, part) => bindDialog(el, part.store, () => part.api.close()),
     }),
     'share': slot<{ label: string }>({
       props: { label: 'string' },
       present: state => state.count > 0,
-      attrs: (_state, part) => ({ title: part.props.label }),
+      attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
       press: ({ api }) => api.share(),
     }),
     'clear': slot<{ label: string }>({
       props: { label: 'string' },
       present: state => state.count > 0,
-      attrs: (_state, part) => ({ title: part.props.label }),
+      attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
       press: ({ api }) => api.clear(),
     }),
     'close': slot<{ label: string }>({
       props: { label: 'string' },
-      attrs: (_state, part) => ({ title: part.props.label }),
+      attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
       press: ({ api }) => api.close(),
     }),
     'zip-options': slot({
@@ -61,7 +56,7 @@ export const bag = defineBehavior({
     }),
     'zip-close': slot<{ label: string }>({
       props: { label: 'string' },
-      attrs: (_state, part) => ({ title: part.props.label }),
+      attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
       press: ({ api }) => api.toggleZip(false),
     }),
     'zip': slot<{ value: string }>({

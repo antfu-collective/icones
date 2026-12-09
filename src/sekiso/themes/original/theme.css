@@ -65,3 +65,110 @@ html[data-theme].dark {
     opacity: 0.3;
   }
 }
+
+/* Native CSS anchor() tooltips (rendered in the top layer via popover="manual") */
+[data-tooltip-anchor] {
+  anchor-name: --icones-tooltip;
+}
+
+.anchor-tooltip {
+  position: fixed;
+  position-anchor: --icones-tooltip;
+  inset: auto;
+  margin: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--k-line);
+  border-radius: calc(var(--k-radius) * 0.75);
+  background: var(--k-raised);
+  color: var(--k-fg);
+  font-family: var(--k-font);
+  font-size: 0.75rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  max-width: min(280px, calc(100vw - 16px));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow:
+    0 4px 12px rgb(0 0 0 / 12%),
+    0 1px 3px rgb(0 0 0 / 8%);
+  pointer-events: none;
+  user-select: none;
+
+  top: calc(anchor(bottom) + 6px);
+  justify-self: anchor-center;
+  position-try-fallbacks:
+    --tooltip-bottom-end, --tooltip-bottom-start, --tooltip-top, --tooltip-top-end, --tooltip-top-start, --tooltip-left,
+    --tooltip-right;
+  position-visibility: anchors-visible;
+
+  opacity: 0;
+  transition:
+    opacity 0.12s ease-out,
+    overlay 0.12s allow-discrete,
+    display 0.12s allow-discrete;
+}
+
+.anchor-tooltip:popover-open {
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+@position-try --tooltip-bottom-end {
+  inset: auto;
+  top: calc(anchor(bottom) + 6px);
+  right: anchor(right);
+  justify-self: normal;
+}
+
+@position-try --tooltip-bottom-start {
+  inset: auto;
+  top: calc(anchor(bottom) + 6px);
+  left: anchor(left);
+  justify-self: normal;
+}
+
+@position-try --tooltip-top {
+  inset: auto;
+  bottom: calc(anchor(top) + 6px);
+  justify-self: anchor-center;
+}
+
+@position-try --tooltip-top-end {
+  inset: auto;
+  bottom: calc(anchor(top) + 6px);
+  right: anchor(right);
+  justify-self: normal;
+}
+
+@position-try --tooltip-top-start {
+  inset: auto;
+  bottom: calc(anchor(top) + 6px);
+  left: anchor(left);
+  justify-self: normal;
+}
+
+@position-try --tooltip-left {
+  inset: auto;
+  right: calc(anchor(left) + 6px);
+  align-self: anchor-center;
+  justify-self: normal;
+}
+
+@position-try --tooltip-right {
+  inset: auto;
+  left: calc(anchor(right) + 6px);
+  align-self: anchor-center;
+  justify-self: normal;
+}
+
+@supports not (top: anchor(bottom)) {
+  .anchor-tooltip {
+    top: var(--tooltip-y, 0px);
+    left: var(--tooltip-x, 0px);
+    justify-self: normal;
+    transform: translateX(-50%);
+  }
+}

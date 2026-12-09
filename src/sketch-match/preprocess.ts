@@ -70,9 +70,11 @@ export function rasterizeStrokes(strokes: readonly Stroke[], size = CANONICAL_SI
  * Crop a bitmap to its tight non-empty ink bounding box, then uniformly center
  * and scale it into a canonical `size x size` grid with consistent padding.
  */
-export function normalizeBitmap(bitmap: RasterBitmap, size = CANONICAL_SIZE): RasterBitmap {
+export function normalizeBitmap(bitmap: RasterBitmap, size = CANONICAL_SIZE, outBuf?: Float32Array): RasterBitmap {
   const { width, height, data } = bitmap
-  const out = new Float32Array(size * size)
+  const out = outBuf && outBuf.length === size * size
+    ? outBuf.fill(0)
+    : new Float32Array(size * size)
   const threshold = 0.08
 
   let minX = width
@@ -102,33 +104,64 @@ export function normalizeBitmap(bitmap: RasterBitmap, size = CANONICAL_SIZE): Ra
   const cropW = maxX - minX + 1
   const cropH = maxY - minY + 1
   const usable = size - CANONICAL_PADDING * 2
-  const scale = usable / Math.max(cropW, cropH)
+  const scale = usable / (cropW > cropH
+    ? cropW
+    : cropH)
+  const invScale = 1 / scale
   const dstW = cropW * scale
   const dstH = cropH * scale
-  const dstOffX = (size - dstW) / 2
-  const dstOffY = (size - dstH) / 2
+  const dstOffX = (size - dstW) * 0.5
+  const dstOffY = (size - dstH) * 0.5
+  const maxWidth = width - 1
+  const maxHeight = height - 1
 
   for (let py = 0; py < size; py++) {
-    const sy = (py + 0.5 - dstOffY) / scale + minY - 0.5
+    const sy = (py + 0.5 - dstOffY) * invScale + minY - 0.5
     if (sy < -0.5 || sy > height - 0.5)
       continue
-    const y0 = Math.max(0, Math.min(height - 1, Math.floor(sy)))
-    const y1 = Math.max(0, Math.min(height - 1, y0 + 1))
-    const fy = Math.max(0, Math.min(1, sy - y0))
+    const yFloor = Math.floor(sy)
+    const y0 = yFloor < 0
+      ? 0
+      : (yFloor > maxHeight
+          ? maxHeight
+          : yFloor)
+    const y1 = y0 < maxHeight
+      ? y0 + 1
+      : maxHeight
+    const fyRaw = sy - y0
+    const fy = fyRaw < 0
+      ? 0
+      : (fyRaw > 1
+          ? 1
+          : fyRaw)
+    const row0 = y0 * width
+    const row1 = y1 * width
     const rowOut = py * size
 
     for (let px = 0; px < size; px++) {
-      const sx = (px + 0.5 - dstOffX) / scale + minX - 0.5
+      const sx = (px + 0.5 - dstOffX) * invScale + minX - 0.5
       if (sx < -0.5 || sx > width - 0.5)
         continue
-      const x0 = Math.max(0, Math.min(width - 1, Math.floor(sx)))
-      const x1 = Math.max(0, Math.min(width - 1, x0 + 1))
-      const fx = Math.max(0, Math.min(1, sx - x0))
+      const xFloor = Math.floor(sx)
+      const x0 = xFloor < 0
+        ? 0
+        : (xFloor > maxWidth
+            ? maxWidth
+            : xFloor)
+      const x1 = x0 < maxWidth
+        ? x0 + 1
+        : maxWidth
+      const fxRaw = sx - x0
+      const fx = fxRaw < 0
+        ? 0
+        : (fxRaw > 1
+            ? 1
+            : fxRaw)
 
-      const v00 = data[y0 * width + x0]
-      const v10 = data[y0 * width + x1]
-      const v01 = data[y1 * width + x0]
-      const v11 = data[y1 * width + x1]
+      const v00 = data[row0 + x0]
+      const v10 = data[row0 + x1]
+      const v01 = data[row1 + x0]
+      const v11 = data[row1 + x1]
 
       const top = v00 + (v10 - v00) * fx
       const bot = v01 + (v11 - v01) * fx
@@ -140,47 +173,126 @@ export function normalizeBitmap(bitmap: RasterBitmap, size = CANONICAL_SIZE): Ra
 }
 
 /**
- * Convert solid filled regions into clean contour outlines while leaving thin strokes intact.
- * Uses morphological internal gradient: `ink - erode3x3(ink)` blended with a faint interior
- * hint so both solid icons (e.g. MDI) and stroked icons (e.g. Lucide) live in the same visual domain.
+ * Convert solid filled regions and multi-tone duotone layers into clean contour outlines
+ * while leaving thin strokes intact.
+ * Uses morphological internal gradient `(ink - erode3x3(ink)) * edgeGain` blended with a faint
+ * interior hint and peak-normalized to `[0, 1]`, so filled icons, duotone icons, stroked icons,
+ * and freehand sketches live in the same visual domain without subpixel edge attenuation.
  */
-export function extractContours(bitmap: RasterBitmap, interiorWeight = 0.15): RasterBitmap {
+export function extractContours(
+  bitmap: RasterBitmap,
+  interiorWeight = 0.08,
+  outBuf?: Float32Array,
+  edgeGain = 1.8,
+): RasterBitmap {
   const { width, height, data } = bitmap
-  const out = new Float32Array(width * height)
+  const n = width * height
+  const out = outBuf && outBuf.length === n
+    ? outBuf.fill(0)
+    : new Float32Array(n)
 
-  for (let y = 0; y < height; y++) {
+  const h1 = height - 1
+  const w1 = width - 1
+  let maxVal = 0
+
+  // Interior pixels: direct 8-neighbor reads without inner loop / bounds checks
+  for (let y = 1; y < h1; y++) {
+    const rowPrev = (y - 1) * width
     const row = y * width
-    for (let x = 0; x < width; x++) {
+    const rowNext = (y + 1) * width
+    for (let x = 1; x < w1; x++) {
       const v = data[row + x]
       if (v <= 0.01)
         continue
-      // 3x3 morphological erosion (minimum of 4- or 8-neighborhood)
-      let minNeighbor = v
-      const yMin = y > 0
-        ? y - 1
-        : 0
-      const yMax = y < height - 1
-        ? y + 1
-        : height - 1
+      let minN = v
+      let nv = data[rowPrev + x - 1]
+      if (nv < minN)
+        minN = nv
+      nv = data[rowPrev + x]
+      if (nv < minN)
+        minN = nv
+      nv = data[rowPrev + x + 1]
+      if (nv < minN)
+        minN = nv
+      nv = data[row + x - 1]
+      if (nv < minN)
+        minN = nv
+      nv = data[row + x + 1]
+      if (nv < minN)
+        minN = nv
+      nv = data[rowNext + x - 1]
+      if (nv < minN)
+        minN = nv
+      nv = data[rowNext + x]
+      if (nv < minN)
+        minN = nv
+      nv = data[rowNext + x + 1]
+      if (nv < minN)
+        minN = nv
+
+      const edge = (v - minN) * edgeGain
+      const clampedEdge = edge > 1
+        ? 1
+        : edge
+      const res = clampedEdge + minN * interiorWeight
+      const finalVal = res > 1
+        ? 1
+        : res
+      out[row + x] = finalVal
+      if (finalVal > maxVal)
+        maxVal = finalVal
+    }
+  }
+
+  // Border pixels (top, bottom, left, right)
+  for (let y = 0; y < height; y++) {
+    const isEdgeRow = y === 0 || y === h1
+    const yMin = y > 0
+      ? y - 1
+      : 0
+    const yMax = y < h1
+      ? y + 1
+      : h1
+    const row = y * width
+    const stepX = isEdgeRow ? 1 : w1
+    for (let x = 0; x < width; x += stepX || 1) {
+      const v = data[row + x]
+      if (v <= 0.01)
+        continue
+      let minN = v
       const xMin = x > 0
         ? x - 1
         : 0
-      const xMax = x < width - 1
+      const xMax = x < w1
         ? x + 1
-        : width - 1
+        : w1
       for (let ny = yMin; ny <= yMax; ny++) {
         const nRow = ny * width
         for (let nx = xMin; nx <= xMax; nx++) {
           const nv = data[nRow + nx]
-          if (nv < minNeighbor)
-            minNeighbor = nv
+          if (nv < minN)
+            minN = nv
         }
       }
-      // If a pixel is deep inside a solid fill, minNeighbor ≈ v, so boundary ≈ 0.
-      // If a pixel is on an outline or thin stroke, minNeighbor ≈ 0, so boundary ≈ v.
-      const boundary = v - minNeighbor
-      out[row + x] = Math.min(1, boundary + minNeighbor * interiorWeight)
+      const edge = (v - minN) * edgeGain
+      const clampedEdge = edge > 1
+        ? 1
+        : edge
+      const res = clampedEdge + minN * interiorWeight
+      const finalVal = res > 1
+        ? 1
+        : res
+      out[row + x] = finalVal
+      if (finalVal > maxVal)
+        maxVal = finalVal
     }
+  }
+
+  // Peak-normalize dim duotone/translucent icons so their contours match full-contrast icons
+  if (maxVal > 0.05 && maxVal < 0.99) {
+    const inv = 1 / maxVal
+    for (let i = 0; i < n; i++)
+      out[i] *= inv
   }
 
   return { width, height, data: out }
@@ -196,6 +308,21 @@ export function mirrorBitmapHorizontal(bitmap: RasterBitmap): RasterBitmap {
     const row = y * width
     for (let x = 0; x < width; x++)
       out[row + (width - 1 - x)] = data[row + x]
+  }
+  return { width, height, data: out }
+}
+
+/**
+ * Flip a bitmap vertically (used for Iconify `vFlip` alias transforms).
+ */
+export function mirrorBitmapVertical(bitmap: RasterBitmap): RasterBitmap {
+  const { width, height, data } = bitmap
+  const out = new Float32Array(width * height)
+  for (let y = 0; y < height; y++) {
+    const srcRow = y * width
+    const dstRow = (height - 1 - y) * width
+    for (let x = 0; x < width; x++)
+      out[dstRow + x] = data[srcRow + x]
   }
   return { width, height, data: out }
 }

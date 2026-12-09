@@ -5,8 +5,7 @@ import { Icon } from '../schema'
 export const helpView = defineView(help, {
   parts: {
     root: 'div',
-    backdrop: 'div',
-    panel: 'div.dialog',
+    panel: 'dialog.dialog',
     link: 'a',
     intro: 'p.caption',
     title: 'h2.subheading',
@@ -15,8 +14,7 @@ export const helpView = defineView(help, {
   },
 }, ({ state, t }, s) => (
   <s.Root data={{ open: state.open }}>
-    <s.Backdrop />
-    <s.Panel>
+    <s.Panel label={t('help.intro')}>
       <s.Intro>{t('help.intro')}</s.Intro>
       <s.Title>{t('help.copy.title')}</s.Title>
       <s.Text>{t('help.copy.text')}</s.Text>

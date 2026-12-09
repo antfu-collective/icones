@@ -1,4 +1,5 @@
 import { defineBehavior, external, port } from '@sekiso/core/behavior'
+import { bindDialog, bindPopover } from './dialog'
 
 /** Where the help links go, by key. */
 const LINKS: Record<string, string> = {
@@ -19,15 +20,9 @@ export const help = defineBehavior({
   },
   slots: slot => ({
     root: slot({}),
-    backdrop: slot({
-      attrs: () => ({ 'aria-hidden': 'true' }),
-      on: {
-        click: (_event, { api }) => api.close(),
-      },
-    }),
     panel: slot({
-      role: 'dialog',
-      attrs: () => ({ 'aria-modal': 'true' }),
+      attrs: () => ({ closedby: 'any' }),
+      bind: (el, part) => bindDialog(el, part.store, () => part.api.close()),
     }),
     link: slot<{ value: string }>({
       props: { value: 'key' },
@@ -48,7 +43,9 @@ export const progress = defineBehavior({
       attrs: state => ({
         'aria-live': 'polite',
         'aria-hidden': state.active ? undefined : 'true',
+        'popover': 'manual',
       }),
+      bind: (el, part) => bindPopover(el, part.store, state => state.active),
     }),
   }),
   agent: { actions: [] },

@@ -18,6 +18,12 @@ html[data-theme='washi'] {
   .rounded-xl {
     border-radius: var(--k-radius);
   }
+
+  .anchor-tooltip {
+    border-radius: var(--k-radius);
+    background: var(--k-surface) var(--k-paper);
+    box-shadow: 3px 3px 0 rgb(80 60 40 / 12%);
+  }
 }
 
 /* Room for the navigation rail on the right, on large screens */
