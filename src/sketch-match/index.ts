@@ -12,6 +12,7 @@ export {
   buildIndexFromIconifyJSON,
   buildIndexFromIcons,
   matchBitmap,
+  matchById,
   matchIcon,
   matchStrokes,
   mergeIndexes,

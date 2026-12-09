@@ -172,6 +172,43 @@ function buildQueryVariants(base: RasterBitmap, mirror: boolean, rotate: boolean
   return variants
 }
 
+function selectTopK(
+  ids: readonly string[],
+  scores: Float32Array,
+  limit: number,
+  minScore: number,
+): SketchMatch[] {
+  const top: SketchMatch[] = []
+  let minTopScore = minScore
+
+  for (let i = 0; i < ids.length; i++) {
+    const s = scores[i]
+    if (!Number.isFinite(s) || s <= minTopScore)
+      continue
+    if (top.length < limit) {
+      top.push({ id: ids[i], score: s })
+      if (top.length === limit) {
+        top.sort((a, b) => b.score - a.score)
+        minTopScore = top[top.length - 1].score
+      }
+    }
+    else {
+      let pos = top.length - 1
+      while (pos > 0 && top[pos - 1].score < s) {
+        top[pos] = top[pos - 1]
+        pos--
+      }
+      top[pos] = { id: ids[i], score: s }
+      minTopScore = top[top.length - 1].score
+    }
+  }
+
+  if (top.length < limit)
+    top.sort((a, b) => b.score - a.score)
+
+  return top
+}
+
 /**
  * Match a normalized (or raw) bitmap against a SketchIndex.
  */
@@ -197,37 +234,75 @@ export function matchBitmap(
     scoreSingleDescriptor(index, desc, scores, options.filterIds)
   }
 
-  // Top-K selection using a partial list (much faster than sorting 100k+ items)
-  const top: SketchMatch[] = []
-  let minTopScore = minScore
+  return selectTopK(index.ids, scores, limit, minScore)
+}
 
-  for (let i = 0; i < count; i++) {
-    const s = scores[i]
-    if (!Number.isFinite(s) || s <= minTopScore)
-      continue
-    if (top.length < limit) {
-      top.push({ id: index.ids[i], score: s })
-      if (top.length === limit) {
-        top.sort((a, b) => b.score - a.score)
-        minTopScore = top[top.length - 1].score
-      }
+/**
+ * Find the closest icons to an icon already present in `index` by comparing its
+ * precomputed descriptor vector directly (no SVG re-rasterization, excludes self).
+ */
+export function matchById(
+  index: SketchIndex,
+  id: string,
+  options: Pick<MatchOptions, 'limit' | 'minScore' | 'filterIds'> = {},
+): SketchMatch[] {
+  const count = index.ids.length
+  if (count <= 1)
+    return []
+
+  const targetIdx = index.ids.indexOf(id)
+  if (targetIdx < 0)
+    return []
+
+  const dims = index.dims
+  const limit = Math.min(options.limit ?? 12, count - 1)
+  const minScore = options.minScore ?? -Infinity
+  const filterIds = options.filterIds
+  const scores = new Float32Array(count)
+  scores.fill(-Infinity)
+
+  if (index.algorithm === 'dhash') {
+    const vecs = index.vectors as Uint8Array
+    const qBase = targetIdx * dims
+    const invBits = 1 / (dims * 8)
+
+    for (let i = 0; i < count; i++) {
+      if (i === targetIdx)
+        continue
+      if (filterIds && !filterIds.has(index.ids[i]))
+        continue
+      const base = i * dims
+      let diff = 0
+      for (let j = 0; j < dims; j++)
+        diff += POPCOUNT_BYTE[vecs[qBase + j] ^ vecs[base + j]]
+      scores[i] = 1 - diff * invBits
     }
-    else {
-      // Insert in sorted descending order
-      let pos = top.length - 1
-      while (pos > 0 && top[pos - 1].score < s) {
-        top[pos] = top[pos - 1]
-        pos--
-      }
-      top[pos] = { id: index.ids[i], score: s }
-      minTopScore = top[top.length - 1].score
-    }
+    return selectTopK(index.ids, scores, limit, minScore)
   }
 
-  if (top.length < limit)
-    top.sort((a, b) => b.score - a.score)
+  const vecs = index.vectors as Int8Array
+  const norms = index.norms!
+  const qNorm = norms[targetIdx]
+  if (qNorm < 1e-8)
+    return []
+  const qBase = targetIdx * dims
 
-  return top
+  for (let i = 0; i < count; i++) {
+    if (i === targetIdx)
+      continue
+    if (filterIds && !filterIds.has(index.ids[i]))
+      continue
+    const norm = norms[i]
+    if (norm < 1e-8)
+      continue
+    const base = i * dims
+    let dot = 0
+    for (let j = 0; j < dims; j++)
+      dot += vecs[qBase + j] * vecs[base + j]
+    scores[i] = ((dot / (qNorm * norm)) + 1) * 0.5
+  }
+
+  return selectTopK(index.ids, scores, limit, minScore)
 }
 
 /**

@@ -130,6 +130,34 @@ describe('detail behavior (headless)', () => {
     expect(instance.get().previewing).toBe('')
     vi.useRealTimers()
   })
+
+  it('switches the similar icons scope through its port', () => {
+    const setSimilarScope = vi.fn()
+    const instance = detail({
+      id: 'detail-similar',
+      icon: 'lucide:home',
+      similarScope: 'collection',
+      hasFavorites: true,
+      setSimilarScope,
+    })
+    instance.api.setSimilarScope('favorites')
+    instance.api.setSimilarScope('all')
+    expect(setSimilarScope.mock.calls).toEqual([
+      ['favorites'],
+      ['all'],
+    ])
+  })
+
+  it('switches between copy, download, and install action tabs', () => {
+    const instance = detail({ id: 'detail-tabs', icon: 'lucide:home' })
+    expect(instance.get().activeTab).toBe('copy')
+    instance.api.preview('svg')
+    instance.api.setTab('download')
+    expect(instance.get().activeTab).toBe('download')
+    expect(instance.get().previewing).toBe('')
+    instance.api.setTab('install')
+    expect(instance.get().activeTab).toBe('install')
+  })
 })
 
 describe('bag behavior (headless)', () => {

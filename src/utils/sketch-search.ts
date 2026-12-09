@@ -1,9 +1,9 @@
-import type { IconifyJSONLike, SketchAlgorithm, SketchIndex } from '../sketch-match'
+import type { IconifyJSONLike, IconSvgInput, SketchAlgorithm, SketchIndex, SketchMatch } from '../sketch-match'
 import type { SketchWorkerRequest, SketchWorkerResponse } from './sketch-worker'
 import { addCollection } from 'iconify-icon'
 import { collections } from '../data'
 import { staticPath } from '../env'
-import { buildIndexFromIconifyJSON, deserializeIndex, mergeIndexes, serializeIndex } from '../sketch-match'
+import { buildIndexFromIconifyJSON, deserializeIndex, matchIcon, mergeIndexes, serializeIndex } from '../sketch-match'
 import { loadCollection, loadSketchIndex, saveSketchIndex } from '../store/indexedDB'
 import { favoritedCollectionIds, isExcludedCollection } from '../store/localstorage'
 import SketchWorker from './sketch-worker?worker'
@@ -44,6 +44,7 @@ export interface SketchLoadProgress {
 }
 
 const memoryCache = new Map<string, SketchIndex>()
+const jsonCache = new Map<string, IconifyJSONLike>()
 const inFlight = new Map<string, Promise<SketchIndex>>()
 let prebuiltChecked = false
 let prebuiltIndex: SketchIndex | null = null
@@ -111,10 +112,16 @@ async function buildInWorker(
 }
 
 async function fetchCollectionIconifyJSON(id: string): Promise<IconifyJSONLike> {
+  const mem = jsonCache.get(id)
+  if (mem)
+    return mem
+
   const cached = await loadCollection(id).catch(() => null)
   if (cached?.data?.icons) {
     addCollection(cached.data)
-    return cached.data as IconifyJSONLike
+    const data = cached.data as IconifyJSONLike
+    jsonCache.set(id, data)
+    return data
   }
 
   const res = await fetch(`${staticPath}/collections/${id}.json`)
@@ -122,6 +129,7 @@ async function fetchCollectionIconifyJSON(id: string): Promise<IconifyJSONLike> 
     throw new Error(`Failed to fetch collection ${id}: ${res.status}`)
   const data = await res.json() as IconifyJSONLike
   addCollection(data as any)
+  jsonCache.set(id, data)
   return data
 }
 
@@ -368,4 +376,184 @@ export async function loadRecentSketchIndex(
   return loaded.length === 1
     ? loaded[0]
     : mergeIndexes(loaded)
+}
+
+export type SimilarScope = 'collection' | 'favorites' | 'all'
+
+/**
+ * Resolve an icon's SVG definition (`body`, dimensions) from its Iconify collection JSON.
+ */
+export async function getIconSvgInput(iconId: string): Promise<IconSvgInput | null> {
+  const sep = iconId.indexOf(':')
+  if (sep <= 0)
+    return null
+  const prefix = iconId.slice(0, sep)
+  const name = iconId.slice(sep + 1)
+  if (!prefix || !name)
+    return null
+
+  const json = await fetchCollectionIconifyJSON(prefix) as IconifyJSONLike & {
+    aliases?: Record<string, { parent: string }>
+  }
+
+  let resolvedName = name
+  const seen = new Set<string>()
+  while (!json.icons[resolvedName] && json.aliases?.[resolvedName] && !seen.has(resolvedName)) {
+    seen.add(resolvedName)
+    resolvedName = json.aliases[resolvedName].parent
+  }
+
+  const entry = json.icons[resolvedName]
+  if (!entry)
+    return null
+
+  return {
+    id: iconId,
+    body: entry.body,
+    width: entry.width ?? json.width ?? 24,
+    height: entry.height ?? json.height ?? 24,
+    left: entry.left ?? json.left ?? 0,
+    top: entry.top ?? json.top ?? 0,
+  }
+}
+
+/**
+ * Load or progressively build a merged SketchIndex across the user's favorited collections.
+ */
+export async function loadFavoriteSketchIndex(
+  favoriteIds: readonly string[],
+  algorithm: SketchAlgorithm,
+  options: {
+    signal?: AbortSignal
+    onUpdate: (index: SketchIndex, progress: SketchLoadProgress) => void
+  },
+): Promise<SketchIndex | null> {
+  const availableIds = new Set(collections.map(c => c.id))
+  const queue = Array.from(new Set(favoriteIds)).filter(id => availableIds.has(id))
+  if (!queue.length)
+    return null
+
+  const loaded: SketchIndex[] = []
+  let iconCount = 0
+
+  for (let i = 0; i < queue.length; i++) {
+    if (options.signal?.aborted)
+      return null
+    try {
+      const idx = await getCollectionSketchIndex(queue[i], algorithm, true)
+      if (options.signal?.aborted)
+        return null
+      loaded.push(idx)
+      iconCount += idx.ids.length
+      const merged = loaded.length === 1
+        ? loaded[0]
+        : mergeIndexes(loaded)
+      options.onUpdate(merged, {
+        doneSets: i + 1,
+        totalSets: queue.length,
+        iconCount,
+        source: 'progressive',
+      })
+    }
+    catch {
+      // Skip any collection that fails to fetch
+    }
+  }
+
+  if (!loaded.length)
+    return null
+  return loaded.length === 1
+    ? loaded[0]
+    : mergeIndexes(loaded)
+}
+
+/**
+ * Find visually similar icons for a given `prefix:name` icon within one collection,
+ * the user's favorited collections, or all popular collections.
+ */
+export async function findSimilarIcons(
+  iconId: string,
+  scope: SimilarScope,
+  algorithm: SketchAlgorithm = 'hybrid',
+  options: {
+    limit?: number
+    favoriteIds?: readonly string[]
+    signal?: AbortSignal
+    onUpdate?: (matches: SketchMatch[], progress: SketchLoadProgress) => void
+  } = {},
+): Promise<SketchMatch[]> {
+  const limit = options.limit ?? 24
+  const svgInput = await getIconSvgInput(iconId)
+  if (!svgInput || options.signal?.aborted)
+    return []
+
+  const sep = iconId.indexOf(':')
+  const prefix = iconId.slice(0, sep)
+  const bareName = iconId.slice(sep + 1)
+
+  const rank = (index: SketchIndex, prefixed: boolean): SketchMatch[] => {
+    const raw = matchIcon(index, svgInput, { limit: limit + 1 })
+    const out: SketchMatch[] = []
+    for (const m of raw) {
+      const isSelf = prefixed
+        ? m.id === iconId
+        : m.id === bareName
+      if (isSelf)
+        continue
+      out.push({
+        id: prefixed
+          ? m.id
+          : `${prefix}:${m.id}`,
+        score: m.score,
+      })
+      if (out.length >= limit)
+        break
+    }
+    return out
+  }
+
+  if (scope === 'collection') {
+    const index = await getCollectionSketchIndex(prefix, algorithm, false)
+    if (options.signal?.aborted)
+      return []
+    const matches = rank(index, false)
+    options.onUpdate?.(matches, {
+      doneSets: 1,
+      totalSets: 1,
+      iconCount: index.ids.length,
+      source: 'collection',
+    })
+    return matches
+  }
+
+  if (scope === 'favorites') {
+    const favs = options.favoriteIds ?? favoritedCollectionIds.value
+    let latest: SketchMatch[] = []
+    const merged = await loadFavoriteSketchIndex(favs, algorithm, {
+      signal: options.signal,
+      onUpdate: (idx, progress) => {
+        if (options.signal?.aborted)
+          return
+        latest = rank(idx, true)
+        options.onUpdate?.(latest, progress)
+      },
+    })
+    if (!merged || options.signal?.aborted)
+      return latest
+    return rank(merged, true)
+  }
+
+  let latest: SketchMatch[] = []
+  const merged = await loadAllSketchIndex(algorithm, {
+    signal: options.signal,
+    onUpdate: (idx, progress) => {
+      if (options.signal?.aborted)
+        return
+      latest = rank(idx, true)
+      options.onUpdate?.(latest, progress)
+    },
+  })
+  if (!merged || options.signal?.aborted)
+    return latest
+  return rank(merged, true)
 }

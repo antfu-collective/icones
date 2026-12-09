@@ -29,6 +29,7 @@ declare module 'vue' {
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     SharedIcons: typeof import('./components/SharedIcons.vue')['default']
+    SimilarIcons: typeof import('./components/SimilarIcons.vue')['default']
     SketchPad: typeof import('./components/SketchPad.vue')['default']
     SnippetCode: typeof import('./components/SnippetCode.vue')['default']
     WithNavbar: typeof import('./components/WithNavbar.vue')['default']

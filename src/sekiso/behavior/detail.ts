@@ -8,6 +8,10 @@ export interface DetailFormat {
   tag?: string
 }
 
+export type SimilarScope = 'collection' | 'favorites' | 'all'
+
+export type DetailTab = 'copy' | 'download' | 'install'
+
 export interface DetailGroup {
   name: string
   formats: readonly DetailFormat[]
@@ -49,6 +53,10 @@ export const detail = defineBehavior({
     packageName: '',
     /** Something was just copied. */
     copied: false,
+    /** Scope of the similar icons section. */
+    similarScope: 'collection' as SimilarScope,
+    /** Whether the user has any favorited collections. */
+    hasFavorites: false,
   },
   ports: {
     close: port(),
@@ -61,10 +69,12 @@ export const detail = defineBehavior({
     setColor: port<(color: string) => void>(),
     setCase: port<(key: string) => void>(),
     setManager: port<(manager: string) => void>(),
+    setSimilarScope: port<(scope: SimilarScope) => void>(),
     showHelp: port(),
   },
   state: () => ({
     caseOpen: false,
+    activeTab: 'copy' as DetailTab,
     /** The format whose code shows in the preview, and where its button is. */
     previewing: '',
     previewX: 0,
@@ -89,6 +99,10 @@ export const detail = defineBehavior({
       },
       toggleCase(open = !store.get().caseOpen): void {
         store.set({ caseOpen: open })
+      },
+      setTab(tab: DetailTab): void {
+        cancelHide()
+        store.set({ activeTab: tab, previewing: '' })
       },
       /** Shows the code of a format above its button, or hides it with no format. */
       preview(type: string, el?: Element): void {
@@ -252,6 +266,23 @@ export const detail = defineBehavior({
       attrs: (_state, part) => ({ title: part.props.label }),
       press: ({ api }) => api.copyInstall(),
     }),
+    'action-tab': slot<{ value: string }>({
+      props: { value: 'key' },
+      attrs: (state, part) => ({
+        'aria-pressed': String(state.activeTab === part.key),
+      }),
+      press: ({ api, key }) => api.setTab(key as DetailTab),
+    }),
+    'similar-scope': slot<{ value: string }>({
+      props: { value: 'key' },
+      attrs: (state, part) => ({
+        'aria-pressed': String(state.similarScope === part.key),
+        'disabled': part.key === 'favorites' && !state.hasFavorites
+          ? ''
+          : undefined,
+      }),
+      press: ({ api, key }) => api.setSimilarScope(key as SimilarScope),
+    }),
     'toast': slot({
       attrs: () => ({ 'aria-live': 'polite' }),
     }),
@@ -267,6 +298,8 @@ export const detail = defineBehavior({
       'setColor',
       'setCase',
       'setManager',
+      'setTab',
+      'setSimilarScope',
     ],
   },
 })

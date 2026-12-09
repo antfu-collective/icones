@@ -65,7 +65,13 @@ const current = computed({
   },
   set(value) {
     router.replace({
-      query: cleanupQuery({ ...route.query, icon: value }),
+      query: cleanupQuery({
+        ...route.query,
+        icon: value,
+        similar: value
+          ? (route.query.similar as string || '')
+          : '',
+      }),
     })
   },
 })
@@ -380,11 +386,12 @@ const drawerOptions = computed(() => ({
         <Bag :open="showBag" @close="showBag = false" @select="onSelect" />
         <IconDetail
           :icon="current"
-          :show-collection="isSpecial"
+          :show-collection="isSpecial || (current !== '' && current.split(':')[0] !== id)"
           @close="current = ''"
           @copy="onCopy"
           @next="next(1)"
           @prev="next(-1)"
+          @select="icon => current = icon"
         />
         <HelpPage :open="showHelp" @close="showHelp = false" />
       </WithNavbar>

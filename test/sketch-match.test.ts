@@ -5,6 +5,7 @@ import {
   buildIndexFromIcons,
   deserializeIndex,
   extractContours,
+  matchById,
   matchIcon,
   matchStrokes,
   mergeIndexes,
@@ -363,5 +364,32 @@ describe('sketch-match on real Iconify sets', () => {
       const top5 = matchStrokes(index, c.strokes, { limit: 5 }).map(m => m.id)
       expect(top5.some(id => c.expected.test(id)), `Expected ${c.expected} in [${top5.join(', ')}]`).toBe(true)
     }
+  })
+
+  it('finds visually similar icons within and across real collections', async () => {
+    const { default: lucide } = await import('@iconify/json/json/lucide.json') as unknown as { default: IconifyJSONLike }
+    const { default: tabler } = await import('@iconify/json/json/tabler.json') as unknown as { default: IconifyJSONLike }
+
+    const lucideIdx = buildIndexFromIconifyJSON(lucide, { algorithm: 'hybrid', includePrefix: true })
+    const tablerIdx = buildIndexFromIconifyJSON(tabler, { algorithm: 'hybrid', includePrefix: true })
+    const merged = mergeIndexes([lucideIdx, tablerIdx])
+
+    const heartIcon = lucide.icons.heart
+    const crossMatches = matchIcon(merged, {
+      id: 'lucide:heart',
+      body: heartIcon.body,
+      width: heartIcon.width ?? lucide.width ?? 24,
+      height: heartIcon.height ?? lucide.height ?? 24,
+    }, { limit: 10 }).map(m => m.id)
+
+    expect(crossMatches[0]).toBe('lucide:heart')
+    expect(crossMatches.some(id => id.startsWith('tabler:heart'))).toBe(true)
+
+    // matchById excludes self and finds visually similar icons in the same collection
+    const localIdx = buildIndexFromIconifyJSON(lucide, { algorithm: 'hybrid' })
+    const similar = matchById(localIdx, 'heart', { limit: 8 }).map(m => m.id)
+    expect(similar).not.toContain('heart')
+    expect(similar.length).toBe(8)
+    expect(similar.some(id => id.startsWith('heart-'))).toBe(true)
   })
 })

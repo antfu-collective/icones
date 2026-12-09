@@ -244,6 +244,10 @@ describe('resolveCollectionUiIcons', () => {
       expect(Object.keys(resolved).length, `${collectionId} should meet 80% coverage`).toBeGreaterThanOrEqual(
         Math.ceil(OVERRIDABLE_UI_ICON_COUNT * MIN_COLLECTION_ICON_COVERAGE),
       )
+      for (const key of Object.keys(resolved)) {
+        expect(key.startsWith('manager-')).toBe(false)
+        expect(key.startsWith('format-')).toBe(false)
+      }
     }
   })
 })

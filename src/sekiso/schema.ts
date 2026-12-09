@@ -48,6 +48,22 @@ export const icons = [
   'manager-npm',
   'manager-yarn',
   'manager-bun',
+  'format-svg',
+  'format-svg-symbol',
+  'format-png',
+  'format-iconify',
+  'format-jsx',
+  'format-vue',
+  'format-react',
+  'format-react-ts',
+  'format-svelte',
+  'format-qwik',
+  'format-solid',
+  'format-astro',
+  'format-unplugin',
+  'format-unocss',
+  'format-url',
+  'format-data-url',
 ] as const
 
 /** An icon the schema declares, so every theme is sure to have artwork for it. */
