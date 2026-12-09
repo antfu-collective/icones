@@ -35,7 +35,6 @@ export default defineTheme({
     'settings-intro': '',
     'settings-option-about': '',
     'bag': '',
-    'collection-author': '',
     'collection-menu-group': '',
     'collection-menu-option': '',
     'detail': '',

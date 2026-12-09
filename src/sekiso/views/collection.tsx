@@ -11,8 +11,9 @@ const COLLECTION_PARTS = {
     'root': 'div.page',
     'drawer-toggle': 'button.icon-button',
     'resizer': 'div.resizer',
-    'website': 'a.icon-button',
-    'npm': 'a.icon-button',
+    'website': 'a.link',
+    'repo': 'a.link',
+    'npm': 'a.link',
     'license': 'a.link',
     'size-toggle': 'button.icon-button',
     'size-menu': 'div.popover',
@@ -46,7 +47,6 @@ const COLLECTION_PARTS = {
     'intro': 'div',
     'title': 'h1.heading',
     'name': 'span.text',
-    'links': 'span',
     'deprecated': 'span.badge',
     'credits': 'div.caption',
     'author': 'span',
@@ -126,33 +126,43 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                 <s.Intro>
                   <s.Title>
                     <s.Name>{set.name}</s.Name>
-                    <s.Links>
-                      {set.hidden && (
-                        <s.Deprecated
-                          label={t('collection.deprecated')}
-                          data={{
-                            tooltip: t('collection.deprecated'),
-                          }}
-                        >
-                          <Icon name="deprecated" />
-                        </s.Deprecated>
-                      )}
-                      <s.Website label={t('collection.website')}>
-                        <Icon name="website" />
-                      </s.Website>
-                      <s.Npm label={t('collection.npm')}>
-                        <Icon name="npm" />
-                      </s.Npm>
-                    </s.Links>
+                    {set.hidden && (
+                      <s.Deprecated
+                        label={t('collection.deprecated')}
+                        data={{
+                          tooltip: t('collection.deprecated'),
+                        }}
+                      >
+                        <Icon name="deprecated" />
+                      </s.Deprecated>
+                    )}
                   </s.Title>
                   <s.Credits>
-                    <s.Author>{set.author}</s.Author>
+                    {set.author && <s.Author>{set.author}</s.Author>}
                     <s.License data={{
                       tooltip: t('collection.license'),
                     }}
                     >
                       {set.license?.title}
                     </s.License>
+                    <s.Website data={{
+                      tooltip: t('collection.websiteTip'),
+                    }}
+                    >
+                      {t('collection.website')}
+                    </s.Website>
+                    <s.Repo data={{
+                      tooltip: t('collection.githubTip'),
+                    }}
+                    >
+                      {t('collection.github')}
+                    </s.Repo>
+                    <s.Npm data={{
+                      tooltip: t('collection.npmTip'),
+                    }}
+                    >
+                      {t('collection.npm')}
+                    </s.Npm>
                   </s.Credits>
                 </s.Intro>
                 <s.Actions>
