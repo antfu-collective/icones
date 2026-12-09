@@ -1221,8 +1221,6 @@
 }
 
 .collection-draw-toggle {
-  margin-left: 8px;
-
   &[aria-pressed='true'] {
     color: var(--k-accent);
     opacity: 1;

@@ -80,6 +80,14 @@ describe('collection behavior (headless)', () => {
     collection({ id: 'draw', drawOpen: false, toggleDraw }).api.toggleDraw()
     expect(toggleDraw).toHaveBeenCalledTimes(1)
   })
+
+  it('shows the GitHub link only on the home page', () => {
+    const onHome = collection({ id: 'home', isHome: true })
+    expect(collection.slots.github.present?.(onHome.get(), onHome.part('github', { label: 'GitHub' }))).toBe(true)
+
+    const onCollection = collection({ id: 'col', isHome: false })
+    expect(collection.slots.github.present?.(onCollection.get(), onCollection.part('github', { label: 'GitHub' }))).toBe(false)
+  })
 })
 
 describe('drawer behavior (headless)', () => {

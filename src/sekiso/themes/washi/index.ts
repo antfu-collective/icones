@@ -42,7 +42,7 @@ export default defineTheme({
     'light': 'i-ph-sun-light',
     'dark': 'i-ph-moon-light',
     'search': 'i-ph-magnifying-glass-light',
-    'draw': 'i-ph-pen-nib-light',
+    'draw': 'i-ph-paint-brush-light',
     'clear': 'i-ph-x-light',
     'help': 'i-ph-question-light',
     'search-all': 'i-ph-arrow-bend-down-right-light',

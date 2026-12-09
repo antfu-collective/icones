@@ -323,6 +323,14 @@ export const collection = defineBehavior({
       props: { label: 'string' },
       ...link(() => '/settings', (_state, part) => ({ title: part.props.label })),
     }),
+    'github': slot<{ label: string }>({
+      props: { label: 'string' },
+      present: state => state.isHome,
+      attrs: (_state, part) => ({
+        ...external('https://github.com/antfu/icones'),
+        title: part.props.label,
+      }),
+    }),
     'favorite': slot<{ label: string }>({
       props: { label: 'string' },
       present: state => state.collection !== null && !state.collection.special,
@@ -420,8 +428,8 @@ export const collection = defineBehavior({
       attrs: (_state, part) => ({ title: part.props.label }),
       press: ({ api }) => api.clear(),
     }),
-    'draw-toggle': slot<{ value: string, label: string }>({
-      props: { value: 'key', label: 'string' },
+    'draw-toggle': slot<{ label: string }>({
+      props: { label: 'string' },
       attrs: (state, part) => ({
         'title': part.props.label,
         'aria-pressed': String(state.drawOpen),
