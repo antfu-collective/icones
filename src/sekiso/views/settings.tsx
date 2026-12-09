@@ -76,12 +76,7 @@ export const settingsView = defineView(settings, {
           <s.Collections>
             {category.collections.map(collection => (
               <s.Row key={collection.id} data={{ excluded: collection.excluded }}>
-                <s.Collection
-                  value={collection.id}
-                  data={{
-                    tooltip: t('detail.openCollection', { name: collection.name }),
-                  }}
-                >
+                <s.Collection value={collection.id}>
                   {collection.name}
                 </s.Collection>
                 {collection.cached && (
