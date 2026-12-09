@@ -145,7 +145,7 @@ const hasSearchQuery = computed(() => search.value.trim() !== '')
 const showCollections = computed(() => isHome.value && !hasSketch.value)
 const showIcons = computed(() => !isHome.value || hasSearchQuery.value || hasSketch.value)
 const isDesktop = useMediaQuery('(min-width: 768px)')
-const canWrapIcons = computed(() => !isHome.value && showIcons.value && isDesktop.value)
+const canWrapIcons = computed(() => showIcons.value && isDesktop.value)
 const sketchWrap = ref({ width: 0, height: 0 })
 const iconsLoading = computed(() => Boolean(
   isHome.value

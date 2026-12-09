@@ -40,7 +40,6 @@ export default defineTheme({
     'detail': '',
     'detail-color-text': '',
     'detail-manager-name': '',
-    'drawer-list': '',
     'help': '',
     'shared-bag-icons': '',
     'progress-message': '',
