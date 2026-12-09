@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { resolveTheme, themeOrder, themes } from '../src/sekiso/app'
 import { bag } from '../src/sekiso/behavior/bag'
 import { collection, DRAWER_WIDTH } from '../src/sekiso/behavior/collection'
 import { detail } from '../src/sekiso/behavior/detail'
@@ -142,12 +143,14 @@ describe('collection behavior (headless)', () => {
 })
 
 describe('drawer behavior (headless)', () => {
-  it('preserves search and closed draw mode in collection links', () => {
+  it('preserves search, closed draw mode, and encoded drawings in collection links', () => {
     expect(drawerHref('lucide', '', true)).toBe('/collection/lucide')
     expect(drawerHref('lucide', 'arrow', true)).toBe('/collection/lucide?s=arrow')
     expect(drawerHref('favorited', 'home', true)).toBe('/collection/favorited?s=home')
     expect(drawerHref('lucide', '', false)).toBe('/collection/lucide?draw=0')
     expect(drawerHref('lucide', 'arrow', false)).toBe('/collection/lucide?s=arrow&draw=0')
+    expect(drawerHref('lucide', '', 'v1.cMgS')).toBe('/collection/lucide?draw=v1.cMgS')
+    expect(drawerHref('lucide', 'arrow', 'v1.cMgS')).toBe('/collection/lucide?s=arrow&draw=v1.cMgS')
   })
 
   it('hides the back button on the home page', () => {
@@ -260,6 +263,17 @@ describe('settings behavior (headless)', () => {
       toggleCollectionIcons,
     })
     expect(disabled.get().collectionIcons).toBe(false)
+  })
+})
+
+describe('theme registry', () => {
+  it('ships only the default original theme and falls back for removed themes', () => {
+    expect(Object.keys(themes)).toEqual(['original'])
+    expect(themeOrder).toEqual(['original'])
+    expect(resolveTheme('original')).toBe(themes.original)
+    expect(resolveTheme('washi')).toBe(themes.original)
+    expect(resolveTheme('geist')).toBe(themes.original)
+    expect(resolveTheme(undefined)).toBe(themes.original)
   })
 })
 

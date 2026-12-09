@@ -44,6 +44,7 @@ import { toggleDark } from '../utils/dark'
 import { getIconSnippet } from '../utils/icons'
 import { PackIconFont, PackJsonZip, PackSvgZip } from '../utils/pack'
 import { cleanupQuery } from '../utils/query'
+import { isEncodedSketchQuery } from '../utils/sketch-query'
 
 const props = defineProps<{
   home?: boolean
@@ -86,15 +87,45 @@ const current = computed({
 const { search, icons, category, collection, variant, sketchMatches } = getSearchResults()
 const loading = isCurrentCollectionLoading()
 
+const rawDrawQuery = computed(() => {
+  const raw = Array.isArray(route.query.draw)
+    ? route.query.draw[0]
+    : route.query.draw
+  return typeof raw === 'string'
+    ? raw
+    : ''
+})
+
 const drawOpen = computed({
   get() {
-    return route.query.draw !== '0' && route.query.draw !== 'false'
+    return rawDrawQuery.value !== '0' && rawDrawQuery.value !== 'false'
   },
   set(value: boolean) {
     router.replace({
       query: cleanupQuery({
         ...route.query,
         draw: value ? '' : '0',
+      }),
+    })
+  },
+})
+
+const sketchQuery = computed({
+  get() {
+    return drawOpen.value && isEncodedSketchQuery(rawDrawQuery.value)
+      ? rawDrawQuery.value
+      : ''
+  },
+  set(value: string) {
+    if (!drawOpen.value && !value)
+      return
+    const nextDraw = value || (drawOpen.value ? '' : '0')
+    if (rawDrawQuery.value === nextDraw)
+      return
+    router.replace({
+      query: cleanupQuery({
+        ...route.query,
+        draw: nextDraw,
       }),
     })
   },
@@ -108,7 +139,8 @@ const namespace = computed(() => (id.value != null && !isSpecial.value)
   ? `${id.value}:`
   : '')
 
-const hasSketch = computed(() => sketchMatches.value !== null)
+const hasEncodedSketch = computed(() => sketchQuery.value !== '')
+const hasSketch = computed(() => sketchMatches.value !== null || hasEncodedSketch.value)
 const hasSearchQuery = computed(() => search.value.trim() !== '')
 const showCollections = computed(() => isHome.value && !hasSketch.value)
 const showIcons = computed(() => !isHome.value || hasSearchQuery.value || hasSketch.value)
@@ -118,8 +150,8 @@ const sketchWrap = ref({ width: 0, height: 0 })
 const iconsLoading = computed(() => Boolean(
   isHome.value
   && showIcons.value
-  && !hasSketch.value
-  && (collection.value?.id !== 'all' || loading.value),
+  && sketchMatches.value === null
+  && (hasEncodedSketch.value || collection.value?.id !== 'all' || loading.value),
 ))
 
 // On `/`, lazy-load the full icon index only when the user searches, draws, or opens an icon
@@ -197,6 +229,7 @@ provide(IconSetKey, {
   current,
   collectionId: computed(() => id.value || ''),
   sketchMatches,
+  sketchQuery,
   sketchWrap,
   canWrapIcons,
   select: onSelect,
@@ -442,7 +475,9 @@ const drawerOptions = computed(() => ({
   search: categorySearch.value,
   favorites: favoritedCollectionIds.value,
   query: (route.query.s as string) || '',
-  draw: drawOpen.value,
+  draw: drawOpen.value
+    ? (sketchQuery.value || true)
+    : false,
   home: () => router.replace('/'),
   setSearch: (value: string) => categorySearch.value = value,
   toggleFavorite: toggleFavoriteCollection,

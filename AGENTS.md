@@ -34,10 +34,10 @@ The UI uses [Sekiso](https://github.com/vercel-labs/sekiso): neutral views that 
 
 - `behavior/`: primitives (`definePrimitive` from `@ui-sdk/core`). State, actions, and the attributes of each part. No markup, text or styles. The renderer passes data and ports (like `navigate`) as options.
 - `views/`: neutral JSX (`defineView`). Only named parts, no classes, no styles, and all text from `t()` in `locales/en.json`. Native Vue components go in an `<Outlet>`, registered in `src/sekiso/renderer.ts`.
-- `themes/<name>/`: `defineTheme`, with a CSS module that has a class per role and per part (`data-slot`), the tokens, and the icons. `washi` and `geist` extend `original` and add to it with `compose()`.
+- `themes/<name>/`: `defineTheme`, with a CSS module that has a class per role and per part (`data-slot`), the tokens, and the icons. Currently only `original` is shipped; additional themes can extend `original`.
 - `schema.ts`: the icons, roles and tokens that every theme gives.
 
-The theme is in `localStorage` (`src/store/theme.ts`). The settings page picks it, and the `?theme=` query param of any page sets it. Every screen is a Sekiso view. The Vue files in `src/pages` and `src/components` only connect the stores to the views, as options and ports. A few native components stay, in outlets: the icon grid (`Icons.vue`, for speed), the icon preview and the highlighted code. New UI goes in `src/sekiso`.
+The theme is in `localStorage` (`src/store/theme.ts`). Currently only the default `original` theme is active; the settings page theme picker and `?theme=` query param activate automatically when multiple themes exist. Every screen is a Sekiso view. The Vue files in `src/pages` and `src/components` only connect the stores to the views, as options and ports. A few native components stay, in outlets: the icon grid (`Icons.vue`, for speed), the icon preview and the highlighted code. New UI goes in `src/sekiso`.
 
 ## Layout
 
@@ -61,7 +61,6 @@ The app state is in the URL, so links work for people and for agents:
 - `/collection/mdi?s=arrow&category=Navigation`: search one set, in one category.
 - `/collection/mdi?icon=mdi:home`: open the dialog of one icon.
 - `/bag#mdi:home,carbon:add`: show a shared bag. The icons are in the hash, so they are not sent to the server.
-- `/?theme=washi`: open a page in a theme (`original`, `washi` or `geist`).
 
 Keep this. New views and filters must also go in the URL.
 

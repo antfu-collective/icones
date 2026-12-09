@@ -41,7 +41,7 @@ const outlets = {
   'shared-icons': SharedIcons,
 }
 
-/** Takes the theme a link names, as `?theme=washi`, and keeps it. */
+/** Takes the theme a link names, as `?theme=<name>`, and keeps it. */
 function takeThemeParam(search: string) {
   const asked = new URLSearchParams(search).get('theme')
   if (asked && asked in themes)
