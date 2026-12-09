@@ -56,7 +56,10 @@ export const homeSearchView = defineView(home, HOME_PARTS, ({ state, t }, s) => 
         <Icon name="clear" />
       </s.Clear>
     </s.Search>
-    <s.SearchAll>
+    <s.SearchAll data={{
+      tooltip: t('home.searchAll'),
+    }}
+    >
       <Icon name="search-all" />
       <s.SearchAllText>{t('home.searchAll')}</s.SearchAllText>
       <s.Shortcut>

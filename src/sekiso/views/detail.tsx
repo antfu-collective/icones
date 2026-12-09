@@ -30,8 +30,7 @@ const FORMAT_ICONS: Record<string, FormatIconName> = {
 export const detailView = defineView(detail, {
   parts: {
     'root': 'div',
-    'backdrop': 'div',
-    'panel': 'div.sheet',
+    'panel': 'dialog.sheet',
     'close': 'button.icon-button',
     'preview': 'label',
     'color': 'input',
@@ -95,7 +94,6 @@ export const detailView = defineView(detail, {
   },
 }, ({ state, t }, s) => (
   <s.Root data={{ open: state.open }}>
-    <s.Backdrop />
     <s.Panel>
       {state.icon !== '' && (
         <>
@@ -104,7 +102,13 @@ export const detailView = defineView(detail, {
             <Icon name="clear" />
           </s.Close>
           <s.Aside>
-            <s.Preview data={{ contrast: state.lowContrast }} vars={{ color: state.color }}>
+            <s.Preview
+              data={{
+                contrast: state.lowContrast,
+                tooltip: t('detail.changeColorLabel'),
+              }}
+              vars={{ color: state.color }}
+            >
               <s.Artwork>
                 <Outlet name="preview" icon={state.icon} />
               </s.Artwork>
@@ -135,15 +139,24 @@ export const detailView = defineView(detail, {
                 </s.Cases>
               </s.Id>
               <s.Chips>
-                <s.Bag>
+                <s.Bag data={{
+                  tooltip: t(state.inBag ? 'detail.removeFromBagTip' : 'detail.addToBagTip'),
+                }}
+                >
                   <Icon name={state.inBag ? 'bag' : 'add'} />
                   {t(state.inBag ? 'detail.inBag' : 'detail.addToBag')}
                 </s.Bag>
-                <s.Selecting>
+                <s.Selecting data={{
+                  tooltip: t('detail.selectingTip'),
+                }}
+                >
                   <Icon name="select" />
                   {t('detail.selecting')}
                 </s.Selecting>
-                <s.CopyColor>
+                <s.CopyColor data={{
+                  tooltip: t('detail.copyColorTip'),
+                }}
+                >
                   <Icon name={state.copyColor ? 'checked' : 'unchecked'} />
                   {t('detail.copyColor')}
                   <s.Swatch vars={{ swatch: state.color }} />
@@ -152,41 +165,87 @@ export const detailView = defineView(detail, {
               </s.Chips>
             </s.IdRow>
             <s.MetaRow>
-              <s.License>{state.license?.title}</s.License>
+              <s.License data={{
+                tooltip: t('collection.license'),
+              }}
+              >
+                {state.license?.title}
+              </s.License>
               {state.collection && (
                 <s.Meta>
                   {t('detail.collection')}
                   {' '}
-                  <s.Collection>{state.collection.name}</s.Collection>
+                  <s.Collection data={{
+                    tooltip: t('detail.openCollection', { name: state.collection.name }),
+                  }}
+                  >
+                    {state.collection.name}
+                  </s.Collection>
                 </s.Meta>
               )}
               {state.categories.length > 0 && (
                 <s.Categories>
                   {state.categories.map(category => (
-                    <s.Category key={category} value={category}>{category}</s.Category>
+                    <s.Category
+                      key={category}
+                      value={category}
+                      data={{
+                        tooltip: t('collection.filterCategory', { name: category }),
+                      }}
+                    >
+                      {category}
+                    </s.Category>
                   ))}
                 </s.Categories>
               )}
               {state.links.length > 0 && (
                 <s.Links>
                   {state.links.map(link => (
-                    <s.Link key={link.name} value={link.name}>{link.name}</s.Link>
+                    <s.Link
+                      key={link.name}
+                      value={link.name}
+                      data={{
+                        tooltip: t('detail.viewOn', { name: link.name }),
+                      }}
+                    >
+                      {link.name}
+                    </s.Link>
                   ))}
                 </s.Links>
               )}
-              <s.Help>{t('detail.help')}</s.Help>
+              <s.Help data={{
+                tooltip: t('detail.help'),
+              }}
+              >
+                {t('detail.help')}
+              </s.Help>
             </s.MetaRow>
             <s.ActionTabs>
-              <s.ActionTab value="copy">
+              <s.ActionTab
+                value="copy"
+                data={{
+                  tooltip: t('detail.tab.copyTip'),
+                }}
+              >
                 <Icon name="copy" />
                 {t('detail.tab.copy')}
               </s.ActionTab>
-              <s.ActionTab value="download">
+              <s.ActionTab
+                value="download"
+                data={{
+                  tooltip: t('detail.tab.downloadTip'),
+                }}
+              >
                 <Icon name="download" />
                 {t('detail.tab.download')}
               </s.ActionTab>
               {state.packageName !== '' && (
-                <s.ActionTab value="install">
+                <s.ActionTab
+                  value="install"
+                  data={{
+                    tooltip: t('detail.tab.installTip'),
+                  }}
+                >
                   <Icon name="npm" />
                   {t('detail.tab.install')}
                 </s.ActionTab>
@@ -216,7 +275,13 @@ export const detailView = defineView(detail, {
                   <s.GroupName>{t('detail.group.Download')}</s.GroupName>
                   <s.GroupItems>
                     {state.downloads.map(format => (
-                      <s.Download key={format.type} value={format.type}>
+                      <s.Download
+                        key={format.type}
+                        value={format.type}
+                        data={{
+                          tooltip: t('detail.downloadTip', { name: format.name }),
+                        }}
+                      >
                         {FORMAT_ICONS[format.type] && <Icon name={FORMAT_ICONS[format.type]} />}
                         {format.name}
                         {format.tag && <s.Tag>{format.tag}</s.Tag>}
@@ -230,12 +295,23 @@ export const detailView = defineView(detail, {
               <s.Install>
                 <s.Managers>
                   {state.managers.map(manager => (
-                    <s.Manager key={manager} value={manager}>
+                    <s.Manager
+                      key={manager}
+                      value={manager}
+                      data={{
+                        tooltip: t('detail.managerTip', { name: manager }),
+                      }}
+                    >
                       <Icon name={`manager-${manager}` as 'manager-pnpm'} />
                       <s.ManagerName>{manager}</s.ManagerName>
                     </s.Manager>
                   ))}
-                  <s.InstallDocs>{t('detail.install')}</s.InstallDocs>
+                  <s.InstallDocs data={{
+                    tooltip: t('detail.installDocsTip'),
+                  }}
+                  >
+                    {t('detail.install')}
+                  </s.InstallDocs>
                 </s.Managers>
                 <s.Command>
                   <s.Code>
@@ -265,9 +341,30 @@ export const detailView = defineView(detail, {
               <s.SimilarHeader>
                 <s.SimilarTitle>{t('detail.similar.title')}</s.SimilarTitle>
                 <s.SimilarScopes>
-                  <s.SimilarScope value="collection">{t('detail.similar.collection')}</s.SimilarScope>
-                  <s.SimilarScope value="favorites">{t('detail.similar.favorites')}</s.SimilarScope>
-                  <s.SimilarScope value="all">{t('detail.similar.all')}</s.SimilarScope>
+                  <s.SimilarScope
+                    value="collection"
+                    data={{
+                      tooltip: t('detail.similar.collectionTip'),
+                    }}
+                  >
+                    {t('detail.similar.collection')}
+                  </s.SimilarScope>
+                  <s.SimilarScope
+                    value="favorites"
+                    data={{
+                      tooltip: t('detail.similar.favoritesTip'),
+                    }}
+                  >
+                    {t('detail.similar.favorites')}
+                  </s.SimilarScope>
+                  <s.SimilarScope
+                    value="all"
+                    data={{
+                      tooltip: t('detail.similar.allTip'),
+                    }}
+                  >
+                    {t('detail.similar.all')}
+                  </s.SimilarScope>
                 </s.SimilarScopes>
               </s.SimilarHeader>
               <s.SimilarList>

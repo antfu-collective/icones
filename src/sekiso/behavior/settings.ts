@@ -66,7 +66,7 @@ export const settings = defineBehavior({
     'category-toggle': slot<{ value: string, label: string }>({
       props: { value: 'key', label: 'string' },
       attrs: (state, part) => ({
-        'title': part.props.label,
+        'data-tooltip': part.props.label,
         'aria-pressed': String(!state.categories.find(category => category.name === part.key)?.hidden),
       }),
       press: ({ api, key }) => api.toggleCategory(key),
@@ -78,7 +78,7 @@ export const settings = defineBehavior({
     'favorite': slot<{ value: string, label: string, pressed: boolean }>({
       props: { value: 'key', label: 'string', pressed: 'boolean' },
       attrs: (_state, part) => ({
-        'title': part.props.label,
+        'data-tooltip': part.props.label,
         'aria-pressed': String(part.props.pressed),
       }),
       press: ({ api, key }) => api.toggleFavorite(key),
@@ -86,7 +86,7 @@ export const settings = defineBehavior({
     'visible': slot<{ value: string, label: string, pressed: boolean }>({
       props: { value: 'key', label: 'string', pressed: 'boolean' },
       attrs: (_state, part) => ({
-        'title': part.props.label,
+        'data-tooltip': part.props.label,
         'aria-pressed': String(part.props.pressed),
       }),
       press: ({ api, key }) => api.toggleCollection(key),

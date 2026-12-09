@@ -14,11 +14,21 @@ export const footerView = defineView(footer, {
     <s.Credits>
       {t('footer.builtBy')}
       {' '}
-      <s.Author>{t('footer.author')}</s.Author>
+      <s.Author data={{
+        tooltip: t('footer.author'),
+      }}
+      >
+        {t('footer.author')}
+      </s.Author>
       {', '}
       {t('footer.poweredBy')}
       {' '}
-      <s.Iconify>{t('footer.iconify')}</s.Iconify>
+      <s.Iconify data={{
+        tooltip: t('footer.iconify'),
+      }}
+      >
+        {t('footer.iconify')}
+      </s.Iconify>
     </s.Credits>
     <s.Updated>{t('footer.updated', { time: state.time, ago: state.ago })}</s.Updated>
   </s.Root>

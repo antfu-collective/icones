@@ -5,8 +5,7 @@ import { Icon } from '../schema'
 export const bagView = defineView(bag, {
   parts: {
     'root': 'div',
-    'backdrop': 'div',
-    'panel': 'div.sheet',
+    'panel': 'dialog.sheet',
     'share': 'button.icon-button',
     'clear': 'button.icon-button',
     'close': 'button.icon-button',
@@ -27,8 +26,7 @@ export const bagView = defineView(bag, {
   },
 }, ({ state, t }, s) => (
   <s.Root data={{ open: state.open }}>
-    <s.Backdrop />
-    <s.Panel>
+    <s.Panel label={t('bag.title')}>
       <s.Header>
         <s.Intro>
           <s.Title>{t('bag.title')}</s.Title>
@@ -54,22 +52,37 @@ export const bagView = defineView(bag, {
               <Icon name="clear" />
             </s.ZipClose>
             {state.formats.map(format => (
-              <s.Zip key={format.type} value={format.type}>
+              <s.Zip
+                key={format.type}
+                value={format.type}
+                data={{
+                  tooltip: t('bag.zipTip', { name: format.name }),
+                }}
+              >
                 {format.name}
                 {format.tag && <s.Tag>{format.tag}</s.Tag>}
               </s.Zip>
             ))}
           </s.ZipOptions>
           <s.Footer>
-            <s.ZipToggle>
+            <s.ZipToggle data={{
+              tooltip: t('bag.zip'),
+            }}
+            >
               <Icon name="download" />
               {t('bag.zip')}
             </s.ZipToggle>
-            <s.Iconfont>
+            <s.Iconfont data={{
+              tooltip: t('bag.iconfont'),
+            }}
+            >
               <Icon name="font" />
               {t('bag.iconfont')}
             </s.Iconfont>
-            <s.Sprite>
+            <s.Sprite data={{
+              tooltip: t('bag.sprite'),
+            }}
+            >
               <Icon name="sprite" />
               {t('bag.sprite')}
             </s.Sprite>

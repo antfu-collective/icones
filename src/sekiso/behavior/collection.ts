@@ -1,4 +1,5 @@
 import { defineBehavior, external, link, option, port } from '@sekiso/core/behavior'
+import { bindPopover } from './dialog'
 import { createDraft } from './draft'
 
 /** What the page shows of the open icon set. */
@@ -168,7 +169,7 @@ export const collection = defineBehavior({
     'drawer-toggle': slot<{ label: string }>({
       props: { label: 'string' },
       attrs: (state, part) => ({
-        'title': part.props.label,
+        'data-tooltip': part.props.label,
         'aria-expanded': String(!state.drawerCollapsed),
       }),
       press: ({ api }) => api.toggleDrawer(),
@@ -187,7 +188,7 @@ export const collection = defineBehavior({
       present: state => !state.drawerCollapsed,
       attrs: (state, part) => ({
         'tabindex': '0',
-        'title': part.props.label,
+        'data-tooltip': part.props.label,
         'aria-orientation': 'vertical',
         'aria-valuenow': String(state.drawerWidth),
         'aria-valuemin': String(DRAWER_WIDTH.min),
@@ -246,7 +247,7 @@ export const collection = defineBehavior({
       present: state => Boolean(state.collection?.url),
       attrs: (state, part) => ({
         ...external(state.collection?.url ?? ''),
-        title: part.props.label,
+        'data-tooltip': part.props.label,
       }),
     }),
     'npm': slot<{ label: string }>({
@@ -254,7 +255,7 @@ export const collection = defineBehavior({
       present: state => Boolean(state.collection?.npm),
       attrs: (state, part) => ({
         ...external(state.collection?.npm ?? ''),
-        title: part.props.label,
+        'data-tooltip': part.props.label,
       }),
     }),
     'license': slot({
@@ -264,7 +265,7 @@ export const collection = defineBehavior({
     'size-toggle': slot<{ label: string }>({
       props: { label: 'string' },
       attrs: (state, part) => ({
-        'title': part.props.label,
+        'data-tooltip': part.props.label,
         'aria-haspopup': 'true',
         'aria-expanded': String(state.sizeOpen),
       }),
@@ -300,6 +301,7 @@ export const collection = defineBehavior({
         'step': String(state.sizeStep),
         'value': String(state.size),
         'aria-valuetext': part.props.text,
+        'data-tooltip': part.props.text,
       }),
       on: {
         input: (event, { api }) => api.setSize(Number((event.target as HTMLInputElement).value)),
@@ -314,35 +316,39 @@ export const collection = defineBehavior({
       props: { label: 'string' },
       present: state => state.canToggleDark,
       attrs: (state, part) => ({
-        'title': part.props.label,
+        'data-tooltip': part.props.label,
         'aria-pressed': String(state.dark),
       }),
       press: ({ api }, event) => api.toggleDark(event),
     }),
     'settings': slot<{ label: string }>({
       props: { label: 'string' },
-      ...link(() => '/settings', (_state, part) => ({ title: part.props.label })),
+      ...link(() => '/settings', (_state, part) => ({ 'data-tooltip': part.props.label })),
     }),
     'github': slot<{ label: string }>({
       props: { label: 'string' },
       present: state => state.isHome,
       attrs: (_state, part) => ({
         ...external('https://github.com/antfu/icones'),
-        title: part.props.label,
+        'data-tooltip': part.props.label,
       }),
     }),
     'favorite': slot<{ label: string }>({
       props: { label: 'string' },
       present: state => state.collection !== null && !state.collection.special,
       attrs: (state, part) => ({
-        'title': part.props.label,
+        'data-tooltip': part.props.label,
         'aria-pressed': String(state.favorite),
       }),
       press: ({ api }) => api.toggleFavorite(),
     }),
     // A native select: the value is the way the icons show, and any other choice runs and goes back to it
-    'menu': slot({
-      attrs: state => ({ value: state.list }),
+    'menu': slot<{ label: string }>({
+      props: { label: 'string' },
+      attrs: (state, part) => ({
+        'value': state.list,
+        'data-tooltip': part.props.label,
+      }),
       on: {
         change: (event, { api, store }) => {
           const select = event.target as HTMLSelectElement
@@ -425,13 +431,13 @@ export const collection = defineBehavior({
     'clear': slot<{ value: string, label: string }>({
       props: { value: 'key', label: 'string' },
       present: state => state.draft !== '',
-      attrs: (_state, part) => ({ title: part.props.label }),
+      attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
       press: ({ api }) => api.clear(),
     }),
     'draw-toggle': slot<{ label: string }>({
       props: { label: 'string' },
       attrs: (state, part) => ({
-        'title': part.props.label,
+        'data-tooltip': part.props.label,
         'aria-pressed': String(state.drawOpen),
         'aria-expanded': String(state.drawOpen),
       }),
@@ -443,7 +449,7 @@ export const collection = defineBehavior({
     'help-toggle': slot<{ value: string, label: string }>({
       props: { value: 'key', label: 'string' },
       attrs: (state, part) => ({
-        'title': part.props.label,
+        'data-tooltip': part.props.label,
         'aria-expanded': String(state.helpOpen),
         'aria-controls': `search-syntax-${part.key}`,
       }),
@@ -480,7 +486,7 @@ export const collection = defineBehavior({
     'bag': slot<{ label: string }>({
       props: { label: 'string' },
       present: state => state.bag > 0,
-      attrs: (_state, part) => ({ title: part.props.label }),
+      attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
       press: ({ api }) => api.openBag(),
     }),
     'mode': slot({
@@ -495,7 +501,8 @@ export const collection = defineBehavior({
       press: ({ api }) => api.exitMode(),
     }),
     'toast': slot({
-      attrs: () => ({ 'aria-live': 'polite' }),
+      attrs: () => ({ 'aria-live': 'polite', 'popover': 'manual' }),
+      bind: (el, part) => bindPopover(el, part.store, state => state.copied),
     }),
   }),
   agent: {
