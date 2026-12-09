@@ -8,6 +8,15 @@ html[data-theme] {
   background: var(--k-surface) var(--k-paper) fixed;
   color: var(--k-fg);
   font-family: var(--k-font);
+
+  /* Fluid typography & spacing scales */
+  --k-text-brand: clamp(1.125rem, 1.05rem + 0.35vw, 1.375rem);
+  --k-text-heading: clamp(1.125rem, 1.05rem + 0.35vw, 1.375rem);
+  --k-text-subheading: clamp(1rem, 0.96rem + 0.25vw, 1.1875rem);
+  --k-space-xs: clamp(0.25rem, 0.2rem + 0.2vw, 0.5rem);
+  --k-space-sm: clamp(0.5rem, 0.45rem + 0.3vw, 0.75rem);
+  --k-space-md: clamp(0.75rem, 0.6rem + 0.75vw, 1.5rem);
+  --k-space-lg: clamp(1rem, 0.8rem + 1vw, 2rem);
 }
 
 /* The dark switch and the theme decide the class, see `src/store/dark.ts` */
@@ -170,5 +179,49 @@ html[data-theme].dark {
     left: var(--tooltip-x, 0px);
     justify-self: normal;
     transform: translateX(-50%);
+  }
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  [data-slot='progress'] > [data-icon],
+  [data-slot='progress-message'] {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  .anchor-tooltip,
+  [data-theme] dialog,
+  [data-theme] [data-slot='drawer'],
+  [data-theme] [data-slot='collection-mode'],
+  [data-theme] [data-slot='collection-toast'],
+  [data-theme] [data-slot='detail-toast'],
+  [data-theme] [data-slot='progress'] {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Clean print layout: hide navigation chrome, sidebars, and floating overlays */
+@media print {
+  [data-slot='navbar'],
+  [data-slot='drawer'],
+  [data-slot='collection-resizer'],
+  [data-slot='collection-drawer-toggle'],
+  [data-slot='collection-actions'],
+  [data-slot='collection-sketch-panel'],
+  [data-slot='collection-bag'],
+  [data-slot='collection-mode'],
+  [data-slot='collection-toast'],
+  [data-slot='progress'],
+  .anchor-tooltip {
+    display: none !important;
+  }
+
+  [data-slot='collection-top-bar'] {
+    position: static !important;
+  }
+
+  [data-slot='collection-grid'] {
+    padding-top: 0 !important;
   }
 }

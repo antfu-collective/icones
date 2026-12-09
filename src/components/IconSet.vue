@@ -306,8 +306,8 @@ const detailLayoutClass = computed(() => {
   if (!isDetailDocked.value || detailDirection.value === 'bottom')
     return 'flex-col'
   return detailDirection.value === 'left'
-    ? 'flex-col md:flex-row-reverse'
-    : 'flex-col md:flex-row'
+    ? 'flex-col lg:flex-row-reverse'
+    : 'flex-col lg:flex-row'
 })
 
 const view = computed((): CollectionView | null => {
@@ -528,10 +528,14 @@ function syncTopBarHeight() {
   if (!root)
     return
   const main = root.querySelector<HTMLElement>('[data-slot="collection-main"]')
+  const topBar = root.querySelector<HTMLElement>('[data-slot="collection-top-bar"]')
   const topMain = root.querySelector<HTMLElement>('[data-slot="collection-top-main"]')
   if (!main || !topMain)
     return
-  const height = Math.ceil(topMain.getBoundingClientRect().height)
+  const target = (topBar && getComputedStyle(topBar).flexDirection === 'column')
+    ? topBar
+    : topMain
+  const height = Math.ceil(target.getBoundingClientRect().height)
   if (height > 0)
     main.style.setProperty('--top-bar-height', `${height}px`)
 }
@@ -540,12 +544,15 @@ function observeTopBar() {
   topBarObserver?.disconnect()
   if (typeof ResizeObserver === 'undefined')
     return
+  const topBar = layoutRef.value?.querySelector<HTMLElement>('[data-slot="collection-top-bar"]')
   const topMain = layoutRef.value?.querySelector<HTMLElement>('[data-slot="collection-top-main"]')
   if (!topMain)
     return
   syncTopBarHeight()
   topBarObserver = new ResizeObserver(syncTopBarHeight)
   topBarObserver.observe(topMain)
+  if (topBar)
+    topBarObserver.observe(topBar)
 }
 
 onMounted(observeTopBar)

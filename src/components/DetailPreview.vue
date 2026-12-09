@@ -8,13 +8,22 @@ defineProps<{ icon: string }>()
 </template>
 
 <style>
-/* Scale wide icons (like logos) down so the preview fits the screen */
+/* Scale wide icons (like logos) down so the preview fits its container */
 .icon-preview {
-  font-size: min(4.5rem, (100vw - 3rem) / var(--icon-ratio, 1));
+  font-size: min(4.5rem, calc((100vw - 3rem) / var(--icon-ratio, 1)));
 }
+
 @media (min-width: 768px) {
   .icon-preview {
-    font-size: min(6rem, 36vw / var(--icon-ratio, 1));
+    font-size: min(6rem, calc(36vw / var(--icon-ratio, 1)));
+  }
+}
+
+@supports (font-size: 1cqi) {
+  @container detail-panel (min-width: 1px) {
+    .icon-preview {
+      font-size: min(clamp(4rem, 14cqi, 6rem), calc((100cqi - 3rem) / var(--icon-ratio, 1)));
+    }
   }
 }
 </style>
