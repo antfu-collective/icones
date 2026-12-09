@@ -1,10 +1,10 @@
 <script setup lang='ts'>
-import type { DetailGroup, SimilarScope } from '../sekiso/behavior/detail'
+import type { DetailDirection, DetailGroup, DetailMode, SimilarScope } from '../sekiso/behavior/detail'
 import { View } from '@sekiso/vue'
 import { collections, getIconCategories } from '../data'
 import { DetailSelectKey } from '../hooks'
 import { detailView } from '../sekiso/views/detail'
-import { activeMode, copyPreviewColor, favoritedCollectionIds, getTransformedId, inBag, isDark, preferredCase, previewColor, pushRecentIcon, selectedPackageManager, showHelp, toggleBag } from '../store'
+import { activeMode, copyPreviewColor, detailDirection, detailMode, favoritedCollectionIds, getTransformedId, inBag, isDark, preferredCase, previewColor, pushRecentIcon, selectedPackageManager, showHelp, toggleBag } from '../store'
 import { idCases } from '../utils/case'
 import { isLowContrast } from '../utils/color'
 import { dataUrlToBlob } from '../utils/dataUrlToBlob'
@@ -53,15 +53,20 @@ provide(DetailSelectKey, (icon: string) => {
 const collection = computed(() => collections.find(i => i.id === props.icon.split(':')[0]))
 const color = computed(() => copyPreviewColor.value ? previewColor.value : 'currentColor')
 
+function isTyping(e: KeyboardEvent) {
+  const el = e.target as HTMLElement | null
+  return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.getAttribute('role') === 'separator')
+}
+
 onKeyStroke('ArrowLeft', (e) => {
-  if (!props.icon || showHelp.value)
+  if (!props.icon || showHelp.value || isTyping(e) || e.ctrlKey || e.metaKey || e.altKey)
     return
   emit('prev')
   e.preventDefault()
 })
 
 onKeyStroke('ArrowRight', (e) => {
-  if (!props.icon || showHelp.value)
+  if (!props.icon || showHelp.value || isTyping(e) || e.ctrlKey || e.metaKey || e.altKey)
     return
   emit('next')
   e.preventDefault()
@@ -165,6 +170,8 @@ const options = computed(() => {
   const set = collection.value
   return {
     open: Boolean(icon),
+    mode: detailMode.value,
+    direction: detailDirection.value,
     icon,
     name: icon
       ? getTransformedId(icon)
@@ -203,6 +210,8 @@ const options = computed(() => {
     similarScope: similarScope.value,
     hasFavorites: favoritedCollectionIds.value.length > 0,
     close: () => emit('close'),
+    setMode: (mode: DetailMode) => detailMode.value = mode,
+    setDirection: (direction: DetailDirection) => detailDirection.value = direction,
     copy,
     download,
     copyInstall,

@@ -101,6 +101,10 @@ export const collection = defineBehavior({
     drawerCollapsed: false,
     /** The width of the sidebar, in px. */
     drawerWidth: DRAWER_WIDTH.default,
+    /** Which side the collection list sidebar sits on. */
+    drawerSide: 'left' as 'left' | 'right',
+    /** Whether the icon details panel is currently docked alongside the collection view. */
+    detailDocked: false,
     bag: 0,
     /** Something was just copied. */
     copied: false,
