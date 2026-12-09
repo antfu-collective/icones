@@ -604,15 +604,15 @@
   gap: 6px;
 }
 
-.collection-search-row {
+.collection-top-bar {
   @media (min-width: 768px) {
-    margin: 8px 32px 0;
+    padding: 0 32px;
   }
 }
 
 .collection-search[data-place='page'] {
   @media (min-width: 768px) {
-    margin: 0;
+    margin: 8px 0 0;
   }
 }
 

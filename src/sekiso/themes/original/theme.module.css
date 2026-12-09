@@ -988,14 +988,36 @@
   }
 }
 
-.collection-header {
+.collection-top-bar {
   display: flex;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 12px;
   padding: 0 16px;
 
   @media (min-width: 768px) {
+    gap: 16px;
     padding: 0 32px;
   }
+
+  @media (max-width: 767.9px) {
+    flex-direction: column;
+    gap: 8px;
+  }
+}
+
+.collection-top-main {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.collection-header {
+  display: flex;
+  gap: 8px;
+  padding: 0;
 }
 
 .collection-intro {
@@ -1102,12 +1124,11 @@
 .collection-variants {
   display: flex;
   gap: 8px;
-  padding: 0 16px;
+  padding: 0;
   user-select: none;
 
   @media (min-width: 768px) {
     flex-wrap: wrap;
-    padding: 0 32px;
   }
 
   @media (max-width: 767.9px) {
@@ -1118,7 +1139,7 @@
 
 .collection-variants {
   align-items: center;
-  margin-bottom: 8px;
+  margin-bottom: 0;
 }
 
 .collection-variants-label {
@@ -1126,25 +1147,11 @@
   white-space: nowrap;
 }
 
-.collection-search-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  margin: 0 32px;
-
-  @media (max-width: 767.9px) {
-    justify-content: flex-end;
-    margin: 0 16px;
-  }
-}
-
 .collection-search {
   position: relative;
   margin: 0;
 
   &[data-place='page'] {
-    flex: 1 1 0;
-    min-width: 0;
     margin: 0;
 
     @media (max-width: 767.9px) {
@@ -1184,6 +1191,10 @@
 .collection-sketch-panel {
   flex: none;
   margin: 0;
+
+  @media (max-width: 767.9px) {
+    align-self: flex-end;
+  }
 }
 
 .collection-help {

@@ -25,7 +25,6 @@ const COLLECTION_PARTS = {
     'menu-option': 'option',
     'category': 'button.chip',
     'variant': 'button.chip',
-    'search-row': 'div',
     'search': 'form.search',
     'input': 'input',
     'clear': 'button.icon-button',
@@ -40,6 +39,8 @@ const COLLECTION_PARTS = {
     'toast': 'div.toast',
     'loading': 'p.empty',
     'main': 'main',
+    'top-bar': 'div',
+    'top-main': 'div',
     'header': 'div',
     'intro': 'div',
     'title': 'h1.heading',
@@ -121,96 +122,98 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
       {state.loading && <s.Loading>{t('collection.loading')}</s.Loading>}
       {!state.loading && set && (
         <s.Main>
-          <s.Header>
-            <s.Intro>
-              <s.Title>
-                <s.Name>{set.name}</s.Name>
-                <s.Links>
-                  {set.hidden && (
-                    <s.Deprecated label={t('collection.deprecated')}>
-                      <Icon name="deprecated" />
-                    </s.Deprecated>
+          <s.TopBar data={{ draw: state.drawOpen }}>
+            <s.TopMain>
+              <s.Header>
+                <s.Intro>
+                  <s.Title>
+                    <s.Name>{set.name}</s.Name>
+                    <s.Links>
+                      {set.hidden && (
+                        <s.Deprecated label={t('collection.deprecated')}>
+                          <Icon name="deprecated" />
+                        </s.Deprecated>
+                      )}
+                      <s.Website label={t('collection.website')}>
+                        <Icon name="website" />
+                      </s.Website>
+                      <s.Npm label={t('collection.npm')}>
+                        <Icon name="npm" />
+                      </s.Npm>
+                    </s.Links>
+                  </s.Title>
+                  <s.Credits>
+                    <s.Author>{set.author}</s.Author>
+                    <s.License>{set.license?.title}</s.License>
+                  </s.Credits>
+                </s.Intro>
+                <s.Actions>
+                  {state.cached && (
+                    <s.Cached label={t('settings.cached')}>
+                      <Icon name="cached" />
+                      <s.CachedText>{t('collection.cached')}</s.CachedText>
+                    </s.Cached>
                   )}
-                  <s.Website label={t('collection.website')}>
-                    <Icon name="website" />
-                  </s.Website>
-                  <s.Npm label={t('collection.npm')}>
-                    <Icon name="npm" />
-                  </s.Npm>
-                </s.Links>
-              </s.Title>
-              <s.Credits>
-                <s.Author>{set.author}</s.Author>
-                <s.License>{set.license?.title}</s.License>
-              </s.Credits>
-            </s.Intro>
-            <s.Actions>
-              {state.cached && (
-                <s.Cached label={t('settings.cached')}>
-                  <Icon name="cached" />
-                  <s.CachedText>{t('collection.cached')}</s.CachedText>
-                </s.Cached>
+                  <s.SizeBox>
+                    <s.SizeToggle label={t('collection.size')}>
+                      <Icon name="size" />
+                    </s.SizeToggle>
+                    <s.SizeMenu>
+                      <s.Size label={t('collection.size')} text={t('collection.sizeValue', { size: state.size })} />
+                      <s.SizeValue>{t('collection.sizeValue', { size: state.size })}</s.SizeValue>
+                    </s.SizeMenu>
+                  </s.SizeBox>
+                  <s.Dark label={t('nav.dark')}>
+                    <Icon name={state.dark ? 'dark' : 'light'} />
+                  </s.Dark>
+                  <s.Settings label={t('nav.settings')}>
+                    <Icon name="settings" />
+                  </s.Settings>
+                  <s.Favorite label={t(state.favorite ? 'home.unfavorite' : 'home.favorite')}>
+                    <Icon name={state.favorite ? 'starred' : 'star'} />
+                  </s.Favorite>
+                  <s.MenuBox>
+                    <Icon name="menu" />
+                    <s.Menu label={t('menu.title')}>
+                      <s.MenuGroup value="view" label={t('menu.view')}>
+                        <s.MenuOption value="grid">{t('menu.grid')}</s.MenuOption>
+                        <s.MenuOption value="list">{t('menu.list')}</s.MenuOption>
+                      </s.MenuGroup>
+                      <s.MenuGroup value="modes" label={t('menu.modes')}>
+                        <s.MenuOption value="select">{t('collection.mode.select')}</s.MenuOption>
+                        <s.MenuOption value="copy">{t('collection.mode.copy')}</s.MenuOption>
+                      </s.MenuGroup>
+                      <s.MenuGroup value="downloads" label={t('menu.downloads')}>
+                        <s.MenuOption value="cache">{t('menu.cache')}</s.MenuOption>
+                        <s.MenuOption value="download_iconfont">{t('menu.iconfont')}</s.MenuOption>
+                        <s.MenuOption value="download_svgs">{t('menu.svgs')}</s.MenuOption>
+                        <s.MenuOption value="download_json">{t('menu.json')}</s.MenuOption>
+                      </s.MenuGroup>
+                    </s.Menu>
+                  </s.MenuBox>
+                </s.Actions>
+              </s.Header>
+              {set.categories.length > 0 && (
+                <s.Categories label={t('collection.categories')}>
+                  {set.categories.map(category => (
+                    <s.Category key={category} value={category}>{category}</s.Category>
+                  ))}
+                </s.Categories>
               )}
-              <s.SizeBox>
-                <s.SizeToggle label={t('collection.size')}>
-                  <Icon name="size" />
-                </s.SizeToggle>
-                <s.SizeMenu>
-                  <s.Size label={t('collection.size')} text={t('collection.sizeValue', { size: state.size })} />
-                  <s.SizeValue>{t('collection.sizeValue', { size: state.size })}</s.SizeValue>
-                </s.SizeMenu>
-              </s.SizeBox>
-              <s.Dark label={t('nav.dark')}>
-                <Icon name={state.dark ? 'dark' : 'light'} />
-              </s.Dark>
-              <s.Settings label={t('nav.settings')}>
-                <Icon name="settings" />
-              </s.Settings>
-              <s.Favorite label={t(state.favorite ? 'home.unfavorite' : 'home.favorite')}>
-                <Icon name={state.favorite ? 'starred' : 'star'} />
-              </s.Favorite>
-              <s.MenuBox>
-                <Icon name="menu" />
-                <s.Menu label={t('menu.title')}>
-                  <s.MenuGroup value="view" label={t('menu.view')}>
-                    <s.MenuOption value="grid">{t('menu.grid')}</s.MenuOption>
-                    <s.MenuOption value="list">{t('menu.list')}</s.MenuOption>
-                  </s.MenuGroup>
-                  <s.MenuGroup value="modes" label={t('menu.modes')}>
-                    <s.MenuOption value="select">{t('collection.mode.select')}</s.MenuOption>
-                    <s.MenuOption value="copy">{t('collection.mode.copy')}</s.MenuOption>
-                  </s.MenuGroup>
-                  <s.MenuGroup value="downloads" label={t('menu.downloads')}>
-                    <s.MenuOption value="cache">{t('menu.cache')}</s.MenuOption>
-                    <s.MenuOption value="download_iconfont">{t('menu.iconfont')}</s.MenuOption>
-                    <s.MenuOption value="download_svgs">{t('menu.svgs')}</s.MenuOption>
-                    <s.MenuOption value="download_json">{t('menu.json')}</s.MenuOption>
-                  </s.MenuGroup>
-                </s.Menu>
-              </s.MenuBox>
-            </s.Actions>
-          </s.Header>
-          {set.categories.length > 0 && (
-            <s.Categories label={t('collection.categories')}>
-              {set.categories.map(category => (
-                <s.Category key={category} value={category}>{category}</s.Category>
-              ))}
-            </s.Categories>
-          )}
-          <s.SearchRow data={{ draw: state.drawOpen }}>
-            <Embed view={collectionSearchView} input={{ place: 'page' }} />
+              <Embed view={collectionSearchView} input={{ place: 'page' }} />
+              {set.variants.length > 0 && (
+                <s.Variants label={t('collection.variants')}>
+                  <s.VariantsLabel>{t('collection.variants')}</s.VariantsLabel>
+                  {set.variants.map(variant => (
+                    <s.Variant key={variant} value={variant}>{variant}</s.Variant>
+                  ))}
+                </s.Variants>
+              )}
+            </s.TopMain>
             <s.SketchPanel>
               <Outlet name="sketch-pad" />
             </s.SketchPanel>
-          </s.SearchRow>
-          {set.variants.length > 0 && (
-            <s.Variants label={t('collection.variants')}>
-              <s.VariantsLabel>{t('collection.variants')}</s.VariantsLabel>
-              {set.variants.map(variant => (
-                <s.Variant key={variant} value={variant}>{variant}</s.Variant>
-              ))}
-            </s.Variants>
-          )}
+          </s.TopBar>
           <s.Scroller>
             {state.showCollections && (
               <s.CollectionsPanel>

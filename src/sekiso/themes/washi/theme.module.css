@@ -662,8 +662,8 @@
     padding-left: 0;
   }
 
-  .collection-search-row {
-    margin-left: 0;
+  .collection-top-bar {
+    padding-left: 0;
   }
 
   .collection-search[data-place='page'] {

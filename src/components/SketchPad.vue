@@ -10,8 +10,8 @@ import {
   loadRecentSketchIndex,
 } from '../utils/sketch-search'
 
-const COMPACT_SIZE = 128
-const EXPANDED_SIZE = 256
+const COMPACT_SIZE = 120
+const EXPANDED_SIZE = 232
 const MATCH_LIMIT = 150
 
 const { collectionId, sketchMatches, closeDraw } = inject(IconSetKey)!
@@ -343,105 +343,92 @@ onUnmounted(() => {
 
 <template>
   <div
-    class="sketch-anchor"
-    :style="{ width: `${COMPACT_SIZE}px`, height: `${COMPACT_SIZE}px` }"
+    class="sketch-box"
+    :style="{ width: `${canvasSize}px`, height: `${canvasSize}px` }"
+    role="region"
+    aria-label="Draw to search icons"
   >
-    <div
-      class="sketch-box"
-      :class="{ 'sketch-box-expanded': expanded }"
+    <canvas
+      ref="canvasRef"
+      class="sketch-canvas"
       :style="{ width: `${canvasSize}px`, height: `${canvasSize}px` }"
-      role="region"
-      aria-label="Draw to search icons"
-    >
-      <canvas
-        ref="canvasRef"
-        class="sketch-canvas"
-        :style="{ width: `${canvasSize}px`, height: `${canvasSize}px` }"
-        aria-label="Icon sketch canvas"
-        @pointerdown="onPointerDown"
-        @pointermove="onPointerMove"
-        @pointerup="finishStroke"
-        @pointercancel="finishStroke"
-      />
-      <div class="sketch-toolbar" role="toolbar" aria-label="Canvas actions">
-        <button
-          v-if="strokes.length"
-          type="button"
-          class="sketch-icon-btn"
-          aria-label="Undo last stroke"
-          title="Undo (Ctrl+Z)"
-          @click="undo"
-        >
-          <span class="i-carbon-undo" aria-hidden="true" />
-        </button>
-        <button
-          v-if="hasStrokes"
-          type="button"
-          class="sketch-icon-btn"
-          aria-label="Clear canvas"
-          title="Clear"
-          @click="clear"
-        >
-          <span class="i-carbon-erase" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="sketch-icon-btn"
-          aria-label="Match horizontally mirrored icons"
-          title="Mirror"
-          :aria-pressed="mirror"
-          @click="mirror = !mirror"
-        >
-          <span class="i-carbon-reflect-horizontal" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="sketch-icon-btn"
-          aria-label="Match 90 degree rotated icons"
-          title="Rotate 90°"
-          :aria-pressed="rotate"
-          @click="rotate = !rotate"
-        >
-          <span class="i-carbon-rotate-clockwise" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="sketch-icon-btn"
-          :aria-label="expanded ? 'Make canvas smaller' : 'Make canvas larger'"
-          :title="expanded ? 'Smaller' : 'Larger'"
-          :aria-pressed="expanded"
-          @click="expanded = !expanded"
-        >
-          <span :class="expanded ? 'i-carbon-minimize' : 'i-carbon-maximize'" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="sketch-icon-btn"
-          aria-label="Close drawing canvas"
-          title="Close"
-          @click="closeDraw"
-        >
-          <span class="i-carbon-close" aria-hidden="true" />
-        </button>
-      </div>
-      <span class="sketch-status" aria-live="polite">
-        {{ statusText }}
-      </span>
+      aria-label="Icon sketch canvas"
+      @pointerdown="onPointerDown"
+      @pointermove="onPointerMove"
+      @pointerup="finishStroke"
+      @pointercancel="finishStroke"
+    />
+    <div class="sketch-toolbar" role="toolbar" aria-label="Canvas actions">
+      <button
+        v-if="strokes.length"
+        type="button"
+        class="sketch-icon-btn"
+        aria-label="Undo last stroke"
+        title="Undo (Ctrl+Z)"
+        @click="undo"
+      >
+        <span class="i-carbon-undo" aria-hidden="true" />
+      </button>
+      <button
+        v-if="hasStrokes"
+        type="button"
+        class="sketch-icon-btn"
+        aria-label="Clear canvas"
+        title="Clear"
+        @click="clear"
+      >
+        <span class="i-carbon-erase" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        class="sketch-icon-btn"
+        aria-label="Match horizontally mirrored icons"
+        title="Mirror"
+        :aria-pressed="mirror"
+        @click="mirror = !mirror"
+      >
+        <span class="i-carbon-reflect-horizontal" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        class="sketch-icon-btn"
+        aria-label="Match 90 degree rotated icons"
+        title="Rotate 90°"
+        :aria-pressed="rotate"
+        @click="rotate = !rotate"
+      >
+        <span class="i-carbon-rotate-clockwise" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        class="sketch-icon-btn"
+        :aria-label="expanded ? 'Make canvas smaller' : 'Make canvas larger'"
+        :title="expanded ? 'Smaller' : 'Larger'"
+        :aria-pressed="expanded"
+        @click="expanded = !expanded"
+      >
+        <span :class="expanded ? 'i-carbon-minimize' : 'i-carbon-maximize'" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        class="sketch-icon-btn"
+        aria-label="Close drawing canvas"
+        title="Close"
+        @click="closeDraw"
+      >
+        <span class="i-carbon-close" aria-hidden="true" />
+      </button>
     </div>
+    <span class="sketch-status" aria-live="polite">
+      {{ statusText }}
+    </span>
   </div>
 </template>
 
 <style scoped>
-.sketch-anchor {
+.sketch-box {
   position: relative;
   flex: none;
-}
-
-.sketch-box {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 5;
   border: 1px solid var(--k-line);
   border-radius: var(--k-radius);
   background: var(--k-raised);
@@ -450,14 +437,7 @@ onUnmounted(() => {
   transition:
     width 0.15s ease,
     height 0.15s ease,
-    border-color 0.15s,
-    box-shadow 0.15s;
-}
-
-.sketch-box-expanded {
-  z-index: 20;
-  border-color: color-mix(in srgb, var(--k-accent) 60%, var(--k-line));
-  box-shadow: 0 12px 32px rgb(0 0 0 / 16%);
+    border-color 0.15s;
 }
 
 .sketch-box:hover {
