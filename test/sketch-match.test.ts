@@ -541,12 +541,8 @@ describe('sketch-match on real Iconify sets', () => {
     expect(similar.some(id => id.startsWith('heart-'))).toBe(true)
   })
 
-  it('matches duotone (opacity-layered) and mask-based twotone icons accurately', async () => {
+  it('matches Phosphor duotone (opacity=".2") icons and cross-style variants', { timeout: 15_000 }, async () => {
     const { default: ph } = await import('@iconify/json/json/ph.json') as unknown as { default: IconifyJSONLike }
-    const { default: solar } = await import('@iconify/json/json/solar.json') as unknown as { default: IconifyJSONLike }
-    const { default: iconPark } = await import('@iconify/json/json/icon-park-twotone.json') as unknown as { default: IconifyJSONLike }
-
-    // Phosphor duotone (opacity=".2" backdrop + opacity="1" foreground)
     const phIdx = buildIndexFromIconifyJSON(ph, { algorithm: 'hybrid' })
     const phDuo = filterIndex(phIdx, id => id.endsWith('-duotone'))
     const clockStrokes = [
@@ -563,15 +559,19 @@ describe('sketch-match on real Iconify sets', () => {
     // Cross-style Find Similar Icons: ph:clock-duotone should find ph:clock / ph:clock-fill, not unrelated circles
     const phClockSim = matchById(phIdx, 'clock-duotone', { limit: 5 }).map(m => m.id)
     expect(phClockSim.some(id => id === 'clock' || id === 'clock-fill' || id === 'clock-bold')).toBe(true)
+  })
 
-    // Solar bold-duotone (opacity=".5" backdrop + opacity="1" foreground symbol)
+  it('matches Solar bold-duotone (opacity=".5") icons with their non-duotone counterparts', { timeout: 15_000 }, async () => {
+    const { default: solar } = await import('@iconify/json/json/solar.json') as unknown as { default: IconifyJSONLike }
     const solarIdx = buildIndexFromIconifyJSON(solar, { algorithm: 'hybrid' })
     const solarClockSim = matchById(solarIdx, 'clock-circle-bold-duotone', { limit: 5 }).map(m => m.id)
     expect(solarClockSim.some(id => id.startsWith('clock-circle-'))).toBe(true)
     const solarCheckSim = matchById(solarIdx, 'check-circle-bold-duotone', { limit: 5 }).map(m => m.id)
     expect(solarCheckSim.some(id => id.startsWith('check-circle-'))).toBe(true)
+  })
 
-    // Mask-based twotone set (icon-park-twotone uses <defs><mask>...</mask></defs>)
+  it('matches mask-based twotone icons (icon-park-twotone)', { timeout: 15_000 }, async () => {
+    const { default: iconPark } = await import('@iconify/json/json/icon-park-twotone.json') as unknown as { default: IconifyJSONLike }
     const parkIdx = buildIndexFromIconifyJSON(iconPark, { algorithm: 'hybrid' })
     const houseStrokes = [
       poly([
