@@ -12,7 +12,7 @@ const props = defineProps<{
 
 const selectIcon = inject(DetailSelectKey)
 
-const matches = ref<string[]>([])
+const matches = shallowRef<string[]>([])
 const loading = ref(false)
 const progress = ref<SketchLoadProgress | null>(null)
 let controller: AbortController | null = null

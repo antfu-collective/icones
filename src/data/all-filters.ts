@@ -323,6 +323,104 @@ export function getAllCollectionVariants(
 }
 
 /**
+ * Build the virtual `/collection/all` meta in a single pass, sharing each
+ * `prefix:name` string reference across `icons`, `categories`, and `variants`
+ * to minimize memory and startup latency.
+ */
+export function buildAllIconsCollection(
+  collections: readonly CollectionMeta[],
+): CollectionMeta {
+  const icons: string[] = []
+  const categories: Record<string, string[]> = {}
+  const buckets: Record<AllVariantName, string[]> = {
+    Line: [],
+    Filled: [],
+    Duotone: [],
+    Color: [],
+    Pixel: [],
+    Animated: [],
+  }
+
+  for (const c of collections) {
+    const iconNames = c.icons
+    if (!iconNames.length)
+      continue
+
+    const prefix = `${c.id}:`
+    const catList = c.category
+      ? (categories[c.category] ||= [])
+      : undefined
+    const isColor = c.palette === true
+    const isAnimatedCol = Boolean(c.tags?.includes('Contains Animations'))
+    const isPixel = PIXEL_COLLECTIONS.has(c.id)
+    const isDuotoneCol = DUOTONE_COLLECTIONS.has(c.id)
+    const defaultStyle: 'Line' | 'Filled' = FILLED_DEFAULT_COLLECTIONS.has(c.id)
+      ? 'Filled'
+      : 'Line'
+    const rules = variantCategories[c.id]
+    const ruleStyleCache = rules
+      ? rules.map(r => classifyRuleVariantName(c.id, r[0], defaultStyle))
+      : undefined
+    const isEos = c.id === 'eos-icons'
+
+    for (let i = 0; i < iconNames.length; i++) {
+      const name = iconNames[i]
+      const id = prefix + name
+      icons.push(id)
+      if (catList)
+        catList.push(id)
+
+      if (isAnimatedCol || (isEos && name.endsWith('loading')))
+        buckets.Animated.push(id)
+
+      if (isPixel)
+        buckets.Pixel.push(id)
+
+      if (isColor) {
+        buckets.Color.push(id)
+        continue
+      }
+
+      if (isDuotoneCol) {
+        buckets.Duotone.push(id)
+        continue
+      }
+
+      if (rules && ruleStyleCache) {
+        let bucket: 'Line' | 'Filled' | 'Duotone' = defaultStyle
+        for (let r = 0; r < rules.length; r++) {
+          const matcher = rules[r][1]
+          if (typeof matcher === 'string'
+            ? name.endsWith(matcher)
+            : matcher.test(name)) {
+            bucket = ruleStyleCache[r]
+            break
+          }
+        }
+        buckets[bucket].push(id)
+      }
+      else {
+        buckets[classifyMonochromeIcon(c.id, name, defaultStyle)].push(id)
+      }
+    }
+  }
+
+  const variants: Record<string, string[]> = {}
+  for (const name of ALL_VARIANT_ORDER) {
+    if (buckets[name].length > 0)
+      variants[name] = buckets[name]
+  }
+
+  return {
+    id: 'all',
+    name: 'All',
+    icons,
+    categories,
+    variants,
+  }
+}
+
+/**
  * Build the virtual `/collection/favorited` meta from the loaded favorited collections.
  */
 export function buildFavoritedCollection(metas: readonly CollectionMeta[]): CollectionMeta {
