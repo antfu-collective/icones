@@ -1,20 +1,9 @@
-import type { SearchScope } from '../behavior/collection'
 import { defineView, Embed, input, Outlet } from '@sekiso/core/view'
-import { collection, SEARCH_SCOPES } from '../behavior/collection'
+import { collection } from '../behavior/collection'
 import { SEARCH_SYNTAX } from '../behavior/draft'
 import { Icon } from '../schema'
 import { drawerView } from './drawer'
 import { footerView } from './footer'
-
-function searchPlaceholderKey(isHome: boolean, scope: SearchScope) {
-  if (!isHome)
-    return 'collection.search'
-  if (scope === 'collections')
-    return 'collection.searchCollections'
-  if (scope === 'icons')
-    return 'collection.searchIcons'
-  return 'collection.searchHome'
-}
 
 /** Both views of the page share one instance, so the parts are the same. */
 const COLLECTION_PARTS = {
@@ -38,9 +27,6 @@ const COLLECTION_PARTS = {
     'menu-option': 'option',
     'category': 'button.chip',
     'variant': 'button.chip',
-    'search-row': 'div',
-    'search-scopes': 'div',
-    'search-scope': 'button.chip',
     'search': 'form.search',
     'input': 'input',
     'clear': 'button.icon-button',
@@ -99,7 +85,7 @@ export const collectionSearchView = defineView(collection, {
 }, ({ state, input: { place }, t }, s) => (
   <s.Search value={place} data={{ place, draw: state.drawOpen }}>
     <Icon name="search" />
-    <s.Input value={place} label={t(searchPlaceholderKey(state.isHome, state.searchScope))} />
+    <s.Input value={place} label={t(state.isHome ? 'collection.searchHome' : 'collection.search')} />
     <s.Clear value={place} label={t('search.clear')}>
       <Icon name="clear" />
     </s.Clear>
@@ -280,24 +266,7 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                   })}
                 </s.Categories>
               )}
-              <s.SearchRow>
-                <Embed view={collectionSearchView} input={{ place: 'page' }} />
-                {state.isHome && (
-                  <s.SearchScopes label={t('collection.searchScope')}>
-                    {SEARCH_SCOPES.map(scope => (
-                      <s.SearchScope
-                        key={scope}
-                        value={scope}
-                        data={{
-                          tooltip: t(`collection.scope.${scope}Tip`),
-                        }}
-                      >
-                        {t(`collection.scope.${scope}`)}
-                      </s.SearchScope>
-                    ))}
-                  </s.SearchScopes>
-                )}
-              </s.SearchRow>
+              <Embed view={collectionSearchView} input={{ place: 'page' }} />
               {set.variants.length > 0 && (
                 <s.Variants label={t('collection.variants')}>
                   <s.VariantsLabel>{t('collection.variants')}</s.VariantsLabel>
@@ -340,7 +309,7 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
             )}
             {state.showIcons && (
               <>
-                {state.isHome && state.showCollections && (
+                {state.isHome && (
                   <s.IconsHeader>
                     <s.IconsHeading>{t('home.section.icons')}</s.IconsHeading>
                     {!state.iconsLoading && <s.IconsCount>{state.total}</s.IconsCount>}

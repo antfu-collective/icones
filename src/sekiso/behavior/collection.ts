@@ -28,10 +28,6 @@ export interface CollectionView {
 /** What a click on an icon does: open it, put it in the bag, or copy its name. */
 export type ActiveMode = 'normal' | 'select' | 'copy'
 
-/** What the home page searches and displays: both collections and icons, collections only, or icons only. */
-export const SEARCH_SCOPES = ['both', 'collections', 'icons'] as const
-export type SearchScope = (typeof SEARCH_SCOPES)[number]
-
 function hasRenderedIcons(state: { showIcons: boolean, iconsLoading: boolean, total: number }): boolean {
   return state.showIcons && !state.iconsLoading && state.total > 0
 }
@@ -122,12 +118,10 @@ export const collection = defineBehavior({
     isHome: false,
     /** Show the collections grid above the icons (used on `/`). */
     showCollections: false,
-    /** Show the icons grid (always on `/collection/*`; on `/` when searching, drawing, or scope is `icons`). */
+    /** Show the icons grid (always on `/collection/*`; on `/` when searching or drawing). */
     showIcons: true,
     /** Whether the icon index is currently loading (for lazy-loaded search on `/`). */
     iconsLoading: false,
-    /** Search scope on the home page: `both`, `collections`, or `icons`. */
-    searchScope: 'both' as SearchScope,
   },
   options: {
     /** The search of icons. The field follows it, ahead of it while the typing goes on. */
@@ -137,7 +131,6 @@ export const collection = defineBehavior({
     setSearch: port<(search: string) => void>(),
     setCategories: port<(categories: string[]) => void>(),
     setVariants: port<(variants: string[]) => void>(),
-    setSearchScope: port<(scope: SearchScope) => void>(),
     setSize: port<(size: number) => void>(),
     setList: port<(list: 'grid' | 'list') => void>(),
     setMode: port<(mode: ActiveMode) => void>(),
@@ -170,9 +163,6 @@ export const collection = defineBehavior({
       },
       toggleVariant(variant: string, multi = false): void {
         options().setVariants?.(toggleFilterSelection(store.get().variants, variant, multi))
-      },
-      setSearchScope(scope: SearchScope): void {
-        options().setSearchScope?.(scope)
       },
       toggleHelp(open = !store.get().helpOpen): void {
         store.set({ helpOpen: open })
@@ -423,14 +413,6 @@ export const collection = defineBehavior({
       }),
       press: ({ api, key }, event) => api.toggleVariant(key, isShiftEvent(event)),
     }),
-    'search-scope': slot<{ value: SearchScope }>({
-      props: { value: 'key' },
-      present: state => state.isHome,
-      attrs: (state, part) => ({
-        'aria-pressed': String(state.searchScope === part.key),
-      }),
-      press: ({ api, key }) => api.setSearchScope(key as SearchScope),
-    }),
     // The search shows twice: in the page on large screens, in the bar on small ones
     'search': slot<{ value: string }>({
       props: { value: 'key' },
@@ -553,7 +535,6 @@ export const collection = defineBehavior({
       'clear',
       'toggleCategory',
       'toggleVariant',
-      'setSearchScope',
       'setSize',
       'choose',
       'exitMode',

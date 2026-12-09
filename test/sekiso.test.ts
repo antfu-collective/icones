@@ -186,24 +186,6 @@ describe('collection behavior (headless)', () => {
     expect(collection.slots.github.present?.(onCollection.get(), onCollection.part('github', { label: 'GitHub' }))).toBe(false)
   })
 
-  it('switches home search scope and exposes aria-pressed per option', () => {
-    const setSearchScope = vi.fn()
-    const onHome = collection({
-      id: 'home-scope',
-      isHome: true,
-      searchScope: 'collections',
-      setSearchScope,
-    })
-    expect(collection.slots['search-scope'].present?.(onHome.get(), onHome.part('search-scope', { value: 'collections' }))).toBe(true)
-    expect(collection.slots['search-scope'].attrs?.(onHome.get(), onHome.part('search-scope', { value: 'collections' }))).toEqual({ 'aria-pressed': 'true' })
-    expect(collection.slots['search-scope'].attrs?.(onHome.get(), onHome.part('search-scope', { value: 'icons' }))).toEqual({ 'aria-pressed': 'false' })
-    onHome.api.setSearchScope('icons')
-    expect(setSearchScope).toHaveBeenCalledWith('icons')
-
-    const onCollection = collection({ id: 'col-scope', isHome: false })
-    expect(collection.slots['search-scope'].present?.(onCollection.get(), onCollection.part('search-scope', { value: 'both' }))).toBe(false)
-  })
-
   it('only shows icon size and view menu when icons are rendered', () => {
     const noIcons = collection({
       id: 'home-no-icons',

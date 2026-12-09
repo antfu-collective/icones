@@ -12,30 +12,22 @@ import {
   toggleFavoriteCollection,
 } from '../store'
 
-const { search, categories: selectedCategories } = inject(IconSetKey)!
+const { search } = inject(IconSetKey)!
 
-const scopedCollections = computed(() => {
-  const selected = selectedCategories.value
-  if (!selected.length)
-    return enabledCollections.value
-  const allowed = new Set(selected)
-  return enabledCollections.value.filter(c => c.category && allowed.has(c.category))
-})
+const matchedCollections = shallowRef(enabledCollections.value)
 
-const matchedCollections = shallowRef(scopedCollections.value)
-
-const fzf = computed(() => markRaw(new AsyncFzf(scopedCollections.value, {
+const fzf = computed(() => markRaw(new AsyncFzf(enabledCollections.value, {
   casing: 'case-insensitive',
   fuzzy: 'v1',
   selector: v => `${v.name} ${v.id} ${v.category ?? ''} ${v.author?.name ?? ''}`,
 })))
 
 let searchId = 0
-watch([search, scopedCollections], ([query, list]) => {
+watch([search, enabledCollections], ([query]) => {
   const id = ++searchId
   const q = query.trim()
   if (!q) {
-    matchedCollections.value = list
+    matchedCollections.value = enabledCollections.value
     return
   }
   fzf.value.find(q).then((result) => {
@@ -48,21 +40,21 @@ watch([search, scopedCollections], ([query, list]) => {
 
 const favoritedList = computed(() => {
   const index = new Map(favoritedCollectionIds.value.map((id, i) => [id, i]))
-  return scopedCollections.value
+  return enabledCollections.value
     .filter(c => index.has(c.id))
     .sort((a, b) => index.get(b.id)! - index.get(a.id)!)
 })
 
 const recentList = computed(() => {
   const index = new Map(recentCollectionIds.value.map((id, i) => [id, i]))
-  return scopedCollections.value
+  return enabledCollections.value
     .filter(c => index.has(c.id))
     .sort((a, b) => index.get(b.id)! - index.get(a.id)!)
 })
 
 const collectionsByCategory = computed(() => {
-  const map = new Map<string, typeof scopedCollections.value>()
-  for (const collection of scopedCollections.value) {
+  const map = new Map<string, typeof enabledCollections.value>()
+  for (const collection of enabledCollections.value) {
     if (!collection.category)
       continue
     let list = map.get(collection.category)
@@ -101,16 +93,6 @@ const sections = computed<HomeSection[]>(() => {
       : []
   }
   const byCategory = collectionsByCategory.value
-  if (selectedCategories.value.length > 0) {
-    const allowed = new Set(selectedCategories.value)
-    return categories
-      .filter(category => allowed.has(category))
-      .map(category => ({
-        name: category,
-        type: 'normal' as const,
-        collections: byCategory.get(category) ?? [],
-      }))
-  }
   const all: HomeSection[] = [
     { name: 'Favorites', type: 'favorite', collections: favoritedList.value },
     { name: 'Recent', type: 'recent', collections: recentList.value },
