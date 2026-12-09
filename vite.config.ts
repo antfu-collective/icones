@@ -94,7 +94,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      'iconify-icon': resolve(__dirname, 'node_modules/iconify-icon/dist/iconify-icon.mjs'),
+      'iconify-icon': resolve(import.meta.dirname, 'node_modules/iconify-icon/dist/iconify-icon.mjs'),
     },
   },
   worker: {

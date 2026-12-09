@@ -140,7 +140,7 @@ const props = Astro.props
 "
 `;
 
-exports[`transformers: attrs > svgToDataURL 1`] = `"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' aria-hidden='true' role='img' class='iconify' width='1em' height='1em' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10' fill-opacity='.3'/%3E%3Cpath clip-path='url(%23a)' d='M12 6v6l4 2'/%3E%3C/g%3E%3C!-- comment --%3E%3C/svg%3E"`;
+exports[`transformers: attrs > svgToDataURL 1`] = `"data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' xmlns%3Axlink='http%3A%2F%2Fwww.w3.org%2F1999%2Fxlink' aria-hidden='true' role='img' class='iconify' width='1em' height='1em' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10' fill-opacity='.3'%2F%3E%3Cpath clip-path='url(%23a)' d='M12 6v6l4 2'%2F%3E%3C%2Fg%3E%3C!-- comment --%3E%3C%2Fsvg%3E"`;
 
 exports[`transformers: attrs > svgToSvelte 1`] = `"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" aria-hidden="true" role="img" class="iconify" width="1em" height="1em" viewBox="0 0 24 24" {...$$props}><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill-opacity=".3"/><path clip-path="url(#a)" d="M12 6v6l4 2"/></g><!-- comment --></svg>"`;
 
@@ -310,7 +310,7 @@ const props = Astro.props
 "
 `;
 
-exports[`transformers: simple > svgToDataURL 1`] = `"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1em' height='1em' viewBox='0 0 24 24'%3E%3Cpath fill='currentColor' d='M12 2L2 22h20z'/%3E%3C/svg%3E"`;
+exports[`transformers: simple > svgToDataURL 1`] = `"data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' width='1em' height='1em' viewBox='0 0 24 24'%3E%3Cpath fill='currentColor' d='M12 2L2 22h20z'%2F%3E%3C%2Fsvg%3E"`;
 
 exports[`transformers: simple > svgToSvelte 1`] = `"<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" {...$$props}><path fill="currentColor" d="M12 2L2 22h20z"/></svg>"`;
 
