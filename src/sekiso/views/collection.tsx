@@ -74,8 +74,8 @@ const COLLECTION_PARTS = {
 export const collectionSearchView = defineView(collection, {
   ...COLLECTION_PARTS,
   input: input<{ place: 'page' | 'bar' }>(),
-}, ({ input: { place }, t }, s) => (
-  <s.Search value={place} data={{ place }}>
+}, ({ state, input: { place }, t }, s) => (
+  <s.Search value={place} data={{ place, draw: state.drawOpen }}>
     <Icon name="search" />
     <s.Input value={place} label={t('collection.search')} />
     <s.Clear value={place} label={t('search.clear')}>

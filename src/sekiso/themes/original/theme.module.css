@@ -1131,6 +1131,11 @@
     @media (max-width: 767.9px) {
       display: none;
     }
+
+    &[data-draw] {
+      border-bottom-right-radius: 0;
+      border-bottom-left-radius: 0;
+    }
   }
 
   &[data-place='bar'] {
@@ -1155,10 +1160,15 @@
 
 .collection-draw-toggle {
   margin-left: 8px;
+
+  &[aria-pressed='true'] {
+    color: var(--k-accent);
+    opacity: 1;
+  }
 }
 
 .collection-sketch-panel {
-  margin: 12px 32px 0;
+  margin: -1px 32px 0;
 
   @media (max-width: 767.9px) {
     margin: 8px 16px 0;

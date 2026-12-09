@@ -10,7 +10,7 @@ import {
   loadRecentSketchIndex,
 } from '../utils/sketch-search'
 
-const CANVAS_SIZE = 168
+const CANVAS_SIZE = 156
 const MATCH_LIMIT = 150
 
 const ALGORITHMS: { value: SketchAlgorithm, label: string }[] = [
@@ -304,6 +304,16 @@ watch([isDark, themeName], () => {
   nextTick(redrawCanvas)
 })
 
+onKeyStroke(['z', 'Z'], (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || !strokes.value.length)
+    return
+  const el = e.target as HTMLElement | null
+  if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)))
+    return
+  e.preventDefault()
+  undo()
+})
+
 onMounted(() => {
   redrawCanvas()
 })
@@ -333,34 +343,42 @@ onUnmounted(() => {
         <button
           type="button"
           class="sketch-btn"
+          title="Undo last stroke (Ctrl+Z)"
           :disabled="!strokes.length"
           @click="undo"
         >
-          Undo
+          <span class="sketch-btn-icon i-carbon-undo" aria-hidden="true" />
+          <span>Undo</span>
         </button>
         <button
           type="button"
           class="sketch-btn"
+          title="Clear canvas"
           :disabled="!hasStrokes"
           @click="clear"
         >
-          Clear
+          <span class="sketch-btn-icon i-carbon-erase" aria-hidden="true" />
+          <span>Clear</span>
         </button>
         <button
           type="button"
           class="sketch-btn"
+          title="Also match horizontally mirrored icons"
           :aria-pressed="mirror"
           @click="mirror = !mirror"
         >
-          Mirror
+          <span class="sketch-btn-icon i-carbon-reflect-horizontal" aria-hidden="true" />
+          <span>Mirror</span>
         </button>
         <button
           type="button"
           class="sketch-btn"
+          title="Also match 90° rotated icons"
           :aria-pressed="rotate"
           @click="rotate = !rotate"
         >
-          Rotate 90°
+          <span class="sketch-btn-icon i-carbon-rotate-clockwise" aria-hidden="true" />
+          <span>Rotate 90°</span>
         </button>
       </div>
       <div class="sketch-row" role="group" aria-label="Matching algorithm">
@@ -391,9 +409,13 @@ onUnmounted(() => {
   gap: 16px;
   padding: 12px 16px;
   border: 1px solid var(--k-line);
-  border-radius: var(--k-radius);
+  border-radius: 0 0 var(--k-radius) var(--k-radius);
   background: var(--k-raised);
   color: var(--k-fg);
+
+  @media (max-width: 767.9px) {
+    border-radius: var(--k-radius);
+  }
 }
 
 .sketch-canvas-wrap {
@@ -434,6 +456,9 @@ onUnmounted(() => {
 
 .sketch-btn,
 .sketch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 4px 10px;
   border: 1px solid var(--k-line);
   border-radius: var(--k-radius);
@@ -446,6 +471,12 @@ onUnmounted(() => {
     border-color 0.15s,
     color 0.15s,
     background-color 0.15s;
+}
+
+.sketch-btn-icon {
+  width: 1em;
+  height: 1em;
+  flex: none;
 }
 
 .sketch-btn:hover:not(:disabled),

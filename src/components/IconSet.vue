@@ -299,6 +299,7 @@ const drawerOptions = computed(() => ({
   search: categorySearch.value,
   favorites: favoritedCollectionIds.value,
   query: (route.query.s as string) || '',
+  draw: drawOpen.value,
   home: () => router.replace('/'),
   setSearch: (value: string) => categorySearch.value = value,
   toggleFavorite: toggleFavoriteCollection,

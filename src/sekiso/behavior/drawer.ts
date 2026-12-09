@@ -11,9 +11,15 @@ export interface DrawerItem {
   count: number
 }
 
-function hrefOf(id: string, query: string): string {
-  return query
-    ? `/collection/${id}?s=${encodeURIComponent(query)}`
+export function drawerHref(id: string, query: string, draw = false): string {
+  const params = new URLSearchParams()
+  if (query)
+    params.set('s', query)
+  if (draw)
+    params.set('draw', '1')
+  const qs = params.toString()
+  return qs
+    ? `/collection/${id}?${qs}`
     : `/collection/${id}`
 }
 
@@ -27,6 +33,8 @@ export const drawer = defineBehavior({
     favorites: [] as readonly string[],
     /** The search of icons, kept when another set opens. */
     query: '',
+    /** Whether draw-to-search is open, kept when another set opens. */
+    draw: false,
   },
   options: {
     /** The search of icon sets. The field follows it, ahead of it while the typing goes on. */
@@ -73,7 +81,7 @@ export const drawer = defineBehavior({
     }),
     link: slot<{ value: string }>({
       props: { value: 'key' },
-      ...link((state, part) => hrefOf(part.key, state.query), (state, part) => ({
+      ...link((state, part) => drawerHref(part.key, state.query, state.draw), (state, part) => ({
         'aria-current': state.current === part.key
           ? 'page'
           : undefined,

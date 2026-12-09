@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bag } from '../src/sekiso/behavior/bag'
 import { collection, DRAWER_WIDTH } from '../src/sekiso/behavior/collection'
 import { detail } from '../src/sekiso/behavior/detail'
+import { drawerHref } from '../src/sekiso/behavior/drawer'
 import { home, searchAllHref } from '../src/sekiso/behavior/home'
 
 describe('home behavior (headless)', () => {
@@ -77,6 +78,15 @@ describe('collection behavior (headless)', () => {
     const toggleDraw = vi.fn()
     collection({ id: 'draw', drawOpen: false, toggleDraw }).api.toggleDraw()
     expect(toggleDraw).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('drawer behavior (headless)', () => {
+  it('preserves search and draw mode in collection links', () => {
+    expect(drawerHref('lucide', '', false)).toBe('/collection/lucide')
+    expect(drawerHref('lucide', 'arrow', false)).toBe('/collection/lucide?s=arrow')
+    expect(drawerHref('lucide', '', true)).toBe('/collection/lucide?draw=1')
+    expect(drawerHref('lucide', 'arrow', true)).toBe('/collection/lucide?s=arrow&draw=1')
   })
 })
 
