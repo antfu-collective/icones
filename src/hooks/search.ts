@@ -83,8 +83,19 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
     }))
   })
 
-  const icons = ref<string[]>([])
+  const textIcons = ref<string[]>([])
+  const sketchMatches = ref<string[] | null>(null)
   let controller: AbortController | undefined
+
+  const icons = computed(() => {
+    const sketch = sketchMatches.value
+    if (!sketch)
+      return textIcons.value
+    if (!search.value && !category.value && !variant.value && collection.value?.id !== 'recent')
+      return sketch
+    const allowed = new Set(textIcons.value)
+    return sketch.filter(id => allowed.has(id))
+  })
 
   function filterAll(pattern: string) {
     return iconSource.value.filter(i => i.includes(pattern))
@@ -103,7 +114,7 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
 
     const parts = searchParts.value
     if (!parts.length) {
-      icons.value = iconSource.value
+      textIcons.value = iconSource.value
       return
     }
 
@@ -120,7 +131,7 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
 
       // The user writes fzf syntax, keep the query as typed
       if (/['^$!|]/.test(typed)) {
-        icons.value = results
+        textIcons.value = results
         return
       }
 
@@ -130,7 +141,7 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
           results,
         ],
       ]
-      icons.value = rankIcons(matches)
+      textIcons.value = rankIcons(matches)
 
       // Rank the matches of the predicted words together with the matches of the typed text.
       // A close match of a predicted word comes before a loose match of the typed text.
@@ -162,7 +173,7 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
         ])
       }
       if (predictions.length)
-        icons.value = rankIcons(matches)
+        textIcons.value = rankIcons(matches)
     }
     catch {
       // The search is canceled
@@ -182,14 +193,14 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
   watchEffect(() => {
     if (!search.value) {
       controller?.abort()
-      icons.value = iconSource.value
+      textIcons.value = iconSource.value
       return
     }
 
     // Show the plain matches at once, the predictions follow after the debounce
     if (isAll.value && !useExtendedMatch.value) {
       const parts = searchParts.value
-      icons.value = rankIcons([
+      textIcons.value = rankIcons([
         [
           { parts, weight: 1 },
           filterAll(parts.join(' ')),
@@ -206,6 +217,7 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
     category,
     variant,
     icons,
+    sketchMatches,
   }
 }
 

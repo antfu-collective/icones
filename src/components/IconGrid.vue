@@ -3,7 +3,7 @@
 import { IconSetKey } from '../hooks'
 import { activeMode, bags, iconSize, listType } from '../store'
 
-const { icons, max, namespace, search, select, loadMore } = inject(IconSetKey)!
+const { icons, max, namespace, search, sketchWrap, select, loadMore } = inject(IconSetKey)!
 
 const sentinel = ref<HTMLElement>()
 // On mobile the document scrolls, not the icon list (see App.vue)
@@ -54,6 +54,7 @@ watch([
     :search="search"
     :namespace="namespace"
     :toggle="activeMode === 'select'"
+    :wrap-spacer="sketchWrap"
     @select="select"
   />
   <div ref="sentinel" />

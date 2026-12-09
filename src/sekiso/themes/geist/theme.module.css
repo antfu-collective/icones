@@ -298,11 +298,13 @@
   font-size: 0.875rem;
 }
 
-.settings-themes {
+.settings-themes,
+.settings-matchers {
   gap: 16px;
 }
 
-.settings-theme {
+.settings-theme,
+.settings-matcher {
   gap: 8px;
   padding: 20px;
 
@@ -312,7 +314,8 @@
   }
 }
 
-.settings-theme-name {
+.settings-theme-name,
+.settings-matcher-name {
   font-size: 1rem;
   font-weight: 600;
 }
@@ -614,9 +617,21 @@
   gap: 6px;
 }
 
+.collection-top-bar {
+  @media (min-width: 768px) {
+    padding: 0 32px;
+  }
+}
+
+.collection-sketch-panel {
+  @media (min-width: 768px) {
+    margin: -32px -32px 0 0;
+  }
+}
+
 .collection-search[data-place='page'] {
   @media (min-width: 768px) {
-    margin: 8px 32px 0;
+    margin: 8px 0 0;
   }
 }
 
@@ -881,6 +896,23 @@
   }
 }
 
+.collection-collections-panel {
+  & .home-section {
+    max-width: none;
+  }
+
+  & .home-section-header {
+    background: var(--k-raised);
+  }
+}
+
+.collection-icons-header {
+  @media (min-width: 768px) {
+    padding: 12px 24px 4px;
+    background: var(--k-raised);
+  }
+}
+
 .collection-grid {
   @media (min-width: 768px) {
     padding: 16px 20px;
@@ -980,6 +1012,7 @@
 }
 
 .settings-themes,
+.settings-matchers,
 .settings-collection-icons,
 .settings-categories {
   @media (min-width: 1024px) {

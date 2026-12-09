@@ -68,6 +68,59 @@ export const homeSearchView = defineView(home, HOME_PARTS, ({ state, t }, s) => 
   </s.Header>
 ))
 
+/** The icon sets by category, or the matches of a search, embedded inside the unified collection layout. */
+export const homeCollectionsView = defineView(home, HOME_PARTS, ({ state, t }, s) => {
+  const sections = state.sections.filter(section => section.collections.length > 0)
+  return (
+    <s.Sections>
+      {sections.map(section => (
+        <s.Section key={section.name} data={{ type: section.type }}>
+          <s.SectionHeader>
+            <s.SectionName>{sectionName(section, t)}</s.SectionName>
+            <s.SectionCount>{section.collections.length}</s.SectionCount>
+          </s.SectionHeader>
+          <s.Cards>
+            {section.collections.map((collection) => {
+              const favorite = state.favorites.includes(collection.id)
+              return (
+                <s.Card key={collection.id} value={collection.id} data={{ hidden: collection.hidden }}>
+                  <s.CardBody>
+                    <s.CardName>
+                      {collection.name}
+                      <s.Badges>
+                        {favorite && <Icon name="starred" />}
+                        {collection.hidden && <Icon name="deprecated" />}
+                      </s.Badges>
+                    </s.CardName>
+                    <s.CardMeta>
+                      <s.Author>{collection.author?.name}</s.Author>
+                      <s.License>{collection.license?.title}</s.License>
+                      <s.Total>{t('home.total', { count: collection.total ?? 0 })}</s.Total>
+                    </s.CardMeta>
+                  </s.CardBody>
+                  <s.Samples>
+                    <Outlet name="samples" icons={collection.sampleIcons ?? []} namespace={`${collection.id}:`} />
+                  </s.Samples>
+                  <s.CardActions>
+                    <s.Favorite value={collection.id} label={t(favorite ? 'home.unfavorite' : 'home.favorite')}>
+                      <Icon name={favorite ? 'starred' : 'star'} />
+                    </s.Favorite>
+                    {section.type === 'recent' && (
+                      <s.Forget value={collection.id} label={t('home.forget')}>
+                        <Icon name="remove" />
+                      </s.Forget>
+                    )}
+                  </s.CardActions>
+                </s.Card>
+              )
+            })}
+          </s.Cards>
+        </s.Section>
+      ))}
+    </s.Sections>
+  )
+})
+
 /** The icon sets by category, or the matches of the search. */
 export const homeView = defineView(home, HOME_PARTS, ({ state, t }, s) => {
   const sections = state.sections.filter(section => section.collections.length > 0)

@@ -8,9 +8,11 @@ import { h, shallowRef, watchEffect } from 'vue'
 import BagIcons from '../components/BagIcons.vue'
 import CollectionSamples from '../components/CollectionSamples.vue'
 import DetailPreview from '../components/DetailPreview.vue'
+import HomeCollections from '../components/HomeCollections.vue'
 import IconGrid from '../components/IconGrid.vue'
 import NavbarSearch from '../components/NavbarSearch.vue'
 import SharedIcons from '../components/SharedIcons.vue'
+import SketchPad from '../components/SketchPad.vue'
 import SnippetCode from '../components/SnippetCode.vue'
 import { isInstalled } from '../data'
 import { DEFAULT_THEME, themeColor, themeName, themeScheme, useCollectionIcons, useCurrentCollection } from '../store'
@@ -26,7 +28,9 @@ import { createIconesApp, resolveTheme, themes } from './app'
 const outlets = {
   'samples': CollectionSamples,
   'search': NavbarSearch,
+  'home-collections': HomeCollections,
   'icons': IconGrid,
+  'sketch-pad': SketchPad,
   'preview': DetailPreview,
   'snippet-code': SnippetCode,
   'bag-icons': BagIcons,

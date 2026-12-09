@@ -300,6 +300,18 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'loupe',
     'find',
   ],
+  'draw': [
+    'pen',
+    'pen-tool',
+    'pen-nib',
+    'pencil',
+    'pencil-writing',
+    'pencil-single',
+    'draw',
+    'edit',
+    'brush',
+    'create',
+  ],
   'clear': [
     'close',
     'x',

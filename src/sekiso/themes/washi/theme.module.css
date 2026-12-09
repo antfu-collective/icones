@@ -242,12 +242,14 @@
   text-align: center;
 }
 
-.settings-themes {
+.settings-themes,
+.settings-matchers {
   justify-content: center;
   grid-template-columns: repeat(auto-fit, minmax(200px, 260px));
 }
 
-.settings-theme {
+.settings-theme,
+.settings-matcher {
   justify-items: center;
   text-align: center;
 }
@@ -664,11 +666,23 @@
     padding-left: 0;
   }
 
+  .collection-top-bar {
+    padding-left: 0;
+  }
+
   .collection-search[data-place='page'] {
     margin-left: 0;
   }
 
   .collection-grid {
+    padding-left: 0;
+  }
+
+  .collection-collections-panel .home-section {
+    padding-left: 0;
+  }
+
+  .collection-icons-header {
     padding-left: 0;
   }
 

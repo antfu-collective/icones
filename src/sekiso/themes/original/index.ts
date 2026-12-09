@@ -54,6 +54,7 @@ export default defineTheme({
     'light': 'i-carbon-sun',
     'dark': 'i-carbon-moon',
     'search': 'i-carbon-search',
+    'draw': 'i-carbon-pen',
     'clear': 'i-carbon-close',
     'help': 'i-carbon-help',
     'search-all': 'i-carbon-direction-right-01',

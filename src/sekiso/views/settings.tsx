@@ -6,6 +6,7 @@ export const settingsView = defineView(settings, {
   parts: {
     'root': 'main.page',
     'theme': 'button.card',
+    'matcher': 'button.card',
     'collection-icons': 'button.card',
     'category-toggle': 'button.toggle',
     'collection': 'a.link',
@@ -19,6 +20,9 @@ export const settingsView = defineView(settings, {
     'swatch': 'span.swatch',
     'theme-name': 'span.text',
     'theme-about': 'span.caption',
+    'matchers': 'div',
+    'matcher-name': 'span.text',
+    'matcher-about': 'span.caption',
     'option-body': 'span',
     'option-name': 'span.text',
     'option-about': 'span.caption',
@@ -94,5 +98,17 @@ export const settingsView = defineView(settings, {
         </s.Category>
       ))}
     </s.Categories>
+    <s.Intro>
+      <s.Title>{t('settings.advanced.title')}</s.Title>
+      <s.Hint>{t('settings.advanced.hint')}</s.Hint>
+    </s.Intro>
+    <s.Matchers>
+      {state.sketchAlgorithms.map(algorithm => (
+        <s.Matcher key={algorithm} value={algorithm}>
+          <s.MatcherName>{t(`settings.matcher.${algorithm}`)}</s.MatcherName>
+          <s.MatcherAbout>{t(`settings.matcher.${algorithm}.about`)}</s.MatcherAbout>
+        </s.Matcher>
+      ))}
+    </s.Matchers>
   </s.Root>
 ))

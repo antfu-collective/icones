@@ -28,6 +28,7 @@ import {
   listType,
   progressMessage,
   recentIconIds,
+  setCurrentCollection,
   showHelp,
   toggleBag,
   toggleFavoriteCollection,
@@ -37,8 +38,24 @@ import { getIconSnippet } from '../utils/icons'
 import { PackIconFont, PackJsonZip, PackSvgZip } from '../utils/pack'
 import { cleanupQuery } from '../utils/query'
 
+const props = defineProps<{
+  home?: boolean
+}>()
+
 const route = useRoute()
 const router = useRouter()
+
+const isHome = computed(() => Boolean(props.home))
+const homeDrawerCollapsed = ref(true)
+const isDrawerCollapsed = computed({
+  get: () => isHome.value ? homeDrawerCollapsed.value : drawerCollapsed.value,
+  set: (value: boolean) => {
+    if (isHome.value)
+      homeDrawerCollapsed.value = value
+    else
+      drawerCollapsed.value = value
+  },
+})
 
 const showBag = ref(false)
 const copied = ref(false)
@@ -53,16 +70,59 @@ const current = computed({
   },
 })
 
-const { search, icons, category, collection, variant } = getSearchResults()
+const { search, icons, category, collection, variant, sketchMatches } = getSearchResults()
 const loading = isCurrentCollectionLoading()
+
+const drawOpen = computed({
+  get() {
+    return route.query.draw !== '0' && route.query.draw !== 'false'
+  },
+  set(value: boolean) {
+    router.replace({
+      query: cleanupQuery({
+        ...route.query,
+        draw: value ? '' : '0',
+      }),
+    })
+  },
+})
 
 const max = ref(isLocalMode ? 500 : 200)
 const maxMap = new Map<string, number>()
-const id = computed(() => collection.value?.id)
-const isSpecial = computed(() => id.value != null && specialTabs.includes(id.value))
+const id = computed(() => isHome.value ? 'all' : collection.value?.id)
+const isSpecial = computed(() => isHome.value || (id.value != null && specialTabs.includes(id.value)))
 const namespace = computed(() => (id.value != null && !isSpecial.value)
   ? `${id.value}:`
   : '')
+
+const hasSketch = computed(() => sketchMatches.value !== null)
+const hasSearchQuery = computed(() => search.value.trim() !== '')
+const showCollections = computed(() => isHome.value && !hasSketch.value)
+const showIcons = computed(() => !isHome.value || hasSearchQuery.value || hasSketch.value)
+const isDesktop = useMediaQuery('(min-width: 768px)')
+const canWrapIcons = computed(() => showIcons.value && isDesktop.value)
+const sketchWrap = ref({ width: 0, height: 0 })
+const iconsLoading = computed(() => Boolean(
+  isHome.value
+  && showIcons.value
+  && !hasSketch.value
+  && (collection.value?.id !== 'all' || loading.value),
+))
+
+// On `/`, lazy-load the full icon index only when the user searches, draws, or opens an icon
+watch(
+  [
+    isHome,
+    hasSearchQuery,
+    hasSketch,
+    current,
+  ],
+  ([home, searching, sketching, icon]) => {
+    if (home && (searching || sketching || icon) && collection.value?.id !== 'all')
+      void setCurrentCollection('all')
+  },
+  { immediate: true },
+)
 
 watch(namespace, () => {
   max.value = maxMap.get(namespace.value) || 200
@@ -93,7 +153,9 @@ async function onSelect(icon: string) {
       toggleBag(icon)
       break
     case 'copy':
-      onCopy(await copyText(await getIconSnippet([collection.value!], icon, 'id', true) || icon))
+      onCopy(await copyText(await getIconSnippet(collection.value
+        ? [collection.value]
+        : [], icon, 'id', true) || icon))
       break
     default:
       current.value = icon
@@ -119,6 +181,10 @@ provide(IconSetKey, {
   max,
   namespace,
   search,
+  collectionId: computed(() => id.value || ''),
+  sketchMatches,
+  sketchWrap,
+  canWrapIcons,
   select: onSelect,
   loadMore,
 })
@@ -183,6 +249,15 @@ onKeyStroke('Escape', () => {
 })
 
 const view = computed((): CollectionView | null => {
+  if (isHome.value) {
+    return {
+      id: 'home',
+      name: 'Icônes',
+      special: true,
+      categories: [],
+      variants: [],
+    }
+  }
   const set = collection.value
   if (!set)
     return null
@@ -204,15 +279,15 @@ const view = computed((): CollectionView | null => {
 
 const options = computed(() => ({
   collection: view.value,
-  loading: !collection.value || loading.value,
+  loading: !isHome.value && (!collection.value || loading.value),
   search: search.value,
   category: category.value,
   variant: variant.value,
   total: icons.value.length,
   shown: Math.min(max.value, icons.value.length),
-  cached: Boolean(id.value && isInstalled(id.value)),
+  cached: Boolean(!isHome.value && id.value && isInstalled(id.value)),
   busy: inProgress.value,
-  favorite: Boolean(id.value && isFavoritedCollection(id.value)),
+  favorite: Boolean(!isHome.value && id.value && isFavoritedCollection(id.value)),
   dark: isDark.value,
   canToggleDark: canToggleDark.value,
   size: iconSize.value,
@@ -223,10 +298,15 @@ const options = computed(() => ({
     ? 'list' as const
     : 'grid' as const,
   mode: activeMode.value,
-  drawerCollapsed: drawerCollapsed.value,
+  drawerCollapsed: isDrawerCollapsed.value,
   drawerWidth: drawerWidth.value,
   bag: bags.value.length,
   copied: copied.value,
+  drawOpen: drawOpen.value,
+  isHome: isHome.value,
+  showCollections: showCollections.value,
+  showIcons: showIcons.value,
+  iconsLoading: iconsLoading.value,
   setSearch: (value: string) => search.value = value,
   setCategory: (value: string) => category.value = value,
   setVariant: (value: string) => variant.value = value,
@@ -238,9 +318,12 @@ const options = computed(() => ({
   loadAll,
   toggleFavorite: () => id.value && toggleFavoriteCollection(id.value),
   toggleDark,
-  toggleDrawer: () => drawerCollapsed.value = !drawerCollapsed.value,
+  toggleDrawer: () => isDrawerCollapsed.value = !isDrawerCollapsed.value,
   setDrawerWidth: (width: number) => drawerWidth.value = width,
   openBag: () => showBag.value = true,
+  toggleDraw: (open?: boolean) => {
+    drawOpen.value = open ?? !drawOpen.value
+  },
 }))
 
 const drawerItems = computed((): DrawerItem[] => {
@@ -275,10 +358,13 @@ const drawerItems = computed((): DrawerItem[] => {
 
 const drawerOptions = computed(() => ({
   items: drawerItems.value,
-  current: route.path.split('/').slice(-1)[0],
+  current: isHome.value
+    ? ''
+    : route.path.split('/').slice(-1)[0],
   search: categorySearch.value,
   favorites: favoritedCollectionIds.value,
   query: (route.query.s as string) || '',
+  draw: drawOpen.value,
   home: () => router.replace('/'),
   setSearch: (value: string) => categorySearch.value = value,
   toggleFavorite: toggleFavoriteCollection,

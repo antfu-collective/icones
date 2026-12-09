@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bag } from '../src/sekiso/behavior/bag'
 import { collection, DRAWER_WIDTH } from '../src/sekiso/behavior/collection'
 import { detail } from '../src/sekiso/behavior/detail'
+import { drawerHref } from '../src/sekiso/behavior/drawer'
 import { home, searchAllHref } from '../src/sekiso/behavior/home'
 import { settings } from '../src/sekiso/behavior/settings'
 
@@ -73,6 +74,21 @@ describe('collection behavior (headless)', () => {
       ['Media'],
     ])
   })
+
+  it('toggles draw-to-search mode through its port', () => {
+    const toggleDraw = vi.fn()
+    collection({ id: 'draw', drawOpen: false, toggleDraw }).api.toggleDraw()
+    expect(toggleDraw).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('drawer behavior (headless)', () => {
+  it('preserves search and closed draw mode in collection links', () => {
+    expect(drawerHref('lucide', '', true)).toBe('/collection/lucide')
+    expect(drawerHref('lucide', 'arrow', true)).toBe('/collection/lucide?s=arrow')
+    expect(drawerHref('lucide', '', false)).toBe('/collection/lucide?draw=0')
+    expect(drawerHref('lucide', 'arrow', false)).toBe('/collection/lucide?s=arrow&draw=0')
+  })
 })
 
 describe('sidebar width (headless)', () => {
@@ -125,6 +141,12 @@ describe('bag behavior (headless)', () => {
 })
 
 describe('settings behavior (headless)', () => {
+  it('updates sketch matcher algorithm through its port', () => {
+    const setSketchAlgorithm = vi.fn()
+    settings({ id: 'settings', sketchAlgorithm: 'hybrid', setSketchAlgorithm }).api.setSketchAlgorithm('hog')
+    expect(setSketchAlgorithm).toHaveBeenCalledWith('hog')
+  })
+
   it('toggles collection UI icons and reflects the state', () => {
     const toggleCollectionIcons = vi.fn()
     const instance = settings({
