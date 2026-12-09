@@ -40,9 +40,14 @@ const matchCount = ref(0)
 let loadController: AbortController | null = null
 let resizeObserver: ResizeObserver | null = null
 
-const canvasSize = computed(() => expanded.value
-  ? EXPANDED_SIZE
-  : COMPACT_SIZE)
+const { width: windowWidth } = useWindowSize()
+const maxCanvasSize = computed(() => Math.max(140, Math.min(EXPANDED_SIZE, windowWidth.value - 32)))
+const canvasSize = computed(() => Math.min(
+  expanded.value
+    ? EXPANDED_SIZE
+    : COMPACT_SIZE,
+  maxCanvasSize.value,
+))
 const isFloatingWrap = computed(() => canWrapIcons.value)
 const anchorWidth = computed(() => canvasSize.value)
 const anchorHeight = computed(() => isFloatingWrap.value
@@ -623,20 +628,36 @@ onUnmounted(() => {
 .sketch-icon-btn {
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 6px;
   background: color-mix(in srgb, var(--k-raised) 85%, transparent);
   color: var(--k-fg);
-  font-size: 0.875rem;
-  opacity: 0.6;
+  font-size: 1rem;
+  opacity: 0.7;
   cursor: pointer;
   transition:
     opacity 0.15s,
     color 0.15s,
     background-color 0.15s;
+
+  @media (min-width: 768px) {
+    width: 24px;
+    height: 24px;
+    border-radius: 4px;
+    font-size: 0.875rem;
+    opacity: 0.6;
+  }
+
+  @media (pointer: coarse) {
+    width: 36px;
+    height: 36px;
+    border-radius: 6px;
+    font-size: 1rem;
+    opacity: 0.7;
+  }
 }
 
 .sketch-clear-btn {
@@ -670,8 +691,8 @@ onUnmounted(() => {
 .sketch-status {
   position: absolute;
   right: 8px;
-  bottom: 6px;
-  left: 34px;
+  bottom: 10px;
+  left: 46px;
   color: var(--k-muted);
   font-family: var(--k-font-mono);
   font-size: 0.6875rem;
@@ -682,5 +703,15 @@ onUnmounted(() => {
   text-overflow: ellipsis;
   pointer-events: none;
   user-select: none;
+
+  @media (min-width: 768px) {
+    bottom: 6px;
+    left: 34px;
+  }
+
+  @media (pointer: coarse) {
+    bottom: 10px;
+    left: 46px;
+  }
 }
 </style>

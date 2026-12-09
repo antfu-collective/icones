@@ -46,7 +46,7 @@ const footerOptions = computed(() => ({ time: time.value, ago: ago.value }))
   <!-- One footer instance, for every view that embeds `footerView` -->
   <Scope :of="footer" :options="footerOptions">
     <!-- On mobile the document scrolls, so iOS scrolls to the top on a status bar tap -->
-    <div class="flex flex-col min-h-screen md:h-screen md:overflow-hidden bg-base">
+    <div class="flex flex-col min-h-dvh md:h-dvh md:overflow-hidden bg-base">
       <div class="flex-auto md:h-full md:overflow-overlay">
         <RouterView />
       </div>

@@ -5,7 +5,7 @@ const { height } = useElementSize(header, undefined, { box: 'border-box' })
 
 <template>
   <div
-    class="flex min-h-screen md:h-screen flex-col md:overflow-hidden"
+    class="flex min-h-dvh md:h-dvh flex-col md:overflow-hidden"
     :style="{ '--header-height': `${height}px` }"
   >
     <!-- On mobile the document scrolls, so the header sticks to the top -->

@@ -397,12 +397,20 @@ function onWindowResize() {
   scrollTop.value = readScrollTop()
 }
 
+function fallbackContainerWidth(): number {
+  if (typeof window === 'undefined')
+    return 1000
+  return window.innerWidth >= 768
+    ? Math.max(320, window.innerWidth - 340)
+    : Math.max(240, window.innerWidth - 16)
+}
+
 onMounted(() => {
   if (!props.virtual)
     return
   const el = rootEl.value
   if (el) {
-    containerWidth.value = el.clientWidth || Math.max(320, window.innerWidth - 340)
+    containerWidth.value = el.clientWidth || fallbackContainerWidth()
     resizeObserver = new ResizeObserver((entries) => {
       const width = Math.floor(entries[0]?.contentRect.width || 0)
       if (width > 0 && width !== containerWidth.value) {
@@ -463,9 +471,7 @@ let lastLayout: PackedLayout | null = null
 const packedLayout = computed<PackedLayout>(() => {
   const list = props.icons
   const count = effectiveCount.value
-  const width = containerWidth.value || (typeof window !== 'undefined'
-    ? Math.max(320, window.innerWidth - 340)
-    : 1000)
+  const width = containerWidth.value || fallbackContainerWidth()
   const iconPx = props.iconSize
   const display = props.display
   const ns = props.namespace
