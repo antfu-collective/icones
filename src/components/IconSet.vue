@@ -187,7 +187,6 @@ provide(IconSetKey, {
   canWrapIcons,
   select: onSelect,
   loadMore,
-  closeDraw: () => drawOpen.value = false,
 })
 
 function next(delta = 1) {

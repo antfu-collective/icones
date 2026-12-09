@@ -17,7 +17,6 @@ export interface IconSetContext {
   canWrapIcons: ComputedRef<boolean>
   select: (icon: string) => void
   loadMore: () => void
-  closeDraw: () => void
 }
 
 export const IconSetKey: InjectionKey<IconSetContext> = Symbol('icon-set')

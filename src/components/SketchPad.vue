@@ -14,15 +14,13 @@ const COMPACT_SIZE = 180
 const EXPANDED_SIZE = 300
 const MATCH_LIMIT = 150
 
-const { collectionId, sketchMatches, sketchWrap, canWrapIcons, closeDraw } = inject(IconSetKey)!
+const { collectionId, sketchMatches, sketchWrap, canWrapIcons } = inject(IconSetKey)!
 
 const boxRef = ref<HTMLElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 // Strokes stored in normalized [0, 1] canvas coordinates so resizing preserves drawings cleanly
 const strokes = ref<Stroke[]>([])
 const activeStroke = ref<Stroke | null>(null)
-const mirror = ref(false)
-const rotate = ref(false)
 const expanded = ref(false)
 
 const currentIndex = shallowRef<SketchIndex | null>(null)
@@ -83,7 +81,6 @@ function updateWrapSpacer() {
   const contentRight = gridRect.right - padRight
   const contentTop = gridRect.top + padTop
 
-  // Compute exact overlap between the 300px canvas bottom overhang and the icon grid content box
   const overlapHeight = Math.max(0, Math.ceil(boxRect.bottom - contentTop + 12))
   const overlapWidth = Math.max(0, Math.ceil(contentRight - boxRect.left + 12))
 
@@ -126,20 +123,17 @@ function redrawCanvas() {
   const line = styles.getPropertyValue('--k-line').trim() || 'rgba(136, 136, 136, 0.25)'
 
   // Subtle safe-area guide and crosshairs
-  const topInset = 28
-  const sideInset = Math.round(size * 0.1)
-  const bottomInset = 22
-  const boxW = size - sideInset * 2
-  const boxH = size - topInset - bottomInset
+  const inset = Math.round(size * 0.11)
+  const boxSize = size - inset * 2
   ctx.strokeStyle = line
   ctx.lineWidth = 1
   ctx.setLineDash([3, 3])
-  ctx.strokeRect(sideInset, topInset, boxW, boxH)
+  ctx.strokeRect(inset, inset, boxSize, boxSize)
   ctx.beginPath()
-  ctx.moveTo(sideInset + boxW / 2, topInset)
-  ctx.lineTo(sideInset + boxW / 2, topInset + boxH)
-  ctx.moveTo(sideInset, topInset + boxH / 2)
-  ctx.lineTo(sideInset + boxW, topInset + boxH / 2)
+  ctx.moveTo(size / 2, inset)
+  ctx.lineTo(size / 2, size - inset)
+  ctx.moveTo(inset, size / 2)
+  ctx.lineTo(size - inset, size / 2)
   ctx.stroke()
   ctx.setLineDash([])
 
@@ -188,17 +182,12 @@ function runMatch() {
   if (!index)
     return
 
-  // Scale normalized [0, 1] points to [0, 100] for rasterizeStrokes
   const scaled: Stroke[] = allStrokes.map(s => ({
     points: s.points.map(p => ({ x: p.x * 100, y: p.y * 100 })),
   }))
 
   const t0 = performance.now()
-  const results = matchStrokes(index, scaled, {
-    limit: MATCH_LIMIT,
-    mirror: mirror.value,
-    rotate: rotate.value,
-  })
+  const results = matchStrokes(index, scaled, { limit: MATCH_LIMIT })
   lastQueryMs.value = performance.now() - t0
   matchCount.value = results.length
   sketchMatches.value = results.map(r => r.id)
@@ -337,7 +326,6 @@ async function loadIndexForCurrentScope() {
   }
 }
 
-// Re-index automatically if the user switches collection or algorithm while strokes are active
 watch([collectionId, sketchAlgorithm], () => {
   loadController?.abort()
   currentIndex.value = null
@@ -346,11 +334,6 @@ watch([collectionId, sketchAlgorithm], () => {
   progress.value = null
   if (hasStrokes.value)
     void loadIndexForCurrentScope()
-})
-
-watch([mirror, rotate], () => {
-  if (hasStrokes.value)
-    runMatch()
 })
 
 watch([isDark, themeName, canvasSize], () => {
@@ -430,67 +413,26 @@ onUnmounted(() => {
         @pointerup="finishStroke"
         @pointercancel="finishStroke"
       />
-      <div class="sketch-toolbar" role="toolbar" aria-label="Canvas actions">
-        <button
-          v-if="strokes.length"
-          type="button"
-          class="sketch-icon-btn"
-          aria-label="Undo last stroke"
-          title="Undo (Ctrl+Z)"
-          @click="undo"
-        >
-          <span class="i-carbon-undo" aria-hidden="true" />
-        </button>
-        <button
-          v-if="hasStrokes"
-          type="button"
-          class="sketch-icon-btn"
-          aria-label="Clear canvas"
-          title="Clear"
-          @click="clear"
-        >
-          <span class="i-carbon-erase" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="sketch-icon-btn"
-          aria-label="Match horizontally mirrored icons"
-          title="Mirror"
-          :aria-pressed="mirror"
-          @click="mirror = !mirror"
-        >
-          <span class="i-carbon-reflect-horizontal" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="sketch-icon-btn"
-          aria-label="Match 90 degree rotated icons"
-          title="Rotate 90°"
-          :aria-pressed="rotate"
-          @click="rotate = !rotate"
-        >
-          <span class="i-carbon-rotate-clockwise" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="sketch-icon-btn"
-          :aria-label="expanded ? 'Make canvas smaller' : 'Make canvas larger'"
-          :title="expanded ? 'Smaller' : 'Larger'"
-          :aria-pressed="expanded"
-          @click="expanded = !expanded"
-        >
-          <span :class="expanded ? 'i-carbon-minimize' : 'i-carbon-maximize'" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="sketch-icon-btn"
-          aria-label="Close drawing canvas"
-          title="Close"
-          @click="closeDraw"
-        >
-          <span class="i-carbon-close" aria-hidden="true" />
-        </button>
-      </div>
+      <button
+        v-if="hasStrokes"
+        type="button"
+        class="sketch-icon-btn sketch-clear-btn"
+        aria-label="Clear canvas"
+        title="Clear"
+        @click="clear"
+      >
+        <span class="i-carbon-trash-can" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        class="sketch-icon-btn sketch-expand-btn"
+        :aria-label="expanded ? 'Make canvas smaller' : 'Make canvas larger'"
+        :title="expanded ? 'Smaller' : 'Larger'"
+        :aria-pressed="expanded"
+        @click="expanded = !expanded"
+      >
+        <span :class="expanded ? 'i-carbon-minimize' : 'i-carbon-maximize'" aria-hidden="true" />
+      </button>
       <span class="sketch-status" aria-live="polite">
         {{ statusText }}
       </span>
@@ -549,28 +491,16 @@ onUnmounted(() => {
   user-select: none;
 }
 
-.sketch-toolbar {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: calc(var(--k-radius) - 2px);
-  background: color-mix(in srgb, var(--k-raised) 88%, transparent);
-  backdrop-filter: blur(4px);
-}
-
 .sketch-icon-btn {
+  position: absolute;
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: 4px;
-  background: transparent;
+  background: color-mix(in srgb, var(--k-raised) 85%, transparent);
   color: var(--k-fg);
   font-size: 0.875rem;
   opacity: 0.6;
@@ -579,6 +509,16 @@ onUnmounted(() => {
     opacity 0.15s,
     color 0.15s,
     background-color 0.15s;
+}
+
+.sketch-clear-btn {
+  top: 6px;
+  right: 6px;
+}
+
+.sketch-expand-btn {
+  bottom: 6px;
+  left: 6px;
 }
 
 .sketch-icon-btn:hover {
@@ -594,14 +534,14 @@ onUnmounted(() => {
 
 .sketch-status {
   position: absolute;
-  right: 6px;
-  bottom: 4px;
-  left: 6px;
+  right: 8px;
+  bottom: 6px;
+  left: 34px;
   color: var(--k-muted);
   font-family: var(--k-font-mono);
   font-size: 0.6875rem;
   line-height: 1.2;
-  text-align: center;
+  text-align: right;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
