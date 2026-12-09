@@ -1,6 +1,6 @@
 import type { icons as schemaIcons } from '../schema'
 import { defineView, Outlet } from '@sekiso/core/view'
-import { detail } from '../behavior/detail'
+import { detail, DETAIL_DIRECTIONS, DETAIL_MODES } from '../behavior/detail'
 import { Icon } from '../schema'
 
 type FormatIconName = Extract<(typeof schemaIcons)[number], `format-${string}`>
@@ -31,6 +31,14 @@ export const detailView = defineView(detail, {
   parts: {
     'root': 'div',
     'panel': 'dialog.sheet',
+    'controls': 'div.toolbar',
+    'layout-box': 'div',
+    'layout-toggle': 'button.icon-button',
+    'layout-menu': 'div.popover',
+    'layout-group': 'div',
+    'layout-label': 'span.caption',
+    'layout-mode': 'button.option',
+    'layout-direction': 'button.option',
     'close': 'button.icon-button',
     'preview': 'label',
     'color': 'input',
@@ -93,14 +101,41 @@ export const detailView = defineView(detail, {
     'similar-list': 'div',
   },
 }, ({ state, t }, s) => (
-  <s.Root data={{ open: state.open }}>
-    <s.Panel>
+  <s.Root data={{ open: state.open, mode: state.mode, direction: state.direction }}>
+    <s.Panel data={{ mode: state.mode, direction: state.direction }}>
       {state.icon !== '' && (
         <>
           <s.Handle />
-          <s.Close label={t('detail.close')}>
-            <Icon name="clear" />
-          </s.Close>
+          <s.Controls>
+            <s.LayoutBox>
+              <s.LayoutToggle label={t('detail.layout')}>
+                <Icon name={`panel-${state.direction}`} />
+              </s.LayoutToggle>
+              <s.LayoutMenu>
+                <s.LayoutGroup>
+                  <s.LayoutLabel>{t('detail.layout.mode')}</s.LayoutLabel>
+                  {DETAIL_MODES.map(mode => (
+                    <s.LayoutMode key={mode} value={mode}>
+                      <Icon name={`panel-${mode}`} />
+                      {t(`detail.mode.${mode}`)}
+                    </s.LayoutMode>
+                  ))}
+                </s.LayoutGroup>
+                <s.LayoutGroup>
+                  <s.LayoutLabel>{t('detail.layout.position')}</s.LayoutLabel>
+                  {DETAIL_DIRECTIONS.map(direction => (
+                    <s.LayoutDirection key={direction} value={direction}>
+                      <Icon name={`panel-${direction}`} />
+                      {t(`detail.direction.${direction}`)}
+                    </s.LayoutDirection>
+                  ))}
+                </s.LayoutGroup>
+              </s.LayoutMenu>
+            </s.LayoutBox>
+            <s.Close label={t('detail.close')}>
+              <Icon name="clear" />
+            </s.Close>
+          </s.Controls>
           <s.Aside>
             <s.Preview
               data={{

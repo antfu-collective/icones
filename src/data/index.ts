@@ -42,10 +42,13 @@ export interface CollectionMeta extends CollectionInfo {
   variants?: Record<string, string[]>
 }
 
-const loadedMeta = ref<CollectionMeta[]>([])
+const loadedMeta = ref<readonly CollectionMeta[]>([])
 const installed = ref<string[]>([])
+const localInstallInFlight = new Map<string, Promise<boolean>>()
+const downloadInFlight = new Map<string, Promise<boolean>>()
 
 export const collections = infoJSON.map(c => Object.freeze(c as any as CollectionInfo))
+const collectionMap = new Map(collections.map(c => [c.id, c]))
 export const enabledCollections = computed(() => collections.filter(c => !isExcludedCollection(c)))
 
 export const categories = Array.from(new Set(collections.map(i => i.category).filter(notNullish)))
@@ -118,8 +121,46 @@ export function preInstall() {
   }
 }
 
-export async function tryInstallFromLocal(id: string) {
+function registerMeta(meta: CollectionMeta) {
+  if (loadedMeta.value.some(i => i.id === meta.id))
+    return
+  loadedMeta.value = [
+    ...loadedMeta.value,
+    meta,
+  ]
+}
+
+function buildMetaFromCollectionData(id: string, data: IconifyJSON): CollectionMeta | null {
+  const info = collectionMap.get(id)
+  if (!info || !data || typeof data.icons !== 'object' || !data.icons)
+    return null
+  const meta: CollectionMeta = {
+    ...info,
+    icons: Object.keys(data.icons),
+    categories: (data as IconifyJSON & { categories?: Record<string, string[]> }).categories,
+  }
+  meta.variants ||= getVariantCategories(meta)
+  return meta
+}
+
+function installCollectionData(id: string, data: IconifyJSON) {
+  addCollection(data)
+  if (!installed.value.includes(id))
+    installed.value.push(id)
+  const meta = buildMetaFromCollectionData(id, data)
+  if (meta)
+    registerMeta(Object.freeze(meta))
+}
+
+function isCacheableFavorite(id: string) {
   if (specialTabs.includes(id))
+    return false
+  const info = collectionMap.get(id)
+  return Boolean(info && !isExcludedCollection(info))
+}
+
+export async function tryInstallFromLocal(id: string) {
+  if (specialTabs.includes(id) || !collectionMap.has(id))
     return false
 
   if (isLocalMode)
@@ -128,42 +169,159 @@ export async function tryInstallFromLocal(id: string) {
   if (installed.value.includes(id))
     return true
 
-  const result = await loadCollection(id)
-  if (!result || !result.data)
-    return false
+  const existing = localInstallInFlight.get(id)
+  if (existing)
+    return existing
 
-  const data = result.data
-  addCollection(data)
-  installed.value.push(id)
+  const task = (async () => {
+    const result = await loadCollection(id)
+    if (!result || !result.data || typeof result.data.icons !== 'object' || !result.data.icons)
+      return false
 
-  return true
+    installCollectionData(id, result.data)
+    return true
+  })()
+
+  localInstallInFlight.set(id, task)
+  try {
+    return await task
+  }
+  finally {
+    localInstallInFlight.delete(id)
+  }
 }
 
 // load full iconset
 export async function downloadAndInstall(id: string) {
-  if (specialTabs.includes(id))
+  if (specialTabs.includes(id) || !collectionMap.has(id))
     return false
 
   if (installed.value.includes(id))
     return true
 
-  const data = Object.freeze(await fetch(`${staticPath}/collections/${id}.json`).then(r => r.json()))
+  const existing = downloadInFlight.get(id)
+  if (existing)
+    return existing
 
-  addCollection(data)
-  installed.value.push(id)
+  const task = (async () => {
+    try {
+      const res = await fetch(`${staticPath}/collections/${id}.json`)
+      if (res.ok === false)
+        return false
 
-  if (!isLocalMode)
-    saveCollection(id, data) // async
+      const data = Object.freeze(await res.json()) as IconifyJSON
+      if (!data || typeof data.icons !== 'object' || !data.icons)
+        return false
 
-  return true
+      installCollectionData(id, data)
+
+      if (!isLocalMode)
+        void saveCollection(id, data)
+
+      return true
+    }
+    catch {
+      return false
+    }
+  })()
+
+  downloadInFlight.set(id, task)
+  try {
+    return await task
+  }
+  finally {
+    downloadInFlight.delete(id)
+  }
 }
 
 export async function cacheCollection(id: string) {
   progressMessage.value = 'Downloading...'
   inProgress.value = true
-  await nextTick()
-  await downloadAndInstall(id)
-  inProgress.value = false
+  try {
+    await nextTick()
+    return await downloadAndInstall(id)
+  }
+  finally {
+    inProgress.value = false
+  }
+}
+
+let favoriteCachePromise: Promise<void> | null = null
+let favoriteCacheDirty = false
+
+/**
+ * Automatically install favorited icon sets from IndexedDB, or download and cache
+ * any that are not yet stored locally. Most recently favorited sets are prioritized.
+ */
+export function cacheFavoritedCollections(): Promise<void> {
+  favoriteCacheDirty = true
+  if (favoriteCachePromise)
+    return favoriteCachePromise
+
+  favoriteCachePromise = (async () => {
+    while (favoriteCacheDirty) {
+      favoriteCacheDirty = false
+      const targets = Array.from(new Set([...favoritedCollectionIds.value].reverse()))
+        .filter(id => isCacheableFavorite(id) && !installed.value.includes(id))
+
+      if (!targets.length)
+        continue
+
+      const toDownload = new Set<string>()
+      if (!isLocalMode) {
+        await Promise.all(targets.map(async (id) => {
+          const loaded = await tryInstallFromLocal(id)
+          if (!loaded)
+            toDownload.add(id)
+        }))
+      }
+      else {
+        for (const id of targets)
+          toDownload.add(id)
+      }
+
+      for (const id of targets) {
+        if (!toDownload.has(id))
+          continue
+        if (!favoritedCollectionIds.value.includes(id) || !isCacheableFavorite(id) || installed.value.includes(id))
+          continue
+        await downloadAndInstall(id)
+      }
+    }
+  })().finally(() => {
+    favoriteCachePromise = null
+  })
+
+  return favoriteCachePromise
+}
+
+/**
+ * Watch favorited collections and automatically cache them in the browser,
+ * retrying when the browser regains network connectivity.
+ */
+export function setupFavoriteCollectionAutoCache() {
+  const stopWatch = watch(
+    () => favoritedCollectionIds.value.filter(isCacheableFavorite),
+    (ids) => {
+      if (ids.length > 0)
+        void cacheFavoritedCollections()
+    },
+    { immediate: true },
+  )
+
+  const onOnline = () => {
+    if (favoritedCollectionIds.value.some(isCacheableFavorite))
+      void cacheFavoritedCollections()
+  }
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function')
+    window.addEventListener('online', onOnline)
+
+  return () => {
+    stopWatch()
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function')
+      window.removeEventListener('online', onOnline)
+  }
 }
 
 export async function getCollectionMeta(id: string): Promise<CollectionMeta | null> {
@@ -171,18 +329,30 @@ export async function getCollectionMeta(id: string): Promise<CollectionMeta | nu
   if (meta)
     return meta
 
-  meta = await fetch(`${staticPath}/collections/${id}-meta.json`).then(r => r.json())
+  try {
+    const res = await fetch(`${staticPath}/collections/${id}-meta.json`)
+    if (res.ok !== false)
+      meta = await res.json()
+  }
+  catch {
+    // Fall back to IndexedDB cache when offline or fetch fails
+  }
+
+  if (!meta && !isLocalMode) {
+    const cached = await loadCollection(id)
+    if (cached?.data)
+      meta = buildMetaFromCollectionData(id, cached.data) ?? undefined
+  }
 
   if (!meta)
     return null
 
   meta.variants ||= getVariantCategories(meta)
 
-  meta = Object.freeze(meta)
+  const frozen = Object.freeze(meta)
+  registerMeta(frozen)
 
-  loadedMeta.value.push(meta)
-
-  return meta
+  return frozen
 }
 
 /**

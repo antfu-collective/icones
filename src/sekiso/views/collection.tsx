@@ -45,8 +45,8 @@ const COLLECTION_PARTS = {
     'top-main': 'div',
     'header': 'div',
     'intro': 'div',
-    'title': 'h1.heading',
-    'name': 'span.text',
+    'title': 'div',
+    'name': 'h1.heading',
     'deprecated': 'span.badge',
     'credits': 'div.caption',
     'author': 'span',
@@ -115,11 +115,13 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
   return (
     <s.Root
       data={{
-        collapsed: state.drawerCollapsed,
-        mode: state.mode,
-        resizing: state.resizing,
-        home: state.isHome,
-        draw: state.drawOpen,
+        'collapsed': state.drawerCollapsed,
+        'mode': state.mode,
+        'resizing': state.resizing,
+        'home': state.isHome,
+        'draw': state.drawOpen,
+        'drawer-side': state.drawerSide,
+        'detail-docked': state.detailDocked,
       }}
       vars={{ 'drawer-width': `${state.drawerWidth}px` }}
     >
@@ -146,6 +148,20 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                       >
                         <Icon name="deprecated" />
                       </s.Deprecated>
+                    )}
+                    <s.Favorite label={t(state.favorite ? 'home.unfavorite' : 'home.favorite')}>
+                      <Icon name={state.favorite ? 'starred' : 'star'} />
+                    </s.Favorite>
+                    {state.cached && (
+                      <s.Cached
+                        label={t('settings.cached')}
+                        data={{
+                          tooltip: t('settings.cached'),
+                        }}
+                      >
+                        <Icon name="cached" />
+                        <s.CachedText>{t('collection.cached')}</s.CachedText>
+                      </s.Cached>
                     )}
                   </s.Title>
                   <s.Credits>
@@ -177,17 +193,6 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                   </s.Credits>
                 </s.Intro>
                 <s.Actions>
-                  {state.cached && (
-                    <s.Cached
-                      label={t('settings.cached')}
-                      data={{
-                        tooltip: t('settings.cached'),
-                      }}
-                    >
-                      <Icon name="cached" />
-                      <s.CachedText>{t('collection.cached')}</s.CachedText>
-                    </s.Cached>
-                  )}
                   <s.DrawToggle label={t('collection.draw')}>
                     <Icon name="draw" />
                   </s.DrawToggle>
@@ -209,9 +214,6 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                   <s.Github label={t('nav.github')}>
                     <Icon name="github" />
                   </s.Github>
-                  <s.Favorite label={t(state.favorite ? 'home.unfavorite' : 'home.favorite')}>
-                    <Icon name={state.favorite ? 'starred' : 'star'} />
-                  </s.Favorite>
                   <s.MenuBox>
                     <Icon name="menu" />
                     <s.Menu label={t('menu.title')}>

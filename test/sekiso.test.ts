@@ -322,6 +322,69 @@ describe('detail behavior (headless)', () => {
     instance.api.setTab('install')
     expect(instance.get().activeTab).toBe('install')
   })
+
+  it('toggles between modal and dock mode and sets direction via layout menu', () => {
+    const setMode = vi.fn()
+    const setDirection = vi.fn()
+    const instance = detail({
+      id: 'detail-dock',
+      open: true,
+      icon: 'lucide:home',
+      mode: 'modal',
+      direction: 'bottom',
+      setMode,
+      setDirection,
+    })
+
+    expect(detail.slots['layout-toggle'].attrs?.(instance.get(), instance.part('layout-toggle', { label: 'Panel layout' }))).toMatchObject({
+      'aria-haspopup': 'true',
+      'aria-expanded': 'false',
+    })
+    expect(detail.slots['layout-mode'].attrs?.(instance.get(), instance.part('layout-mode', { value: 'modal' }))).toEqual({
+      'aria-pressed': 'true',
+    })
+    expect(detail.slots['layout-mode'].attrs?.(instance.get(), instance.part('layout-mode', { value: 'dock' }))).toEqual({
+      'aria-pressed': 'false',
+    })
+    expect(detail.slots.panel.attrs?.(instance.get(), instance.part('panel'))).toMatchObject({
+      closedby: 'any',
+    })
+
+    instance.api.toggleLayoutMenu()
+    expect(instance.get().layoutOpen).toBe(true)
+    instance.api.setMode('dock')
+    expect(instance.get().layoutOpen).toBe(false)
+    expect(setMode).toHaveBeenCalledWith('dock')
+
+    instance.api.toggleLayoutMenu()
+    expect(instance.get().layoutOpen).toBe(true)
+    instance.api.setDirection('left')
+    expect(instance.get().layoutOpen).toBe(false)
+    expect(setDirection).toHaveBeenCalledWith('left')
+
+    const docked = detail({
+      id: 'detail-docked',
+      open: true,
+      icon: 'lucide:home',
+      mode: 'dock',
+      direction: 'left',
+      setMode,
+      setDirection,
+    })
+    expect(detail.slots['layout-mode'].attrs?.(docked.get(), docked.part('layout-mode', { value: 'dock' }))).toEqual({
+      'aria-pressed': 'true',
+    })
+    expect(detail.slots.panel.attrs?.(docked.get(), docked.part('panel'))?.closedby).toBeUndefined()
+    expect(detail.slots['layout-direction'].attrs?.(docked.get(), docked.part('layout-direction', { value: 'left' }))).toEqual({
+      'aria-pressed': 'true',
+    })
+    expect(detail.slots['layout-direction'].attrs?.(docked.get(), docked.part('layout-direction', { value: 'right' }))).toEqual({
+      'aria-pressed': 'false',
+    })
+
+    docked.api.toggleMode()
+    expect(setMode).toHaveBeenLastCalledWith('modal')
+  })
 })
 
 describe('bag behavior (headless)', () => {
@@ -443,6 +506,77 @@ describe('native dialog and tooltip bindings (headless)', () => {
     fakeDialog.open = false
     listeners.get('close')?.forEach(fn => fn({}))
     expect(close).toHaveBeenCalledTimes(1)
+
+    cleanup()
+  })
+
+  it('switches between showModal and non-modal show without triggering close', () => {
+    const close = vi.fn()
+    const instance = detail({
+      id: 'detail-bind',
+      open: true,
+      icon: 'mdi:home',
+      mode: 'modal',
+      close,
+    })
+    const listeners = new Map<string, Set<(event: any) => void>>()
+    const fakeDialog = {
+      open: false,
+      isConnected: true,
+      showModal: vi.fn(function (this: { open: boolean }) {
+        this.open = true
+      }),
+      show: vi.fn(function (this: { open: boolean }) {
+        this.open = true
+      }),
+      close: vi.fn(function (this: { open: boolean }) {
+        this.open = false
+        listeners.get('close')?.forEach(fn => fn({}))
+      }),
+      addEventListener(type: string, fn: (event: any) => void) {
+        if (!listeners.has(type))
+          listeners.set(type, new Set())
+        listeners.get(type)!.add(fn)
+      },
+      removeEventListener(type: string, fn: (event: any) => void) {
+        listeners.get(type)?.delete(fn)
+      },
+    }
+
+    const cleanup = bindDialog(
+      fakeDialog as unknown as HTMLElement,
+      instance.part('panel').store,
+      () => instance.api.close(),
+      state => state.mode === 'modal',
+    )
+    expect(fakeDialog.showModal).toHaveBeenCalledTimes(1)
+    expect(fakeDialog.show).not.toHaveBeenCalled()
+
+    // Switch to dock mode -> closes modal silently and reopens non-modally via show()
+    instance.setOptions({
+      id: 'detail-bind',
+      open: true,
+      icon: 'mdi:home',
+      mode: 'dock',
+      close,
+    })
+    expect(fakeDialog.close).toHaveBeenCalledTimes(1)
+    expect(fakeDialog.show).toHaveBeenCalledTimes(1)
+    expect(fakeDialog.open).toBe(true)
+    expect(close).not.toHaveBeenCalled()
+
+    // Switch back to modal mode -> closes non-modal silently and reopens via showModal()
+    instance.setOptions({
+      id: 'detail-bind',
+      open: true,
+      icon: 'mdi:home',
+      mode: 'modal',
+      close,
+    })
+    expect(fakeDialog.close).toHaveBeenCalledTimes(2)
+    expect(fakeDialog.showModal).toHaveBeenCalledTimes(2)
+    expect(fakeDialog.open).toBe(true)
+    expect(close).not.toHaveBeenCalled()
 
     cleanup()
   })

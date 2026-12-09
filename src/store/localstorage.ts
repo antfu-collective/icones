@@ -8,6 +8,8 @@ const RECENT_COLLECTION_CAPACITY = 10
 const RECENT_ICONS_CAPACITY = 100
 
 export type ActiveMode = 'normal' | 'select' | 'copy'
+export type DetailMode = 'modal' | 'dock'
+export type DetailDirection = 'bottom' | 'left' | 'right'
 
 export * from '../utils/icon-size'
 
@@ -34,6 +36,22 @@ export const useCollectionIcons = useStorage<boolean>('icones-use-collection-ico
 export const drawerCollapsed = useStorage<boolean>('icones-drawer-collapsed', false)
 /** The width of the sidebar of an icon set's page, in px */
 export const drawerWidth = useStorage<number>('icones-drawer-width', 280)
+export const detailMode = useStorage<DetailMode>('icones-detail-mode', 'modal', undefined, {
+  serializer: {
+    read: value => value === 'dock'
+      ? 'dock'
+      : 'modal',
+    write: value => value,
+  },
+})
+export const detailDirection = useStorage<DetailDirection>('icones-detail-direction', 'bottom', undefined, {
+  serializer: {
+    read: value => (value === 'left' || value === 'right')
+      ? value
+      : 'bottom',
+    write: value => value,
+  },
+})
 export const selectedPackageManager = useStorage<string>('icones-package-manager', 'pnpm')
 export const sketchAlgorithm = useStorage<SketchAlgorithm>('icones-sketch-algorithm', 'hybrid')
 
