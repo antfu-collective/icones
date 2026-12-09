@@ -15,7 +15,6 @@ const CACHE_VERSION = 'v1'
  * ordered smallest-and-most-popular first so matches appear within ~300 ms.
  */
 export const POPULAR_SKETCH_COLLECTIONS = [
-  'feather',
   'radix-icons',
   'octicon',
   'heroicons',
@@ -207,6 +206,53 @@ async function tryLoadPrebuiltAllIndex(algorithm: SketchAlgorithm): Promise<Sket
 }
 
 /**
+ * Filter a prefixed SketchIndex so only icons from allowed collections remain.
+ */
+export function filterSketchIndexByCollections(
+  index: SketchIndex,
+  allowedCollections: ReadonlySet<string>,
+): SketchIndex {
+  const keptIndices: number[] = []
+  for (let i = 0; i < index.ids.length; i++) {
+    const id = index.ids[i]
+    const colon = id.indexOf(':')
+    const prefix = colon === -1
+      ? id
+      : id.slice(0, colon)
+    if (allowedCollections.has(prefix))
+      keptIndices.push(i)
+  }
+
+  if (keptIndices.length === index.ids.length)
+    return index
+
+  const { dims, algorithm } = index
+  const ids = keptIndices.map(i => index.ids[i])
+
+  if (index.vectors instanceof Uint8Array) {
+    const vectors = new Uint8Array(keptIndices.length * dims)
+    for (let k = 0; k < keptIndices.length; k++) {
+      const src = keptIndices[k] * dims
+      vectors.set(index.vectors.subarray(src, src + dims), k * dims)
+    }
+    return { algorithm, dims, ids, vectors }
+  }
+
+  const vectors = new Int8Array(keptIndices.length * dims)
+  const norms = index.norms
+    ? new Float32Array(keptIndices.length)
+    : undefined
+  for (let k = 0; k < keptIndices.length; k++) {
+    const srcIdx = keptIndices[k]
+    const src = srcIdx * dims
+    vectors.set(index.vectors.subarray(src, src + dims), k * dims)
+    if (norms && index.norms)
+      norms[k] = index.norms[srcIdx]
+  }
+  return { algorithm, dims, ids, vectors, norms }
+}
+
+/**
  * Load or progressively build a merged SketchIndex across favorited and popular collections
  * for `/collection/all`. Calls `onUpdate` as each collection finishes indexing so the user
  * gets live results almost immediately.
@@ -218,24 +264,25 @@ export async function loadAllSketchIndex(
     onUpdate: (index: SketchIndex, progress: SketchLoadProgress) => void
   },
 ): Promise<SketchIndex | null> {
+  const availableIds = new Set(
+    collections
+      .filter(c => !isExcludedCollection(c))
+      .map(c => c.id),
+  )
+
   const prebuilt = await tryLoadPrebuiltAllIndex(algorithm)
   if (options.signal?.aborted)
     return null
   if (prebuilt) {
-    options.onUpdate(prebuilt, {
+    const filtered = filterSketchIndexByCollections(prebuilt, availableIds)
+    options.onUpdate(filtered, {
       doneSets: 1,
       totalSets: 1,
-      iconCount: prebuilt.ids.length,
+      iconCount: filtered.ids.length,
       source: 'prebuilt',
     })
-    return prebuilt
+    return filtered
   }
-
-  const availableIds = new Set(
-    collections
-      .filter(c => !c.hidden && !isExcludedCollection(c))
-      .map(c => c.id),
-  )
 
   // Prioritize user's favorite collections first, then curated popular sets
   const queue: string[] = []

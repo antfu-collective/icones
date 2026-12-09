@@ -16,6 +16,7 @@ const currentCollectionId = ref('')
 const loaded = ref(false)
 const installed = ref(false)
 const collection = shallowRef<CollectionMeta | null>(null)
+const allMeta = shallowRef<readonly CollectionMeta[] | null>(null)
 
 export const getSearchResults = createSharedComposable(() => {
   return useSearch(collection)
@@ -28,6 +29,25 @@ export function useCurrentCollection() {
 export function isCurrentCollectionLoading() {
   return computed(() => !loaded.value)
 }
+
+const allIconsCollection = computed((): CollectionMeta | null => {
+  if (!allMeta.value)
+    return null
+  return {
+    id: 'all',
+    name: 'All',
+    icons: allMeta.value.flatMap((c) => {
+      if (isExcludedCollection(c))
+        return []
+      return c.icons.map(i => `${c.id}:${i}`)
+    }),
+  }
+})
+
+watch(allIconsCollection, (value) => {
+  if (currentCollectionId.value === 'all' && value)
+    collection.value = value
+})
 
 const recentIconsCollection = computed((): CollectionMeta => ({
   id: 'recent',
@@ -64,17 +84,14 @@ export async function setCurrentCollection(id: string) {
       installed.value = await tryInstallFromLocal(id)
   }
 
+  if (currentCollectionId.value !== id)
+    return collection.value
+
   if (id === 'all') {
-    const meta = await getFullMeta()
-    collection.value = {
-      id: 'all',
-      name: 'All',
-      icons: meta.flatMap((c) => {
-        if (isExcludedCollection(c))
-          return []
-        return c.icons.map(i => `${c.id}:${i}`)
-      }),
-    }
+    allMeta.value = await getFullMeta()
+    if (currentCollectionId.value !== 'all')
+      return collection.value
+    collection.value = allIconsCollection.value
     loaded.value = true
   }
   else if (id === 'recent') {
@@ -82,7 +99,10 @@ export async function setCurrentCollection(id: string) {
     loaded.value = true
   }
   else {
-    collection.value = await getCollectionMeta(id)
+    const meta = await getCollectionMeta(id)
+    if (currentCollectionId.value !== id)
+      return collection.value
+    collection.value = meta
     loaded.value = true
   }
 
