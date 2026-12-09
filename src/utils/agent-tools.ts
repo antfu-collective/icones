@@ -1,12 +1,15 @@
 import type { Router } from 'vue-router'
 import type { CollectionInfo } from '../data'
+import type { SketchAlgorithm, Stroke } from '../sketch-match'
 import { collections, getCollectionMeta, getFullMeta, getIconCategories } from '../data'
 import { themeOrder } from '../sekiso/app'
+import { matchStrokes } from '../sketch-match'
 import { addToBag, bags, removeFromBag } from '../store/localstorage'
 import { themeName } from '../store/theme'
 import { getBagShareUrl } from './bag'
 import { getIconSnippet, SnippetMap } from './icons'
 import { predictWords } from './predict'
+import { getCollectionSketchIndex, loadAllSketchIndex } from './sketch-search'
 
 /**
  * Tools for AI agents in the browser, with the WebMCP API.
@@ -373,6 +376,106 @@ export function createAgentTools(router: Router): AgentTool[] {
           throw new Error(`Unknown theme "${name}". Use one of: ${themeOrder.join(', ')}`)
         themeName.value = name
         return { theme: name, shareUrl: `${location.origin}/?theme=${name}` }
+      },
+    },
+    {
+      name: 'match_icons_by_sketch',
+      title: 'Match icons by sketch',
+      description: 'Find visually similar icons from freehand polyline strokes, in one collection or across popular collections ("all").',
+      annotations: { readOnlyHint: true },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          strokes: {
+            type: 'array',
+            description: 'Array of strokes, each with points: [{ x, y }]',
+            items: {
+              type: 'object',
+              properties: {
+                points: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      x: { type: 'number' },
+                      y: { type: 'number' },
+                    },
+                    required: ['x', 'y'],
+                  },
+                },
+              },
+              required: ['points'],
+            },
+          },
+          collection: {
+            type: 'string',
+            description: 'Collection id (e.g. "lucide", "mdi") or "all" for popular sets. Defaults to "all".',
+          },
+          algorithm: {
+            type: 'string',
+            enum: [
+              'hybrid',
+              'hog',
+              'distance-grid',
+              'dhash',
+            ],
+            description: 'Visual matching algorithm. Defaults to "hybrid".',
+          },
+          mirror: {
+            type: 'boolean',
+            description: 'Also match horizontally mirrored shapes.',
+          },
+          rotate: {
+            type: 'boolean',
+            description: 'Also match 90° rotated shapes.',
+          },
+          limit: {
+            type: 'number',
+            description: 'Maximum number of matches (default 20, max 500).',
+          },
+        },
+        required: ['strokes'],
+      },
+      execute: async ({ strokes, collection = 'all', algorithm = 'hybrid', mirror = false, rotate = false, limit }) => {
+        const parsedStrokes = Array.isArray(strokes)
+          ? strokes as Stroke[]
+          : []
+        if (!parsedStrokes.length)
+          throw new Error('Provide at least one stroke with points.')
+        const algo = ([
+          'hybrid',
+          'hog',
+          'distance-grid',
+          'dhash',
+        ].includes(algorithm)
+          ? algorithm
+          : 'hybrid') as SketchAlgorithm
+        const maxResults = clampLimit(limit, 20)
+        const target = String(collection || 'all')
+
+        if (target === 'all') {
+          const index = await loadAllSketchIndex(algo, {
+            onUpdate: () => {},
+          })
+          const matches = index
+            ? matchStrokes(index, parsedStrokes, {
+                limit: maxResults,
+                mirror: Boolean(mirror),
+                rotate: Boolean(rotate),
+              })
+            : []
+          return { collection: 'all', algorithm: algo, matches }
+        }
+
+        findCollection(target)
+        const index = await getCollectionSketchIndex(target, algo, false)
+        const matches = matchStrokes(index, parsedStrokes, {
+          limit: maxResults,
+          mirror: Boolean(mirror),
+          rotate: Boolean(rotate),
+        })
+          .map(m => ({ id: `${target}:${m.id}`, score: m.score }))
+        return { collection: target, algorithm: algo, matches }
       },
     },
   ]
