@@ -16,11 +16,21 @@ const collections: Table = (db as any).collections
 const sketchIndexes: Table = (db as any).sketchIndexes
 
 export async function loadCollection(id: string) {
-  return await collections.where({ id }).first()
+  try {
+    return await collections.get(id)
+  }
+  catch {
+    return undefined
+  }
 }
 
 export async function saveCollection(id: string, data: any) {
-  return await collections.put({ id, data }, 'id')
+  try {
+    return await collections.put({ id, data })
+  }
+  catch {
+    // Ignore storage quota or private-mode IndexedDB errors
+  }
 }
 
 export async function loadSketchIndex(id: string): Promise<ArrayBuffer | null> {
