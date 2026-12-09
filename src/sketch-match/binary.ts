@@ -1,6 +1,6 @@
 import type { SketchAlgorithm, SketchIndex } from './types'
 
-const MAGIC = 0x314D4B53 // 'SKM1' in little-endian
+export const SKETCH_INDEX_MAGIC = 0x314D4B53 // 'SKM1' in little-endian
 const VERSION = 1
 
 const ALGO_TO_CODE: Record<SketchAlgorithm, number> = {
@@ -15,6 +15,18 @@ const CODE_TO_ALGO: Record<number, SketchAlgorithm> = {
   1: 'distance-grid',
   2: 'hog',
   3: 'dhash',
+}
+
+/**
+ * Check whether an ArrayBuffer starts with a valid `SKM1` sketch index header.
+ */
+export function isSketchIndexBuffer(buffer: ArrayBuffer): boolean {
+  if (buffer.byteLength < 16)
+    return false
+  const view = new DataView(buffer)
+  return view.getUint32(0, true) === SKETCH_INDEX_MAGIC
+    && view.getUint8(4) === VERSION
+    && CODE_TO_ALGO[view.getUint8(5)] !== undefined
 }
 
 /**
@@ -40,7 +52,7 @@ export function serializeIndex(index: SketchIndex): ArrayBuffer {
   const buffer = new ArrayBuffer(totalBytes)
   const view = new DataView(buffer)
 
-  view.setUint32(0, MAGIC, true)
+  view.setUint32(0, SKETCH_INDEX_MAGIC, true)
   view.setUint8(4, VERSION)
   view.setUint8(5, ALGO_TO_CODE[index.algorithm])
   view.setUint16(6, index.dims, true)
@@ -63,7 +75,7 @@ export function deserializeIndex(buffer: ArrayBuffer): SketchIndex {
 
   const view = new DataView(buffer)
   const magic = view.getUint32(0, true)
-  if (magic !== MAGIC)
+  if (magic !== SKETCH_INDEX_MAGIC)
     throw new Error('Invalid sketch index: bad magic header')
 
   const version = view.getUint8(4)
@@ -101,10 +113,19 @@ export function deserializeIndex(buffer: ArrayBuffer): SketchIndex {
 
   const vectors = new Int8Array(buffer, vecOffset, expectedVecBytes)
   const norms = new Float32Array(count)
+  const dims4 = dims & ~3
   for (let i = 0; i < count; i++) {
     const base = i * dims
     let sumSq = 0
-    for (let j = 0; j < dims; j++) {
+    let j = 0
+    for (; j < dims4; j += 4) {
+      const v0 = vectors[base + j]
+      const v1 = vectors[base + j + 1]
+      const v2 = vectors[base + j + 2]
+      const v3 = vectors[base + j + 3]
+      sumSq += v0 * v0 + v1 * v1 + v2 * v2 + v3 * v3
+    }
+    for (; j < dims; j++) {
       const v = vectors[base + j]
       sumSq += v * v
     }

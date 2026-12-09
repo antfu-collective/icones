@@ -18,6 +18,13 @@ export interface IconSvgInput {
   top?: number
 }
 
+export interface IconifyAliasLike {
+  parent: string
+  hFlip?: boolean
+  vFlip?: boolean
+  rotate?: number
+}
+
 export interface IconifyJSONLike {
   prefix: string
   width?: number
@@ -31,6 +38,22 @@ export interface IconifyJSONLike {
     left?: number
     top?: number
   }>
+  aliases?: Record<string, IconifyAliasLike>
+}
+
+export interface ResolvedIconifyIcon {
+  /** Resolved canonical icon name inside `set.icons`. */
+  canonicalName: string
+  /** Icon SVG input ready for rasterization/matching. */
+  icon: IconSvgInput
+  /** Whether any alias in the chain applied a flip or rotation transform. */
+  hasTransform: boolean
+  /** Horizontal flip from alias chain. */
+  hFlip: boolean
+  /** Vertical flip from alias chain. */
+  vFlip: boolean
+  /** Clockwise 90-degree rotation steps (0..3) from alias chain. */
+  rotate: number
 }
 
 export interface RasterBitmap {
@@ -82,6 +105,22 @@ export interface MatchOptions {
   rotate?: boolean
   /** Optional allowlist of icon IDs to score. */
   filterIds?: ReadonlySet<string>
+  /** Optional denylist of icon IDs to exclude from results. */
+  excludeIds?: ReadonlySet<string>
   /** Minimum score threshold. */
   minScore?: number
+}
+
+/**
+ * Precomputed query descriptors for a chosen algorithm, reusable across
+ * multiple indexes or progressive chunks without re-rasterizing the query.
+ */
+export interface PreparedQuery {
+  readonly algorithm: SketchAlgorithm
+  readonly dims: number
+  readonly variantCount: number
+  /** Contiguous quantized query vectors (Int8Array for vector algorithms, Uint8Array for dhash). */
+  readonly vectors: Int8Array | Uint8Array
+  /** L2 norms per variant for vector algorithms. */
+  readonly norms?: Float32Array
 }

@@ -3,7 +3,9 @@ import type {
   IconifyJSONLike,
   IconSvgInput,
   MatchOptions,
+  PreparedQuery,
   RasterBitmap,
+  ResolvedIconifyIcon,
   SketchAlgorithm,
   SketchIndex,
   SketchMatch,
@@ -13,6 +15,7 @@ import { ALGORITHM_DIMS, computeDescriptor, quantizeVector } from './descriptors
 import {
   extractContours,
   mirrorBitmapHorizontal,
+  mirrorBitmapVertical,
   normalizeBitmap,
   rasterizeStrokes,
   rotateBitmap90CW,
@@ -23,11 +26,105 @@ const POPCOUNT_BYTE = new Uint8Array(256)
 for (let i = 0; i < 256; i++)
   POPCOUNT_BYTE[i] = POPCOUNT_BYTE[i >> 1] + (i & 1)
 
-function prepareBitmap(raw: RasterBitmap, useContours: boolean): RasterBitmap {
-  const normalized = normalizeBitmap(raw, 32)
+const idLookupCache = new WeakMap<SketchIndex, Map<string, number>>()
+
+/**
+ * Look up the numeric position of an icon ID in a SketchIndex in O(1) amortized time
+ * using a lazily populated WeakMap cache.
+ */
+export function getIconIndex(index: SketchIndex, id: string): number {
+  let map = idLookupCache.get(index)
+  if (!map) {
+    map = new Map<string, number>()
+    const ids = index.ids
+    for (let i = 0; i < ids.length; i++)
+      map.set(ids[i], i)
+    idLookupCache.set(index, map)
+  }
+  return map.get(id) ?? -1
+}
+
+function prepareBitmap(
+  raw: RasterBitmap,
+  useContours: boolean,
+  normBuf?: Float32Array,
+  contourBuf?: Float32Array,
+): RasterBitmap {
+  const normalized = normalizeBitmap(raw, 32, normBuf)
   return useContours
-    ? extractContours(normalized)
+    ? extractContours(normalized, 0.08, contourBuf)
     : normalized
+}
+
+/**
+ * Apply optional Iconify-style flip and 90-degree rotation transforms to a bitmap.
+ */
+export function applyBitmapTransforms(
+  bitmap: RasterBitmap,
+  transforms: { hFlip?: boolean, vFlip?: boolean, rotate?: number },
+): RasterBitmap {
+  let out = bitmap
+  if (transforms.hFlip)
+    out = mirrorBitmapHorizontal(out)
+  if (transforms.vFlip)
+    out = mirrorBitmapVertical(out)
+  const rot = ((transforms.rotate ?? 0) % 4 + 4) % 4
+  for (let i = 0; i < rot; i++)
+    out = rotateBitmap90CW(out)
+  return out
+}
+
+/**
+ * Resolve an icon name (including alias chains and alias transforms) from an IconifyJSON icon set.
+ */
+export function resolveIconifyIcon(
+  set: IconifyJSONLike,
+  name: string,
+  options: { includePrefix?: boolean } = {},
+): ResolvedIconifyIcon | null {
+  let resolvedName = name
+  let hFlip = false
+  let vFlip = false
+  let rotate = 0
+  const seen = new Set<string>()
+
+  while (!set.icons[resolvedName] && set.aliases?.[resolvedName] && !seen.has(resolvedName)) {
+    seen.add(resolvedName)
+    const alias = set.aliases[resolvedName]
+    if (alias.hFlip)
+      hFlip = !hFlip
+    if (alias.vFlip)
+      vFlip = !vFlip
+    if (alias.rotate)
+      rotate = (rotate + alias.rotate) % 4
+    resolvedName = alias.parent
+  }
+
+  const entry = set.icons[resolvedName]
+  if (!entry)
+    return null
+
+  const defaultHeight = set.height ?? set.width ?? 16
+  const defaultWidth = set.width ?? defaultHeight
+  const normalizedRotate = ((rotate % 4) + 4) % 4
+  const includePrefix = options.includePrefix ?? true
+  return {
+    canonicalName: resolvedName,
+    icon: {
+      id: includePrefix
+        ? `${set.prefix}:${name}`
+        : name,
+      body: entry.body,
+      width: entry.width ?? defaultWidth,
+      height: entry.height ?? defaultHeight,
+      left: entry.left ?? set.left ?? 0,
+      top: entry.top ?? set.top ?? 0,
+    },
+    hasTransform: hFlip || vFlip || normalizedRotate !== 0,
+    hFlip,
+    vFlip,
+    rotate: normalizedRotate,
+  }
 }
 
 /**
@@ -43,13 +140,20 @@ export function buildIndexFromIcons(
   const count = icons.length
   const ids: string[] = Array.from({ length: count })
 
+  const rawBuf = new Float32Array(32 * 32)
+  const normBuf = new Float32Array(32 * 32)
+  const contourBuf = useContours
+    ? new Float32Array(32 * 32)
+    : undefined
+
   if (algorithm === 'dhash') {
     const vectors = new Uint8Array(count * dims)
+    const hashBuf = new Uint8Array(dims)
     for (let i = 0; i < count; i++) {
       const icon = icons[i]
       ids[i] = icon.id
-      const bmp = prepareBitmap(rasterizeIconSvg(icon, 32), useContours)
-      const hash = computeDescriptor(bmp, 'dhash') as Uint8Array
+      const bmp = prepareBitmap(rasterizeIconSvg(icon, 32, rawBuf), useContours, normBuf, contourBuf)
+      const hash = computeDescriptor(bmp, 'dhash', hashBuf) as Uint8Array
       vectors.set(hash, i * dims)
       if (options.onProgress && (i & 255) === 255)
         options.onProgress(i + 1, count)
@@ -60,11 +164,12 @@ export function buildIndexFromIcons(
 
   const vectors = new Int8Array(count * dims)
   const norms = new Float32Array(count)
+  const descBuf = new Float32Array(dims)
   for (let i = 0; i < count; i++) {
     const icon = icons[i]
     ids[i] = icon.id
-    const bmp = prepareBitmap(rasterizeIconSvg(icon, 32), useContours)
-    const vec = computeDescriptor(bmp, algorithm) as Float32Array
+    const bmp = prepareBitmap(rasterizeIconSvg(icon, 32, rawBuf), useContours, normBuf, contourBuf)
+    const vec = computeDescriptor(bmp, algorithm, descBuf) as Float32Array
     norms[i] = quantizeVector(vec, vectors, i * dims)
     if (options.onProgress && (i & 255) === 255)
       options.onProgress(i + 1, count)
@@ -81,8 +186,8 @@ export function buildIndexFromIconifyJSON(
   options: BuildIndexOptions & { includePrefix?: boolean } = {},
 ): SketchIndex {
   const includePrefix = options.includePrefix ?? false
-  const defaultWidth = set.width ?? 24
-  const defaultHeight = set.height ?? 24
+  const defaultHeight = set.height ?? set.width ?? 16
+  const defaultWidth = set.width ?? defaultHeight
   const defaultLeft = set.left ?? 0
   const defaultTop = set.top ?? 0
 
@@ -98,62 +203,6 @@ export function buildIndexFromIconifyJSON(
   }))
 
   return buildIndexFromIcons(icons, options)
-}
-
-function scoreSingleDescriptor(
-  index: SketchIndex,
-  queryDesc: Float32Array | Uint8Array,
-  scores: Float32Array,
-  filterIds?: ReadonlySet<string>,
-): void {
-  const count = index.ids.length
-  const dims = index.dims
-
-  if (index.algorithm === 'dhash') {
-    const q = queryDesc as Uint8Array
-    const vecs = index.vectors as Uint8Array
-    const totalBits = dims * 8
-    const invBits = 1 / totalBits
-
-    for (let i = 0; i < count; i++) {
-      if (filterIds && !filterIds.has(index.ids[i]))
-        continue
-      const base = i * dims
-      let diff = 0
-      for (let j = 0; j < dims; j++)
-        diff += POPCOUNT_BYTE[q[j] ^ vecs[base + j]]
-      const sim = 1 - diff * invBits
-      if (sim > scores[i])
-        scores[i] = sim
-    }
-    return
-  }
-
-  const qFloat = queryDesc as Float32Array
-  const qInt = new Int8Array(dims)
-  const qNorm = quantizeVector(qFloat, qInt, 0)
-  if (qNorm < 1e-8)
-    return
-
-  const vecs = index.vectors as Int8Array
-  const norms = index.norms!
-
-  for (let i = 0; i < count; i++) {
-    if (filterIds && !filterIds.has(index.ids[i]))
-      continue
-    const norm = norms[i]
-    if (norm < 1e-8)
-      continue
-    const base = i * dims
-    let dot = 0
-    for (let j = 0; j < dims; j++)
-      dot += qInt[j] * vecs[base + j]
-    // Cosine similarity in [-1, 1], mapped smoothly to [0, 1]
-    const cos = dot / (qNorm * norm)
-    const sim = (cos + 1) * 0.5
-    if (sim > scores[i])
-      scores[i] = sim
-  }
 }
 
 function buildQueryVariants(base: RasterBitmap, mirror: boolean, rotate: boolean): RasterBitmap[] {
@@ -172,34 +221,388 @@ function buildQueryVariants(base: RasterBitmap, mirror: boolean, rotate: boolean
   return variants
 }
 
-function selectTopK(
-  ids: readonly string[],
-  scores: Float32Array,
-  limit: number,
-  minScore: number,
-): SketchMatch[] {
-  const top: SketchMatch[] = []
-  let minTopScore = minScore
+/**
+ * Precompute quantized query descriptor(s) from a bitmap so the same query
+ * can be scored across multiple indexes or progressive chunks without re-extracting features.
+ */
+export function prepareBitmapQuery(
+  bitmap: RasterBitmap,
+  algorithm: SketchAlgorithm,
+  options: Pick<MatchOptions, 'mirror' | 'rotate'> = {},
+): PreparedQuery {
+  const dims = ALGORITHM_DIMS[algorithm]
+  const prepared = prepareBitmap(bitmap, true)
+  const variants = buildQueryVariants(prepared, options.mirror ?? false, options.rotate ?? false)
+  const variantCount = variants.length
 
-  for (let i = 0; i < ids.length; i++) {
-    const s = scores[i]
-    if (!Number.isFinite(s) || s <= minTopScore)
+  if (algorithm === 'dhash') {
+    const vectors = new Uint8Array(variantCount * dims)
+    for (let v = 0; v < variantCount; v++) {
+      const hash = computeDescriptor(variants[v], 'dhash') as Uint8Array
+      vectors.set(hash, v * dims)
+    }
+    return {
+      algorithm,
+      dims,
+      variantCount,
+      vectors,
+    }
+  }
+
+  const vectors = new Int8Array(variantCount * dims)
+  const norms = new Float32Array(variantCount)
+  for (let v = 0; v < variantCount; v++) {
+    const desc = computeDescriptor(variants[v], algorithm) as Float32Array
+    norms[v] = quantizeVector(desc, vectors, v * dims)
+  }
+  return {
+    algorithm,
+    dims,
+    variantCount,
+    vectors,
+    norms,
+  }
+}
+
+/**
+ * Precompute quantized query descriptor(s) from freehand strokes.
+ */
+export function prepareStrokeQuery(
+  strokes: readonly Stroke[],
+  algorithm: SketchAlgorithm,
+  options: Pick<MatchOptions, 'mirror' | 'rotate'> = {},
+): PreparedQuery | null {
+  if (!strokes.length || !strokes.some(s => s.points.length > 0))
+    return null
+  const bmp = rasterizeStrokes(strokes, 32)
+  return prepareBitmapQuery(bmp, algorithm, options)
+}
+
+/**
+ * Precompute quantized query descriptor(s) from an SVG icon definition.
+ */
+export function prepareIconQuery(
+  icon: IconSvgInput,
+  algorithm: SketchAlgorithm,
+  options: Pick<MatchOptions, 'mirror' | 'rotate'> & { hFlip?: boolean, vFlip?: boolean, iconRotate?: number } = {},
+): PreparedQuery {
+  let bmp = rasterizeIconSvg(icon, 32)
+  if (options.hFlip || options.vFlip || options.iconRotate) {
+    bmp = applyBitmapTransforms(bmp, {
+      hFlip: options.hFlip,
+      vFlip: options.vFlip,
+      rotate: options.iconRotate,
+    })
+  }
+  return prepareBitmapQuery(bmp, algorithm, options)
+}
+
+/**
+ * Extract a precomputed `PreparedQuery` directly from an icon already present in `index`
+ * (zero rasterization or descriptor computation).
+ */
+export function prepareIdQuery(
+  indexOrIndexes: SketchIndex | readonly SketchIndex[],
+  id: string,
+): PreparedQuery | null {
+  const indexes = Array.isArray(indexOrIndexes)
+    ? indexOrIndexes as readonly SketchIndex[]
+    : [indexOrIndexes as SketchIndex]
+
+  for (let c = 0; c < indexes.length; c++) {
+    const idx = indexes[c]
+    const pos = getIconIndex(idx, id)
+    if (pos < 0)
       continue
-    if (top.length < limit) {
-      top.push({ id: ids[i], score: s })
-      if (top.length === limit) {
-        top.sort((a, b) => b.score - a.score)
-        minTopScore = top[top.length - 1].score
+    const dims = idx.dims
+    const base = pos * dims
+    if (idx.algorithm === 'dhash') {
+      const vectors = new Uint8Array(dims)
+      vectors.set((idx.vectors as Uint8Array).subarray(base, base + dims))
+      return {
+        algorithm: idx.algorithm,
+        dims,
+        variantCount: 1,
+        vectors,
       }
     }
-    else {
-      let pos = top.length - 1
-      while (pos > 0 && top[pos - 1].score < s) {
-        top[pos] = top[pos - 1]
-        pos--
+    const vectors = new Int8Array(dims)
+    vectors.set((idx.vectors as Int8Array).subarray(base, base + dims))
+    const norms = new Float32Array(1)
+    norms[0] = idx.norms ? idx.norms[pos] : 0
+    return {
+      algorithm: idx.algorithm,
+      dims,
+      variantCount: 1,
+      vectors,
+      norms,
+    }
+  }
+  return null
+}
+
+function insertTopK(
+  top: SketchMatch[],
+  limit: number,
+  id: string,
+  score: number,
+): number {
+  const len = top.length
+  if (len < limit) {
+    top.push({ id, score })
+    if (len + 1 === limit) {
+      top.sort((a, b) => b.score - a.score)
+      return top[limit - 1].score
+    }
+    return -Infinity
+  }
+
+  let pos = limit - 1
+  while (pos > 0 && top[pos - 1].score < score) {
+    top[pos] = top[pos - 1]
+    pos--
+  }
+  top[pos] = { id, score }
+  return top[limit - 1].score
+}
+
+function scoreIndexDHash(
+  index: SketchIndex,
+  query: PreparedQuery,
+  top: SketchMatch[],
+  limit: number,
+  minTopScoreRef: { value: number },
+  filterIds: ReadonlySet<string> | undefined,
+  excludeIds: ReadonlySet<string> | undefined,
+  excludeSelfId: string | undefined,
+): void {
+  const ids = index.ids
+  const count = ids.length
+  const dims = index.dims
+  const vecs = index.vectors as Uint8Array
+  const qVecs = query.vectors as Uint8Array
+  const variantCount = query.variantCount
+  const invBits = 1 / (dims * 8)
+
+  if (variantCount === 1) {
+    for (let i = 0; i < count; i++) {
+      const id = ids[i]
+      if (id === excludeSelfId)
+        continue
+      if (excludeIds && excludeIds.has(id))
+        continue
+      if (filterIds && !filterIds.has(id))
+        continue
+      const base = i * dims
+      let diff = 0
+      for (let j = 0; j < dims; j++)
+        diff += POPCOUNT_BYTE[qVecs[j] ^ vecs[base + j]]
+      const sim = 1 - diff * invBits
+      if (sim > minTopScoreRef.value) {
+        const nextMin = insertTopK(top, limit, id, sim)
+        if (nextMin > minTopScoreRef.value)
+          minTopScoreRef.value = nextMin
       }
-      top[pos] = { id: ids[i], score: s }
-      minTopScore = top[top.length - 1].score
+    }
+    return
+  }
+
+  for (let i = 0; i < count; i++) {
+    const id = ids[i]
+    if (id === excludeSelfId)
+      continue
+    if (excludeIds && excludeIds.has(id))
+      continue
+    if (filterIds && !filterIds.has(id))
+      continue
+    const base = i * dims
+    let bestDiff = dims * 8 + 1
+    for (let v = 0; v < variantCount; v++) {
+      const qBase = v * dims
+      let diff = 0
+      for (let j = 0; j < dims; j++)
+        diff += POPCOUNT_BYTE[qVecs[qBase + j] ^ vecs[base + j]]
+      if (diff < bestDiff)
+        bestDiff = diff
+    }
+    const sim = 1 - bestDiff * invBits
+    if (sim > minTopScoreRef.value) {
+      const nextMin = insertTopK(top, limit, id, sim)
+      if (nextMin > minTopScoreRef.value)
+        minTopScoreRef.value = nextMin
+    }
+  }
+}
+
+function scoreIndexVectors(
+  index: SketchIndex,
+  query: PreparedQuery,
+  top: SketchMatch[],
+  limit: number,
+  minTopScoreRef: { value: number },
+  filterIds: ReadonlySet<string> | undefined,
+  excludeIds: ReadonlySet<string> | undefined,
+  excludeSelfId: string | undefined,
+): void {
+  const ids = index.ids
+  const count = ids.length
+  const dims = index.dims
+  const dims4 = dims & ~3
+  const vecs = index.vectors as Int8Array
+  const norms = index.norms!
+  const qVecs = query.vectors as Int8Array
+  const qNorms = query.norms!
+  const variantCount = query.variantCount
+
+  if (variantCount === 1) {
+    const qNorm = qNorms[0]
+    if (qNorm < 1e-8)
+      return
+    const invQNorm = 1 / qNorm
+    let minCos = minTopScoreRef.value > -Infinity
+      ? minTopScoreRef.value * 2 - 1
+      : -Infinity
+
+    const hasFilters = Boolean(filterIds || excludeIds || excludeSelfId)
+    const dims8 = dims & ~7
+
+    for (let i = 0; i < count; i++) {
+      if (hasFilters) {
+        const id = ids[i]
+        if (id === excludeSelfId)
+          continue
+        if (excludeIds && excludeIds.has(id))
+          continue
+        if (filterIds && !filterIds.has(id))
+          continue
+      }
+      const norm = norms[i]
+      if (norm < 1e-8)
+        continue
+      const base = i * dims
+      let dot = 0
+      let j = 0
+      for (; j < dims8; j += 8) {
+        dot += qVecs[j] * vecs[base + j]
+          + qVecs[j + 1] * vecs[base + j + 1]
+          + qVecs[j + 2] * vecs[base + j + 2]
+          + qVecs[j + 3] * vecs[base + j + 3]
+          + qVecs[j + 4] * vecs[base + j + 4]
+          + qVecs[j + 5] * vecs[base + j + 5]
+          + qVecs[j + 6] * vecs[base + j + 6]
+          + qVecs[j + 7] * vecs[base + j + 7]
+      }
+      for (; j < dims; j++)
+        dot += qVecs[j] * vecs[base + j]
+
+      const cos = (dot * invQNorm) / norm
+      if (cos > minCos) {
+        const sim = (cos + 1) * 0.5
+        const nextMin = insertTopK(top, limit, ids[i], sim)
+        if (nextMin > minTopScoreRef.value) {
+          minTopScoreRef.value = nextMin
+          minCos = nextMin * 2 - 1
+        }
+      }
+    }
+    return
+  }
+
+  // Multi-variant cache-friendly loop: keep each icon's vector hot in L1 while testing all variants
+  const invQNorms = new Float32Array(variantCount)
+  for (let v = 0; v < variantCount; v++) {
+    invQNorms[v] = qNorms[v] > 1e-8
+      ? 1 / qNorms[v]
+      : 0
+  }
+
+  let minCos = minTopScoreRef.value > -Infinity
+    ? minTopScoreRef.value * 2 - 1
+    : -Infinity
+
+  for (let i = 0; i < count; i++) {
+    const id = ids[i]
+    if (id === excludeSelfId)
+      continue
+    if (excludeIds && excludeIds.has(id))
+      continue
+    if (filterIds && !filterIds.has(id))
+      continue
+    const norm = norms[i]
+    if (norm < 1e-8)
+      continue
+    const invNorm = 1 / norm
+    const base = i * dims
+    let bestCos = -Infinity
+
+    for (let v = 0; v < variantCount; v++) {
+      const invQ = invQNorms[v]
+      if (invQ === 0)
+        continue
+      const qBase = v * dims
+      let dot = 0
+      let j = 0
+      for (; j < dims4; j += 4) {
+        dot += qVecs[qBase + j] * vecs[base + j]
+          + qVecs[qBase + j + 1] * vecs[base + j + 1]
+          + qVecs[qBase + j + 2] * vecs[base + j + 2]
+          + qVecs[qBase + j + 3] * vecs[base + j + 3]
+      }
+      for (; j < dims; j++)
+        dot += qVecs[qBase + j] * vecs[base + j]
+
+      const cos = dot * invQ * invNorm
+      if (cos > bestCos)
+        bestCos = cos
+    }
+
+    if (bestCos > minCos) {
+      const sim = (bestCos + 1) * 0.5
+      const nextMin = insertTopK(top, limit, id, sim)
+      if (nextMin > minTopScoreRef.value) {
+        minTopScoreRef.value = nextMin
+        minCos = nextMin * 2 - 1
+      }
+    }
+  }
+}
+
+/**
+ * Score a `PreparedQuery` against one SketchIndex or a list of SketchIndexes without merging them.
+ */
+export function matchPrepared(
+  indexOrIndexes: SketchIndex | readonly SketchIndex[],
+  query: PreparedQuery,
+  options: Pick<MatchOptions, 'limit' | 'minScore' | 'filterIds' | 'excludeIds'> & { excludeSelfId?: string } = {},
+): SketchMatch[] {
+  const indexes = Array.isArray(indexOrIndexes)
+    ? indexOrIndexes as readonly SketchIndex[]
+    : [indexOrIndexes as SketchIndex]
+
+  let totalCount = 0
+  for (let c = 0; c < indexes.length; c++)
+    totalCount += indexes[c].ids.length
+  if (totalCount === 0)
+    return []
+
+  const limit = Math.min(options.limit ?? 60, totalCount)
+  if (limit <= 0)
+    return []
+
+  const top: SketchMatch[] = []
+  const minTopScoreRef = { value: options.minScore ?? -Infinity }
+
+  for (let c = 0; c < indexes.length; c++) {
+    const idx = indexes[c]
+    if (idx.ids.length === 0)
+      continue
+    if (idx.algorithm !== query.algorithm || idx.dims !== query.dims)
+      throw new Error(`Query algorithm (${query.algorithm}) does not match index (${idx.algorithm})`)
+    if (idx.algorithm === 'dhash') {
+      scoreIndexDHash(idx, query, top, limit, minTopScoreRef, options.filterIds, options.excludeIds, options.excludeSelfId)
+    }
+    else {
+      scoreIndexVectors(idx, query, top, limit, minTopScoreRef, options.filterIds, options.excludeIds, options.excludeSelfId)
     }
   }
 
@@ -210,125 +613,164 @@ function selectTopK(
 }
 
 /**
- * Match a normalized (or raw) bitmap against a SketchIndex.
+ * Merge two sorted match lists into a single top-`limit` list, deduplicating by ID
+ * and keeping the highest score per ID.
+ */
+export function mergeMatches(
+  a: readonly SketchMatch[],
+  b: readonly SketchMatch[],
+  limit: number,
+): SketchMatch[] {
+  if (!a.length)
+    return b.slice(0, limit)
+  if (!b.length)
+    return a.slice(0, limit)
+
+  const out: SketchMatch[] = []
+  const seen = new Set<string>()
+  let ia = 0
+  let ib = 0
+
+  while (out.length < limit && (ia < a.length || ib < b.length)) {
+    const pickA = ib >= b.length || (ia < a.length && a[ia].score >= b[ib].score)
+    const item = pickA
+      ? a[ia++]
+      : b[ib++]
+    if (seen.has(item.id))
+      continue
+    seen.add(item.id)
+    out.push(item)
+  }
+
+  return out
+}
+
+function getAlgorithmFromTarget(indexOrIndexes: SketchIndex | readonly SketchIndex[]): SketchAlgorithm | null {
+  if (Array.isArray(indexOrIndexes)) {
+    return indexOrIndexes.length > 0
+      ? indexOrIndexes[0].algorithm
+      : null
+  }
+  return (indexOrIndexes as SketchIndex).algorithm
+}
+
+/**
+ * Match a normalized (or raw) bitmap against one or more SketchIndexes.
  */
 export function matchBitmap(
-  index: SketchIndex,
+  indexOrIndexes: SketchIndex | readonly SketchIndex[],
   bitmap: RasterBitmap,
   options: MatchOptions = {},
 ): SketchMatch[] {
-  const count = index.ids.length
-  if (count === 0)
+  const algorithm = getAlgorithmFromTarget(indexOrIndexes)
+  if (!algorithm)
     return []
-
-  const limit = Math.min(options.limit ?? 60, count)
-  const minScore = options.minScore ?? -Infinity
-  const prepared = prepareBitmap(bitmap, true)
-  const variants = buildQueryVariants(prepared, options.mirror ?? false, options.rotate ?? false)
-
-  const scores = new Float32Array(count)
-  scores.fill(-Infinity)
-
-  for (const variant of variants) {
-    const desc = computeDescriptor(variant, index.algorithm)
-    scoreSingleDescriptor(index, desc, scores, options.filterIds)
-  }
-
-  return selectTopK(index.ids, scores, limit, minScore)
+  const query = prepareBitmapQuery(bitmap, algorithm, {
+    mirror: options.mirror,
+    rotate: options.rotate,
+  })
+  return matchPrepared(indexOrIndexes, query, options)
 }
 
 /**
- * Find the closest icons to an icon already present in `index` by comparing its
+ * Find the closest icons to an icon already present in `indexOrIndexes` by comparing its
  * precomputed descriptor vector directly (no SVG re-rasterization, excludes self).
  */
 export function matchById(
-  index: SketchIndex,
+  indexOrIndexes: SketchIndex | readonly SketchIndex[],
   id: string,
-  options: Pick<MatchOptions, 'limit' | 'minScore' | 'filterIds'> = {},
+  options: Pick<MatchOptions, 'limit' | 'minScore' | 'filterIds' | 'excludeIds'> = {},
 ): SketchMatch[] {
-  const count = index.ids.length
-  if (count <= 1)
+  const query = prepareIdQuery(indexOrIndexes, id)
+  if (!query)
     return []
-
-  const targetIdx = index.ids.indexOf(id)
-  if (targetIdx < 0)
-    return []
-
-  const dims = index.dims
-  const limit = Math.min(options.limit ?? 12, count - 1)
-  const minScore = options.minScore ?? -Infinity
-  const filterIds = options.filterIds
-  const scores = new Float32Array(count)
-  scores.fill(-Infinity)
-
-  if (index.algorithm === 'dhash') {
-    const vecs = index.vectors as Uint8Array
-    const qBase = targetIdx * dims
-    const invBits = 1 / (dims * 8)
-
-    for (let i = 0; i < count; i++) {
-      if (i === targetIdx)
-        continue
-      if (filterIds && !filterIds.has(index.ids[i]))
-        continue
-      const base = i * dims
-      let diff = 0
-      for (let j = 0; j < dims; j++)
-        diff += POPCOUNT_BYTE[vecs[qBase + j] ^ vecs[base + j]]
-      scores[i] = 1 - diff * invBits
-    }
-    return selectTopK(index.ids, scores, limit, minScore)
-  }
-
-  const vecs = index.vectors as Int8Array
-  const norms = index.norms!
-  const qNorm = norms[targetIdx]
-  if (qNorm < 1e-8)
-    return []
-  const qBase = targetIdx * dims
-
-  for (let i = 0; i < count; i++) {
-    if (i === targetIdx)
-      continue
-    if (filterIds && !filterIds.has(index.ids[i]))
-      continue
-    const norm = norms[i]
-    if (norm < 1e-8)
-      continue
-    const base = i * dims
-    let dot = 0
-    for (let j = 0; j < dims; j++)
-      dot += vecs[qBase + j] * vecs[base + j]
-    scores[i] = ((dot / (qNorm * norm)) + 1) * 0.5
-  }
-
-  return selectTopK(index.ids, scores, limit, minScore)
+  return matchPrepared(indexOrIndexes, query, {
+    limit: options.limit ?? 12,
+    minScore: options.minScore,
+    filterIds: options.filterIds,
+    excludeIds: options.excludeIds,
+    excludeSelfId: id,
+  })
 }
 
 /**
- * Match freehand user strokes against a SketchIndex.
+ * Match freehand user strokes against one or more SketchIndexes.
  */
 export function matchStrokes(
-  index: SketchIndex,
+  indexOrIndexes: SketchIndex | readonly SketchIndex[],
   strokes: readonly Stroke[],
   options: MatchOptions = {},
 ): SketchMatch[] {
-  if (!strokes.length || !strokes.some(s => s.points.length > 0))
+  const algorithm = getAlgorithmFromTarget(indexOrIndexes)
+  if (!algorithm)
     return []
-  const bmp = rasterizeStrokes(strokes, 32)
-  return matchBitmap(index, bmp, options)
+  const query = prepareStrokeQuery(strokes, algorithm, {
+    mirror: options.mirror,
+    rotate: options.rotate,
+  })
+  if (!query)
+    return []
+  return matchPrepared(indexOrIndexes, query, options)
 }
 
 /**
- * Match an SVG icon against a SketchIndex (for "find visually similar icons").
+ * Match an SVG icon against one or more SketchIndexes (for "find visually similar icons").
  */
 export function matchIcon(
-  index: SketchIndex,
+  indexOrIndexes: SketchIndex | readonly SketchIndex[],
   icon: IconSvgInput,
   options: MatchOptions = {},
 ): SketchMatch[] {
-  const bmp = rasterizeIconSvg(icon, 32)
-  return matchBitmap(index, bmp, options)
+  const algorithm = getAlgorithmFromTarget(indexOrIndexes)
+  if (!algorithm)
+    return []
+  const query = prepareIconQuery(icon, algorithm, {
+    mirror: options.mirror,
+    rotate: options.rotate,
+  })
+  return matchPrepared(indexOrIndexes, query, options)
+}
+
+/**
+ * Create a new SketchIndex keeping only icons where `predicate(id, i)` returns true.
+ */
+export function filterIndex(
+  index: SketchIndex,
+  predicate: (id: string, idx: number) => boolean,
+): SketchIndex {
+  const keptIndices: number[] = []
+  for (let i = 0; i < index.ids.length; i++) {
+    if (predicate(index.ids[i], i))
+      keptIndices.push(i)
+  }
+
+  if (keptIndices.length === index.ids.length)
+    return index
+
+  const { dims, algorithm } = index
+  const ids = keptIndices.map(i => index.ids[i])
+
+  if (index.vectors instanceof Uint8Array) {
+    const vectors = new Uint8Array(keptIndices.length * dims)
+    for (let k = 0; k < keptIndices.length; k++) {
+      const src = keptIndices[k] * dims
+      vectors.set(index.vectors.subarray(src, src + dims), k * dims)
+    }
+    return { algorithm, dims, ids, vectors }
+  }
+
+  const vectors = new Int8Array(keptIndices.length * dims)
+  const norms = index.norms
+    ? new Float32Array(keptIndices.length)
+    : undefined
+  for (let k = 0; k < keptIndices.length; k++) {
+    const srcIdx = keptIndices[k]
+    const src = srcIdx * dims
+    vectors.set(index.vectors.subarray(src, src + dims), k * dims)
+    if (norms && index.norms)
+      norms[k] = index.norms[srcIdx]
+  }
+  return { algorithm, dims, ids, vectors, norms }
 }
 
 /**
@@ -347,15 +789,15 @@ export function mergeIndexes(indexes: readonly SketchIndex[]): SketchIndex {
     totalCount += idx.ids.length
   }
 
-  const ids: string[] = []
+  const ids: string[] = Array.from({ length: totalCount })
   if (algorithm === 'dhash') {
     const vectors = new Uint8Array(totalCount * dims)
-    let offset = 0
+    let idOffset = 0
     for (const idx of indexes) {
-      for (const id of idx.ids)
-        ids.push(id)
-      vectors.set(idx.vectors as Uint8Array, offset)
-      offset += idx.ids.length * dims
+      for (let i = 0; i < idx.ids.length; i++)
+        ids[idOffset + i] = idx.ids[i]
+      vectors.set(idx.vectors as Uint8Array, idOffset * dims)
+      idOffset += idx.ids.length
     }
     return { algorithm, dims, ids, vectors }
   }
@@ -364,8 +806,8 @@ export function mergeIndexes(indexes: readonly SketchIndex[]): SketchIndex {
   const norms = new Float32Array(totalCount)
   let iconOffset = 0
   for (const idx of indexes) {
-    for (const id of idx.ids)
-      ids.push(id)
+    for (let i = 0; i < idx.ids.length; i++)
+      ids[iconOffset + i] = idx.ids[i]
     vectors.set(idx.vectors as Int8Array, iconOffset * dims)
     if (idx.norms)
       norms.set(idx.norms, iconOffset)
