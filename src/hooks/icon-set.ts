@@ -17,7 +17,6 @@ export interface IconSetContext {
   sketchQuery: Ref<string>
   sketchWrap: Ref<SketchWrapSpacer>
   canWrapIcons: ComputedRef<boolean>
-  isHome: ComputedRef<boolean>
   select: (icon: string, event?: MouseEvent) => void
   loadMore: (step?: number) => void
 }

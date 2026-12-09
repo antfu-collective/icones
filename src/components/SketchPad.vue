@@ -17,7 +17,7 @@ const COMPACT_SIZE = 180
 const EXPANDED_SIZE = 300
 const MATCH_LIMIT = 150
 
-const { collectionId, sketchMatches, sketchQuery, sketchWrap, canWrapIcons, isHome } = inject(IconSetKey)!
+const { collectionId, sketchMatches, sketchQuery, sketchWrap, canWrapIcons } = inject(IconSetKey)!
 
 const boxRef = ref<HTMLElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
@@ -92,11 +92,12 @@ function updateWrapSpacer() {
   }
   const boxRect = boxRef.value.getBoundingClientRect()
   const gridRect = grid.getBoundingClientRect()
+  const scroller = grid.closest<HTMLElement>('[data-slot="collection-scroller"]')
   const gridStyle = getComputedStyle(grid)
   const padRight = Number.parseFloat(gridStyle.paddingRight) || 0
   const padTop = Number.parseFloat(gridStyle.paddingTop) || 0
   const contentRight = gridRect.right - padRight
-  const contentTop = gridRect.top + padTop
+  const contentTop = gridRect.top + (scroller?.scrollTop ?? 0) + padTop
 
   const overlapHeight = Math.max(0, Math.ceil(boxRect.bottom - contentTop + 12))
   const overlapWidth = Math.max(0, Math.ceil(contentRight - boxRect.left + 12))
@@ -465,6 +466,9 @@ onMounted(() => {
     const main = boxRef.value?.closest('[data-slot="collection-main"]')
     if (main)
       resizeObserver.observe(main)
+    const topMain = main?.querySelector('[data-slot="collection-top-main"]')
+    if (topMain)
+      resizeObserver.observe(topMain)
     if (boxRef.value)
       resizeObserver.observe(boxRef.value)
   }
@@ -489,7 +493,6 @@ onUnmounted(() => {
       :class="{
         'sketch-box-floating': isFloatingWrap,
         'sketch-box-expanded': expanded,
-        'sketch-box-home': isHome,
       }"
       :data-sketch-expanded="expanded ? '' : undefined"
       :style="{ width: `${canvasSize}px`, height: `${canvasSize}px` }"
@@ -567,32 +570,22 @@ onUnmounted(() => {
 
 .sketch-box {
   position: relative;
-  border: 1px solid color-mix(in srgb, var(--k-line) 125%, transparent);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--k-raised) 80%, transparent);
-  backdrop-filter: blur(20px) saturate(165%);
+  border: 1px solid var(--k-line);
+  border-radius: var(--k-radius);
+  background: color-mix(in srgb, var(--k-raised) 82%, transparent);
+  backdrop-filter: blur(16px) saturate(160%);
   color: var(--k-fg);
   overflow: hidden;
   transition:
     width 0.15s ease,
     height 0.15s ease,
-    border-color 0.15s,
-    box-shadow 0.15s;
+    border-color 0.15s;
 
   @media (min-width: 768px) {
-    border: 1px solid color-mix(in srgb, var(--k-line) 130%, transparent);
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--k-raised) 76%, transparent);
-    backdrop-filter: blur(22px) saturate(170%);
-    box-shadow:
-      0 14px 36px -12px rgb(0 0 0 / 28%),
-      0 2px 8px -2px rgb(0 0 0 / 12%),
-      inset 0 1px 0 color-mix(in srgb, var(--k-fg) 7%, transparent);
+    border-top: 0;
+    border-right: 0;
+    border-radius: 0 0 0 var(--k-radius);
   }
-}
-
-.sketch-box-home {
-  /* Matches the unified desktop floating glass sketch box */
 }
 
 .sketch-box-floating {
@@ -602,8 +595,7 @@ onUnmounted(() => {
   z-index: 15;
 }
 
-.sketch-box-floating.sketch-box-expanded,
-.sketch-box-home.sketch-box-expanded {
+.sketch-box-floating.sketch-box-expanded {
   border-color: color-mix(in srgb, var(--k-accent) 55%, var(--k-line));
 }
 

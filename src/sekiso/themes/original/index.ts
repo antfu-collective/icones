@@ -39,6 +39,7 @@ export default defineTheme({
     'collection-menu-option': '',
     'detail-color-text': '',
     'detail-manager-name': '',
+    'drawer-list': '',
     'help': '',
     'shared-bag-icons': '',
     'progress-message': '',
