@@ -1,13 +1,13 @@
 import { defineBehavior, link, option, port } from '@sekiso/core/behavior'
 import { createDraft } from './draft'
 
-/** A row of the sidebar: an icon set, or `all` and `recent`. */
+/** A row of the sidebar: an icon set, or `all`, `favorited` and `recent`. */
 export interface DrawerItem {
   id: string
   name: string
   special: boolean
   hidden?: boolean
-  /** The icons it has, or for `all` the sets. */
+  /** The icons it has, or for `all` and `favorited` the sets. */
   count: number
 }
 

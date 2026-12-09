@@ -12,7 +12,7 @@ export interface FilterOption {
 export interface CollectionView {
   id: string
   name: string
-  /** `all` and `recent` hold icons of every set. */
+  /** `all`, `favorited` and `recent` hold icons across sets. */
   special: boolean
   /** The set is deprecated. */
   hidden?: boolean

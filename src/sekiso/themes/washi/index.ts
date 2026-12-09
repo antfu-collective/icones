@@ -46,6 +46,8 @@ export default defineTheme({
     'clear': 'i-ph-x-light',
     'help': 'i-ph-question-light',
     'search-all': 'i-ph-arrow-bend-down-right-light',
+    'all': 'i-ph-squares-four-light',
+    'recent': 'i-ph-clock-counter-clockwise-light',
     'star': 'i-ph-flower-lotus-light',
     'starred': 'i-ph-flower-lotus-fill',
     'remove': 'i-ph-trash-light',

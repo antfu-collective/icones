@@ -1,4 +1,5 @@
 <script setup lang='ts'>
+import { specialTabs } from '../../data'
 import { pushRecentCollection, setCurrentCollection } from '../../store'
 
 const props = defineProps<{
@@ -14,7 +15,8 @@ watch(
 onUnmounted(() => setCurrentCollection(''))
 
 onMounted(() => {
-  pushRecentCollection(props.id)
+  if (!specialTabs.includes(props.id))
+    pushRecentCollection(props.id)
 })
 </script>
 

@@ -2,6 +2,7 @@ import type { CollectionMeta } from '../src/data'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ALL_VARIANT_ORDER,
+  buildFavoritedCollection,
   getAllCollectionCategories,
   getAllCollectionVariants,
   pickAllCategoryPreviewIcon,
@@ -197,6 +198,115 @@ describe('getAllCollectionVariants', () => {
       variant: 'Pixel',
     })
     expect(ui24Homes.icons).toEqual(['pixelarticons:home'])
+  })
+
+  it('builds a virtual favorited collection with prefixed icons, set categories, and universal variants', () => {
+    const subset = sampleCollections.filter(c => c.id === 'lucide' || c.id === 'pixelarticons')
+    const fav = buildFavoritedCollection(subset)
+    expect(fav.id).toBe('favorited')
+    expect(fav.name).toBe('Favorited')
+    expect(fav.icons).toEqual([
+      'lucide:home',
+      'lucide:bold',
+      'lucide:chart-line',
+      'pixelarticons:heart',
+      'pixelarticons:home',
+    ])
+    expect(Object.keys(fav.categories || {})).toEqual(['Lucide', 'Pixelarticons'])
+    expect(fav.categories?.Lucide).toEqual(['lucide:home', 'lucide:bold', 'lucide:chart-line'])
+    expect(Object.keys(fav.variants || {})).toEqual(['Line', 'Pixel'])
+    expect(fav.variants?.Pixel).toEqual(['pixelarticons:heart', 'pixelarticons:home'])
+  })
+
+  it('searches only favorited collections in WebMCP searchIcons when collection is "favorited"', async () => {
+    vi.resetModules()
+    const storage = new Map<string, string>()
+    const localStorage = {
+      get length() { return storage.size },
+      clear: () => storage.clear(),
+      getItem: (key: string) => storage.get(key) ?? null,
+      key: (index: number) => Array.from(storage.keys())[index] ?? null,
+      removeItem: (key: string) => storage.delete(key),
+      setItem: (key: string, value: string) => storage.set(key, String(value)),
+    }
+    vi.stubGlobal('Storage', class {})
+    vi.stubGlobal('localStorage', localStorage)
+    vi.stubGlobal('location', {
+      protocol: 'https:',
+      origin: 'https://icones.js.org',
+      href: 'https://icones.js.org/',
+    })
+    vi.stubGlobal('window', {
+      localStorage,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      matchMedia: vi.fn(() => ({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    })
+    vi.stubGlobal('document', {
+      createElement: vi.fn(() => ({})),
+      documentElement: {
+        classList: {
+          toggle: vi.fn(),
+        },
+        setAttribute: vi.fn(),
+      },
+    })
+    const metaById = new Map(sampleCollections.map(c => [c.id, c]))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const match = /\/collections\/([^/]+)-meta\.json$/.exec(url)
+      if (match) {
+        const found = metaById.get(match[1])
+        return {
+          json: async () => found
+            ? {
+                ...found,
+                icons: [...found.icons],
+              }
+            : null,
+        }
+      }
+      return {
+        json: async () => sampleCollections,
+      }
+    }))
+
+    const { favoritedCollectionIds } = await import('../src/store/localstorage')
+    const { searchIcons } = await import('../src/utils/agent-tools')
+
+    favoritedCollectionIds.value = []
+    const emptyFav = await searchIcons({
+      query: 'home',
+      collection: 'favorited',
+    })
+    expect(emptyFav.icons).toEqual([])
+
+    favoritedCollectionIds.value = ['lucide', 'pixelarticons']
+    const favHomes = await searchIcons({
+      query: 'home',
+      collection: 'favorited',
+    })
+    expect(favHomes.icons).toContain('lucide:home')
+    expect(favHomes.icons).toContain('pixelarticons:home')
+    expect(favHomes.icons).not.toContain('material-symbols:home')
+    expect(favHomes.icons).not.toContain('fluent-color:home-24')
+
+    const favLucideHomes = await searchIcons({
+      query: 'home',
+      collection: 'favorited',
+      category: 'Lucide',
+    })
+    expect(favLucideHomes.icons).toEqual(['lucide:home'])
+
+    const favPixelHomes = await searchIcons({
+      query: 'home',
+      collection: 'favorited',
+      variant: 'Pixel',
+    })
+    expect(favPixelHomes.icons).toEqual(['pixelarticons:home'])
   })
 
   it('omits empty variations', () => {

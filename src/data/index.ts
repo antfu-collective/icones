@@ -13,7 +13,7 @@ import { inProgress, progressMessage } from '../store/progress'
 import infoJSON from './collections-info.json'
 import { getVariantCategories } from './variant-category'
 
-export const specialTabs = ['all', 'recent']
+export const specialTabs = ['all', 'favorited', 'recent']
 
 export type PresentType = 'favorite' | 'recent' | 'normal'
 

@@ -57,6 +57,8 @@ export default defineTheme({
     'clear': 'i-carbon-close',
     'help': 'i-carbon-help',
     'search-all': 'i-carbon-direction-right-01',
+    'all': 'i-carbon-apps',
+    'recent': 'i-carbon-recently-viewed',
     'star': 'i-carbon-star',
     'starred': 'i-carbon-star-filled',
     'remove': 'i-carbon-delete',

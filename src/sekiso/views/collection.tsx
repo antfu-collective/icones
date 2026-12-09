@@ -109,9 +109,22 @@ export const collectionSearchView = defineView(collection, {
   </s.Search>
 ))
 
+function specialCollectionIcon(id: string) {
+  if (id === 'all')
+    return 'all' as const
+  if (id === 'favorited')
+    return 'star' as const
+  if (id === 'recent')
+    return 'recent' as const
+  return undefined
+}
+
 /** The page of an icon set: the sidebar, the details and filters, and the icons. */
 export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state, t }, s) => {
   const set = state.collection
+  const titleIcon = set?.special
+    ? specialCollectionIcon(set.id)
+    : undefined
   return (
     <s.Root data={{ collapsed: state.drawerCollapsed, mode: state.mode, resizing: state.resizing }} vars={{ 'drawer-width': `${state.drawerWidth}px` }}>
       <Embed view={drawerView} />
@@ -127,6 +140,7 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                 </s.DrawerToggle>
                 <s.Intro>
                   <s.Title>
+                    {titleIcon && <Icon name={titleIcon} />}
                     <s.Name>{set.name}</s.Name>
                     <s.Links>
                       {set.hidden && (

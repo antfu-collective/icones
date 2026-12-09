@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import type { Stroke } from '../sketch-match'
 import type { SketchIndexSource, SketchLoadProgress } from '../utils/sketch-search'
+import { enabledCollections } from '../data'
 import { IconSetKey } from '../hooks'
 import { matchStrokes } from '../sketch-match'
-import { isDark, recentIconIds, sketchAlgorithm, themeName } from '../store'
+import { isDark, isFavoritedCollection, recentIconIds, sketchAlgorithm, themeName } from '../store'
 import {
   getCollectionSketchIndex,
   loadAllSketchIndex,
+  loadFavoriteSketchIndex,
   loadRecentSketchIndex,
 } from '../utils/sketch-search'
 
@@ -46,7 +48,16 @@ const anchorHeight = computed(() => isFloatingWrap.value
 const hasStrokes = computed(() => strokes.value.length > 0 || Boolean(activeStroke.value))
 const canUndo = computed(() => strokes.value.length > 0)
 const canRedo = computed(() => redoStack.value.length > 0)
-const currentScopeKey = computed(() => `${collectionId.value}:${sketchAlgorithm.value}`)
+const favoritedEnabledIds = computed(() =>
+  enabledCollections.value
+    .filter(c => isFavoritedCollection(c.id))
+    .map(c => c.id),
+)
+const currentScopeKey = computed(() => {
+  if (collectionId.value === 'favorited')
+    return `favorited:${favoritedEnabledIds.value.join(',')}:${sketchAlgorithm.value}`
+  return `${collectionId.value}:${sketchAlgorithm.value}`
+})
 
 const statusText = computed(() => {
   if (indexError.value)
@@ -309,6 +320,21 @@ async function loadIndexForCurrentScope() {
       if (!signal.aborted && merged)
         currentIndex.value = merged
     }
+    else if (id === 'favorited') {
+      const merged = await loadFavoriteSketchIndex(favoritedEnabledIds.value, sketchAlgorithm.value, {
+        signal,
+        onUpdate: (idx, p) => {
+          if (signal.aborted)
+            return
+          currentIndex.value = idx
+          progress.value = p
+          if (hasStrokes.value)
+            runMatch()
+        },
+      })
+      if (!signal.aborted && merged)
+        currentIndex.value = merged
+    }
     else if (id === 'recent') {
       const idx = await loadRecentSketchIndex(recentIconIds.value, sketchAlgorithm.value, signal)
       if (!signal.aborted)
@@ -343,7 +369,7 @@ async function loadIndexForCurrentScope() {
   }
 }
 
-watch([collectionId, sketchAlgorithm], () => {
+watch(currentScopeKey, () => {
   loadController?.abort()
   currentIndex.value = null
   loadedScopeKey.value = ''

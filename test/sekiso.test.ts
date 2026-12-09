@@ -97,6 +97,7 @@ describe('drawer behavior (headless)', () => {
   it('preserves search and closed draw mode in collection links', () => {
     expect(drawerHref('lucide', '', true)).toBe('/collection/lucide')
     expect(drawerHref('lucide', 'arrow', true)).toBe('/collection/lucide?s=arrow')
+    expect(drawerHref('favorited', 'home', true)).toBe('/collection/favorited?s=home')
     expect(drawerHref('lucide', '', false)).toBe('/collection/lucide?draw=0')
     expect(drawerHref('lucide', 'arrow', false)).toBe('/collection/lucide?s=arrow&draw=0')
   })

@@ -2,16 +2,17 @@ import type { CollectionMeta } from '../data'
 import {
   collections,
   downloadAndInstall,
+  enabledCollections,
   getCollectionMeta,
   getFullMeta,
   isInstalled,
   isMetaLoaded,
   tryInstallFromLocal,
 } from '../data'
-import { getAllCollectionCategories, getAllCollectionVariants } from '../data/all-filters'
+import { buildFavoritedCollection, getAllCollectionCategories, getAllCollectionVariants } from '../data/all-filters'
 import { isLocalMode } from '../env'
 import { useSearch } from '../hooks'
-import { isExcludedCollection, recentIconIds } from './localstorage'
+import { favoritedCollectionIds, isExcludedCollection, recentIconIds } from './localstorage'
 
 const currentCollectionId = ref('')
 const loaded = ref(false)
@@ -47,6 +48,34 @@ const allIconsCollection = computed((): CollectionMeta | null => {
 watch(allIconsCollection, (value) => {
   if (currentCollectionId.value === 'all' && value)
     collection.value = value
+})
+
+const favoritedEnabledIds = computed(() => {
+  const index = new Map(favoritedCollectionIds.value.map((id, i) => [id, i]))
+  return enabledCollections.value
+    .filter(c => index.has(c.id))
+    .sort((a, b) => index.get(b.id)! - index.get(a.id)!)
+    .map(c => c.id)
+})
+
+let favoritedRequestId = 0
+
+async function refreshFavoritedCollection() {
+  const requestId = ++favoritedRequestId
+  const ids = favoritedEnabledIds.value
+  const metas = (await Promise.all(
+    ids.map(id => getCollectionMeta(id).catch(() => null)),
+  )).filter((meta): meta is CollectionMeta => Boolean(meta))
+  if (currentCollectionId.value !== 'favorited' || requestId !== favoritedRequestId)
+    return collection.value
+  collection.value = buildFavoritedCollection(metas)
+  loaded.value = true
+  return collection.value
+}
+
+watch(favoritedEnabledIds, () => {
+  if (currentCollectionId.value === 'favorited')
+    void refreshFavoritedCollection()
 })
 
 const recentIconsCollection = computed((): CollectionMeta => ({
@@ -93,6 +122,9 @@ export async function setCurrentCollection(id: string) {
       return collection.value
     collection.value = allIconsCollection.value
     loaded.value = true
+  }
+  else if (id === 'favorited') {
+    await refreshFavoritedCollection()
   }
   else if (id === 'recent') {
     collection.value = recentIconsCollection.value

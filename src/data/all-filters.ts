@@ -323,6 +323,26 @@ export function getAllCollectionVariants(
 }
 
 /**
+ * Build the virtual `/collection/favorited` meta from the loaded favorited collections.
+ */
+export function buildFavoritedCollection(metas: readonly CollectionMeta[]): CollectionMeta {
+  return {
+    id: 'favorited',
+    name: 'Favorited',
+    icons: metas.flatMap(c => c.icons.map(i => `${c.id}:${i}`)),
+    categories: Object.fromEntries(
+      metas
+        .filter(c => c.icons.length > 0)
+        .map(c => [
+          c.name,
+          c.icons.map(i => `${c.id}:${i}`),
+        ]),
+    ),
+    variants: getAllCollectionVariants(metas),
+  }
+}
+
+/**
  * Pick one representative icon for a category pill inside a single collection (or `recent`).
  */
 export function pickCategoryPreviewIcon(

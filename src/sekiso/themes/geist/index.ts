@@ -49,6 +49,8 @@ export default defineTheme({
     'clear': 'i-lucide-x',
     'help': 'i-lucide-circle-help',
     'search-all': 'i-lucide-corner-down-right',
+    'all': 'i-lucide-layout-grid',
+    'recent': 'i-lucide-rotate-ccw-clock',
     'star': 'i-lucide-star',
     'starred': 'i-ph-star-fill',
     'remove': 'i-lucide-trash-2',
