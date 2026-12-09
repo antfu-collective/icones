@@ -361,6 +361,7 @@ const drawerOptions = computed(() => ({
   current: isHome.value
     ? ''
     : route.path.split('/').slice(-1)[0],
+  isHome: isHome.value,
   search: categorySearch.value,
   favorites: favoritedCollectionIds.value,
   query: (route.query.s as string) || '',

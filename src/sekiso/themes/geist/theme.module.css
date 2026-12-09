@@ -497,6 +497,8 @@
 }
 
 .drawer-top {
+  display: flex;
+  flex-direction: column;
   padding-bottom: 8px;
 }
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bag } from '../src/sekiso/behavior/bag'
 import { collection, DRAWER_WIDTH } from '../src/sekiso/behavior/collection'
 import { detail } from '../src/sekiso/behavior/detail'
-import { drawerHref } from '../src/sekiso/behavior/drawer'
+import { drawer, drawerHref } from '../src/sekiso/behavior/drawer'
 import { home, searchAllHref } from '../src/sekiso/behavior/home'
 import { settings } from '../src/sekiso/behavior/settings'
 
@@ -88,6 +88,14 @@ describe('drawer behavior (headless)', () => {
     expect(drawerHref('lucide', 'arrow', true)).toBe('/collection/lucide?s=arrow')
     expect(drawerHref('lucide', '', false)).toBe('/collection/lucide?draw=0')
     expect(drawerHref('lucide', 'arrow', false)).toBe('/collection/lucide?s=arrow&draw=0')
+  })
+
+  it('hides the back button on the home page', () => {
+    const onHome = drawer({ id: 'drawer-home', isHome: true })
+    expect(drawer.slots.back.present?.(onHome.get(), onHome.part('back', { label: 'Back' }))).toBe(false)
+
+    const onCollection = drawer({ id: 'drawer-collection', isHome: false })
+    expect(drawer.slots.back.present?.(onCollection.get(), onCollection.part('back', { label: 'Back' }))).toBe(true)
   })
 })
 
