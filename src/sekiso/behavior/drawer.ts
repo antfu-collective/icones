@@ -11,12 +11,14 @@ export interface DrawerItem {
   count: number
 }
 
-export function drawerHref(id: string, query: string, draw = true): string {
+export function drawerHref(id: string, query: string, draw: boolean | string = true): string {
   const params = new URLSearchParams()
   if (query)
     params.set('s', query)
-  if (!draw)
+  if (draw === false)
     params.set('draw', '0')
+  else if (typeof draw === 'string' && draw)
+    params.set('draw', draw)
   const qs = params.toString()
   return qs
     ? `/collection/${id}?${qs}`
@@ -35,8 +37,8 @@ export const drawer = defineBehavior({
     favorites: [] as readonly string[],
     /** The search of icons, kept when another set opens. */
     query: '',
-    /** Whether draw-to-search is open, kept when another set opens. */
-    draw: true,
+    /** Draw-to-search state kept when another set opens: open, closed (`false`), or an encoded drawing. */
+    draw: true as boolean | string,
   },
   options: {
     /** The search of icon sets. The field follows it, ahead of it while the typing goes on. */

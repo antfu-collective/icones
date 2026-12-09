@@ -12,6 +12,7 @@ import { getBagShareUrl } from './bag'
 import { resolveCollectionLinks } from './collection-links'
 import { getIconSnippet, SnippetMap } from './icons'
 import { predictWords } from './predict'
+import { encodeSketchStrokes, normalizeStrokesToUnit } from './sketch-query'
 import { findSimilarIcons, getCollectionSketchIndex, loadAllSketchIndex } from './sketch-search'
 
 /**
@@ -549,6 +550,10 @@ export function createAgentTools(router: Router): AgentTool[] {
           : 'hybrid') as SketchAlgorithm
         const maxResults = clampLimit(limit, 20)
         const target = String(collection || 'all')
+        const encoded = encodeSketchStrokes(normalizeStrokesToUnit(parsedStrokes))
+        const shareUrl = encoded
+          ? `${location.origin}/collection/${target}?draw=${encoded}`
+          : undefined
 
         if (target === 'all') {
           const index = await loadAllSketchIndex(algo, {
@@ -561,7 +566,12 @@ export function createAgentTools(router: Router): AgentTool[] {
                 rotate: Boolean(rotate),
               })
             : []
-          return { collection: 'all', algorithm: algo, matches }
+          return {
+            collection: 'all',
+            algorithm: algo,
+            matches,
+            shareUrl,
+          }
         }
 
         findCollection(target)
@@ -572,7 +582,12 @@ export function createAgentTools(router: Router): AgentTool[] {
           rotate: Boolean(rotate),
         })
           .map(m => ({ id: `${target}:${m.id}`, score: m.score }))
-        return { collection: target, algorithm: algo, matches }
+        return {
+          collection: target,
+          algorithm: algo,
+          matches,
+          shareUrl,
+        }
       },
     },
     {
