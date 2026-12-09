@@ -518,6 +518,11 @@
   border-width: 1px;
   border-radius: var(--k-radius);
   background: var(--k-raised);
+
+  &:first-child {
+    height: 36px;
+    margin-top: 14px;
+  }
 }
 
 .drawer-list {
@@ -582,20 +587,25 @@
 /* The page of a set: a project header, then tabs of filters */
 .collection-main {
   @media (min-width: 768px) {
-    padding-top: 32px;
+    padding-top: 0;
   }
 }
 
 .collection-header {
   align-items: center;
-  padding-bottom: 20px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--k-line);
+
+  @media (min-width: 768px) {
+    height: 64px;
+    padding: 0 24px;
+  }
 }
 
 .collection-title {
-  font-size: 1.75rem;
+  font-size: 1.25rem;
   font-weight: 600;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
 }
 
 .collection-credits {
@@ -604,7 +614,7 @@
   font-family: var(--k-font-mono);
   font-size: 0.75rem;
 
-  & > * + *::before {
+  & > :not(:empty) + :not(:empty)::before {
     content: '·';
     margin-right: 8px;
   }
@@ -622,13 +632,13 @@
 
 .collection-top-bar {
   @media (min-width: 768px) {
-    padding: 0 32px;
+    padding: 16px 32px 0;
   }
 }
 
 .collection-sketch-panel {
   @media (min-width: 768px) {
-    margin: -32px -32px 0 0;
+    margin: -16px -32px 0 0;
   }
 }
 

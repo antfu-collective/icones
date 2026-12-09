@@ -965,8 +965,7 @@
 }
 
 .collection-drawer-toggle {
-  align-self: flex-start;
-  height: 1.875rem;
+  align-self: center;
   margin: 0;
   font-size: 1.25rem;
 
@@ -985,9 +984,10 @@
   padding-top: 12px;
 
   @media (min-width: 768px) {
+    gap: 0;
     max-height: 100%;
     overflow: hidden;
-    padding-top: 20px;
+    padding-top: 0;
   }
 
   & > * {
@@ -1003,7 +1003,7 @@
 
   @media (min-width: 768px) {
     gap: 16px;
-    padding: 0 32px;
+    padding: 16px 32px 0;
   }
 
   @media (max-width: 767.9px) {
@@ -1023,8 +1023,17 @@
 
 .collection-header {
   display: flex;
+  align-items: flex-start;
   gap: 8px;
-  padding: 0;
+  padding: 0 16px;
+
+  @media (min-width: 768px) {
+    align-items: center;
+    gap: 12px;
+    height: 52px;
+    padding: 0 24px 0 16px;
+    border-bottom: 1px solid var(--k-line);
+  }
 }
 
 .collection-intro {
@@ -1032,13 +1041,18 @@
   min-width: 0;
 
   @media (min-width: 768px) {
-    padding: 0 8px;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 0;
   }
 }
 
 .collection-title {
   display: flex;
+  flex: 0 1 auto;
   align-items: center;
+  min-width: 0;
   font-size: 1.25rem;
   user-select: none;
 }
@@ -1068,7 +1082,17 @@
   column-gap: 8px;
 
   @media (min-width: 768px) {
-    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: baseline;
+    column-gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+
+    & > :not(:empty) + :not(:empty)::before {
+      content: '·';
+      margin-right: 6px;
+    }
   }
 
   & > * {
@@ -1082,6 +1106,10 @@
 
 .collection-actions {
   align-self: flex-start;
+
+  @media (min-width: 768px) {
+    align-self: center;
+  }
 }
 
 .collection-cached {
@@ -1200,7 +1228,7 @@
   margin: 0;
 
   @media (min-width: 768px) {
-    margin: -20px -32px 0 0;
+    margin: -16px -32px 0 0;
   }
 
   @media (max-width: 767.9px) {
@@ -1353,11 +1381,14 @@
 
 .drawer-bar {
   display: flex;
+  align-items: center;
+  height: 52px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--k-line);
 }
 
 .drawer-back {
-  padding: 12px 16px;
+  padding: 0;
   font-size: 1.25rem;
 }
 
@@ -1366,6 +1397,10 @@
   border-width: 0 0 1px;
   border-radius: 0;
   background: none;
+
+  &:first-child {
+    height: 52px;
+  }
 
   & input {
     font-size: 0.75rem;

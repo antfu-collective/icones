@@ -586,6 +586,8 @@
   }
 
   .collection-main {
+    gap: 8px;
+    padding-top: 20px;
     padding-left: 112px;
   }
 
@@ -597,6 +599,7 @@
     flex-direction: row;
     justify-content: space-between;
     width: 96px;
+    height: auto;
     padding: 28px 0 24px;
     border-right: 1px solid var(--k-line);
     border-bottom: 0;
@@ -604,6 +607,7 @@
   }
 
   .collection-intro {
+    display: block;
     padding: 0;
   }
 
@@ -620,6 +624,10 @@
     flex-direction: row;
     gap: 12px;
     margin-right: 6px;
+
+    & > :not(:empty) + :not(:empty)::before {
+      content: none;
+    }
   }
 
   .collection-links {
@@ -656,7 +664,12 @@
   }
 
   .collection-top-bar {
+    padding-top: 0;
     padding-left: 0;
+  }
+
+  .collection-sketch-panel {
+    margin: -20px -32px 0 0;
   }
 
   .collection-search[data-place='page'] {
