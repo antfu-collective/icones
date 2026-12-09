@@ -92,11 +92,12 @@ function updateWrapSpacer() {
   }
   const boxRect = boxRef.value.getBoundingClientRect()
   const gridRect = grid.getBoundingClientRect()
+  const scroller = grid.closest<HTMLElement>('[data-slot="collection-scroller"]')
   const gridStyle = getComputedStyle(grid)
   const padRight = Number.parseFloat(gridStyle.paddingRight) || 0
   const padTop = Number.parseFloat(gridStyle.paddingTop) || 0
   const contentRight = gridRect.right - padRight
-  const contentTop = gridRect.top + padTop
+  const contentTop = gridRect.top + (scroller?.scrollTop ?? 0) + padTop
 
   const overlapHeight = Math.max(0, Math.ceil(boxRect.bottom - contentTop + 12))
   const overlapWidth = Math.max(0, Math.ceil(contentRight - boxRect.left + 12))
@@ -465,6 +466,9 @@ onMounted(() => {
     const main = boxRef.value?.closest('[data-slot="collection-main"]')
     if (main)
       resizeObserver.observe(main)
+    const topMain = main?.querySelector('[data-slot="collection-top-main"]')
+    if (topMain)
+      resizeObserver.observe(topMain)
     if (boxRef.value)
       resizeObserver.observe(boxRef.value)
   }
@@ -490,6 +494,7 @@ onUnmounted(() => {
         'sketch-box-floating': isFloatingWrap,
         'sketch-box-expanded': expanded,
       }"
+      :data-sketch-expanded="expanded ? '' : undefined"
       :style="{ width: `${canvasSize}px`, height: `${canvasSize}px` }"
       role="region"
       aria-label="Draw to search icons"
@@ -567,7 +572,8 @@ onUnmounted(() => {
   position: relative;
   border: 1px solid var(--k-line);
   border-radius: var(--k-radius);
-  background: var(--k-raised);
+  background: color-mix(in srgb, var(--k-raised) 82%, transparent);
+  backdrop-filter: blur(16px) saturate(160%);
   color: var(--k-fg);
   overflow: hidden;
   transition:

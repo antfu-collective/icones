@@ -111,12 +111,15 @@ export const collectionSearchView = defineView(collection, {
 /** The page of an icon set: the sidebar, the details and filters, and the icons. */
 export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state, t }, s) => {
   const set = state.collection
+  const hasIcons = state.showIcons && !state.iconsLoading && state.total > 0
   return (
     <s.Root
       data={{
         'collapsed': state.drawerCollapsed,
         'mode': state.mode,
         'resizing': state.resizing,
+        'home': state.isHome,
+        'draw': state.drawOpen,
         'drawer-side': state.drawerSide,
         'detail-docked': state.detailDocked,
       }}
@@ -127,7 +130,7 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
       {state.loading && <s.Loading>{t('collection.loading')}</s.Loading>}
       {!state.loading && set && (
         <s.Main>
-          <s.TopBar data={{ draw: state.drawOpen }}>
+          <s.TopBar data={{ draw: state.drawOpen, home: state.isHome }}>
             <s.TopMain>
               <s.Header>
                 <s.DrawerToggle label={t('collection.toggleDrawer')}>
@@ -192,15 +195,17 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                   <s.DrawToggle label={t('collection.draw')}>
                     <Icon name="draw" />
                   </s.DrawToggle>
-                  <s.SizeBox>
-                    <s.SizeToggle label={t('collection.size')}>
-                      <Icon name="size" />
-                    </s.SizeToggle>
-                    <s.SizeMenu>
-                      <s.Size label={t('collection.size')} text={t('collection.sizeValue', { size: state.size })} />
-                      <s.SizeValue>{t('collection.sizeValue', { size: state.size })}</s.SizeValue>
-                    </s.SizeMenu>
-                  </s.SizeBox>
+                  {hasIcons && (
+                    <s.SizeBox>
+                      <s.SizeToggle label={t('collection.size')}>
+                        <Icon name="size" />
+                      </s.SizeToggle>
+                      <s.SizeMenu>
+                        <s.Size label={t('collection.size')} text={t('collection.sizeValue', { size: state.size })} />
+                        <s.SizeValue>{t('collection.sizeValue', { size: state.size })}</s.SizeValue>
+                      </s.SizeMenu>
+                    </s.SizeBox>
+                  )}
                   <s.Dark label={t('nav.dark')}>
                     <Icon name={state.dark ? 'dark' : 'light'} />
                   </s.Dark>
@@ -210,25 +215,27 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                   <s.Github label={t('nav.github')}>
                     <Icon name="github" />
                   </s.Github>
-                  <s.MenuBox>
-                    <Icon name="menu" />
-                    <s.Menu label={t('menu.title')}>
-                      <s.MenuGroup value="view" label={t('menu.view')}>
-                        <s.MenuOption value="grid">{t('menu.grid')}</s.MenuOption>
-                        <s.MenuOption value="list">{t('menu.list')}</s.MenuOption>
-                      </s.MenuGroup>
-                      <s.MenuGroup value="modes" label={t('menu.modes')}>
-                        <s.MenuOption value="select">{t('collection.mode.select')}</s.MenuOption>
-                        <s.MenuOption value="copy">{t('collection.mode.copy')}</s.MenuOption>
-                      </s.MenuGroup>
-                      <s.MenuGroup value="downloads" label={t('menu.downloads')}>
-                        <s.MenuOption value="cache">{t('menu.cache')}</s.MenuOption>
-                        <s.MenuOption value="download_iconfont">{t('menu.iconfont')}</s.MenuOption>
-                        <s.MenuOption value="download_svgs">{t('menu.svgs')}</s.MenuOption>
-                        <s.MenuOption value="download_json">{t('menu.json')}</s.MenuOption>
-                      </s.MenuGroup>
-                    </s.Menu>
-                  </s.MenuBox>
+                  {hasIcons && (
+                    <s.MenuBox>
+                      <Icon name="menu" />
+                      <s.Menu label={t('menu.title')}>
+                        <s.MenuGroup value="view" label={t('menu.view')}>
+                          <s.MenuOption value="grid">{t('menu.grid')}</s.MenuOption>
+                          <s.MenuOption value="list">{t('menu.list')}</s.MenuOption>
+                        </s.MenuGroup>
+                        <s.MenuGroup value="modes" label={t('menu.modes')}>
+                          <s.MenuOption value="select">{t('collection.mode.select')}</s.MenuOption>
+                          <s.MenuOption value="copy">{t('collection.mode.copy')}</s.MenuOption>
+                        </s.MenuGroup>
+                        <s.MenuGroup value="downloads" label={t('menu.downloads')}>
+                          <s.MenuOption value="cache">{t('menu.cache')}</s.MenuOption>
+                          <s.MenuOption value="download_iconfont">{t('menu.iconfont')}</s.MenuOption>
+                          <s.MenuOption value="download_svgs">{t('menu.svgs')}</s.MenuOption>
+                          <s.MenuOption value="download_json">{t('menu.json')}</s.MenuOption>
+                        </s.MenuGroup>
+                      </s.Menu>
+                    </s.MenuBox>
+                  )}
                 </s.Actions>
               </s.Header>
               {set.categories.length > 0 && (

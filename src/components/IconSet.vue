@@ -520,9 +520,52 @@ watch([isDrawerCollapsed, isDesktop], ([collapsed, desktop]) => {
   }
 }, { immediate: true })
 
+const layoutRef = ref<HTMLElement>()
+let topBarObserver: ResizeObserver | undefined
+
+function syncTopBarHeight() {
+  const root = layoutRef.value
+  if (!root)
+    return
+  const main = root.querySelector<HTMLElement>('[data-slot="collection-main"]')
+  const topMain = root.querySelector<HTMLElement>('[data-slot="collection-top-main"]')
+  if (!main || !topMain)
+    return
+  const height = Math.ceil(topMain.getBoundingClientRect().height)
+  if (height > 0)
+    main.style.setProperty('--top-bar-height', `${height}px`)
+}
+
+function observeTopBar() {
+  topBarObserver?.disconnect()
+  if (typeof ResizeObserver === 'undefined')
+    return
+  const topMain = layoutRef.value?.querySelector<HTMLElement>('[data-slot="collection-top-main"]')
+  if (!topMain)
+    return
+  syncTopBarHeight()
+  topBarObserver = new ResizeObserver(syncTopBarHeight)
+  topBarObserver.observe(topMain)
+}
+
+onMounted(observeTopBar)
+watch(
+  [
+    isHome,
+    isDesktop,
+    loading,
+    view,
+    drawOpen,
+  ],
+  () => {
+    nextTick(observeTopBar)
+  },
+)
+
 onBeforeUnmount(() => {
   if (drawerHydrateFrame !== undefined)
     cancelAnimationFrame(drawerHydrateFrame)
+  topBarObserver?.disconnect()
 })
 
 const visibleDrawerItems = computed((): DrawerItem[] => {
@@ -558,6 +601,7 @@ const drawerOptions = computed(() => ({
     <Scope :of="drawer" :options="drawerOptions">
       <WithNavbar>
         <div
+          ref="layoutRef"
           class="flex-auto flex min-h-0 min-w-0 md:of-hidden"
           :class="detailLayoutClass"
         >

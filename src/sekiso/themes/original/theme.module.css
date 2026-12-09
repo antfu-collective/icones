@@ -291,18 +291,10 @@
 }
 
 .home-section-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   display: flex;
   align-items: baseline;
   gap: 8px;
-  padding: 4px 8px;
-  background: var(--k-surface) var(--k-paper) fixed;
-
-  @media (max-width: 767.9px) {
-    top: var(--header-height);
-  }
+  padding: 6px 8px;
 }
 
 .home-cards {
@@ -360,10 +352,14 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  margin-left: -2px;
+  margin-left: 4px;
   font-size: 0.75rem;
   vertical-align: top;
-  opacity: 0.8;
+  opacity: 0.85;
+
+  & > [data-icon='starred'] {
+    color: var(--k-star);
+  }
 
   & > [data-icon='starred'] {
     color: var(--k-star);
@@ -422,40 +418,62 @@
 
 .home-card-actions {
   position: absolute;
-  top: -1px;
-  right: -1px;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
   display: flex;
   align-items: center;
-  overflow: hidden;
-  border-top-right-radius: var(--k-radius);
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--k-line);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--k-surface) 88%, transparent);
+  backdrop-filter: blur(10px) saturate(150%);
   opacity: 0;
   transition: opacity 0.15s;
 
   &:focus-within {
     opacity: 1;
   }
+
+  @media (hover: none) and (pointer: coarse) {
+    opacity: 1;
+  }
 }
 
 .home-favorite,
 .home-forget {
-  padding: 8px;
-  border: 1px solid var(--k-accent);
-  background: var(--k-surface);
-  color: inherit;
-  opacity: 0.64;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--k-muted);
+  opacity: 1;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
 
-  [data-hidden] & {
-    border-style: dashed;
+  &:hover {
+    background: color-mix(in srgb, var(--k-accent) 14%, transparent);
+    color: var(--k-accent);
   }
 }
 
 .home-favorite[aria-pressed='true'] {
   color: var(--k-star);
   opacity: 1;
+
+  &:hover {
+    background: color-mix(in srgb, var(--k-star) 16%, transparent);
+    color: var(--k-star);
+  }
 }
 
-.home-forget {
-  margin-left: -1px;
+.home-forget:hover {
+  background: color-mix(in srgb, var(--k-danger) 14%, transparent);
+  color: var(--k-danger);
 }
 
 .home-empty-text {
@@ -1389,12 +1407,13 @@
 }
 
 .collection-scroller {
-  padding-top: 8px;
+  padding-top: 0;
 
   /* The icons take the rest of the height, and scroll in it */
   @media (min-width: 768px) {
     flex: 1 1 0;
     min-height: 0;
+    padding-bottom: 24px;
     overflow-x: hidden;
     overflow-y: scroll;
   }
@@ -1417,21 +1436,13 @@
 }
 
 .collection-icons-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   display: flex;
   align-items: baseline;
   gap: 8px;
-  padding: 4px 16px;
-  background: var(--k-surface) var(--k-paper) fixed;
+  padding: 6px 16px;
 
   @media (min-width: 768px) {
-    padding: 4px 32px;
-  }
-
-  @media (max-width: 767.9px) {
-    top: var(--header-height);
+    padding: 6px 32px;
   }
 }
 
@@ -1446,6 +1457,162 @@
 
   @media (min-width: 768px) {
     padding: 0 20px;
+  }
+}
+
+/* Floating frosted-glass top UI on desktop so lists scroll underneath without scrollTop=0/max overlaps */
+@media (min-width: 768px) {
+  .collection {
+    & .collection-main {
+      container-type: inline-size;
+      container-name: collection-main;
+    }
+
+    & .collection-top-bar {
+      position: absolute;
+      top: 0;
+      right: 0;
+      left: 0;
+      z-index: 20;
+      pointer-events: none;
+    }
+
+    & .collection-top-main {
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--k-line);
+      background: color-mix(in srgb, var(--k-surface) 78%, transparent);
+      backdrop-filter: blur(16px) saturate(160%);
+      pointer-events: auto;
+    }
+
+    & .collection-sketch-panel {
+      pointer-events: auto;
+    }
+
+    &:not([data-home]) {
+      & .collection-header {
+        margin-bottom: 0;
+        border-bottom: 0;
+      }
+
+      & .collection-grid {
+        padding-top: calc(var(--top-bar-height, 108px) + 8px);
+      }
+    }
+
+    &:has([data-slot='collection-bag']) .collection-scroller {
+      padding-bottom: 84px;
+    }
+  }
+
+  .collection[data-home] {
+    & .collection-top-main {
+      display: grid;
+      grid-template-columns: auto minmax(max-content, 1fr) minmax(180px, 540px) minmax(max-content, 1fr);
+      align-items: center;
+      gap: 12px;
+      height: 52px;
+      padding: 0 16px;
+    }
+
+    & .collection-header {
+      display: contents;
+    }
+
+    & .collection-drawer-toggle {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    & .collection-intro {
+      grid-column: 2;
+      grid-row: 1;
+      justify-self: start;
+    }
+
+    & .collection-search[data-place='page'] {
+      grid-column: 3;
+      grid-row: 1;
+      width: 100%;
+      margin: 0;
+    }
+
+    & .collection-actions {
+      grid-column: 4;
+      grid-row: 1;
+      justify-self: end;
+    }
+
+    & .collection-collections-panel {
+      padding-top: calc(var(--top-bar-height, 52px) + 8px);
+    }
+
+    & .collection-icons-header:first-child {
+      margin-top: var(--top-bar-height, 52px);
+    }
+
+    &[data-draw] .home-section:first-child {
+      padding-right: calc(var(--sketch-width, 180px) + 24px);
+    }
+
+    &[data-draw]:has([data-sketch-expanded]) {
+      --sketch-width: 300px;
+    }
+  }
+
+  /* Compact two-row top bar when sidebar + top-right drawing panel narrow the main pane */
+  @container collection-main (max-width: 620px) {
+    .collection[data-home] .collection-top-main {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      row-gap: 8px;
+      height: auto;
+      padding: 10px 16px;
+    }
+
+    .collection[data-home] .collection-actions {
+      grid-column: 3;
+    }
+
+    .collection[data-home] .collection-search[data-place='page'] {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+  }
+
+  @container collection-main (max-width: 820px) {
+    .collection[data-home][data-draw] .collection-top-main {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      row-gap: 8px;
+      height: auto;
+      padding: 10px 16px;
+    }
+
+    .collection[data-home][data-draw] .collection-actions {
+      grid-column: 3;
+    }
+
+    .collection[data-home][data-draw] .collection-search[data-place='page'] {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+  }
+
+  @container collection-main (max-width: 960px) {
+    .collection[data-home][data-draw]:has([data-sketch-expanded]) .collection-top-main {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      row-gap: 8px;
+      height: auto;
+      padding: 10px 16px;
+    }
+
+    .collection[data-home][data-draw]:has([data-sketch-expanded]) .collection-actions {
+      grid-column: 3;
+    }
+
+    .collection[data-home][data-draw]:has([data-sketch-expanded]) .collection-search[data-place='page'] {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
   }
 }
 

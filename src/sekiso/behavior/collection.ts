@@ -28,6 +28,10 @@ export interface CollectionView {
 /** What a click on an icon does: open it, put it in the bag, or copy its name. */
 export type ActiveMode = 'normal' | 'select' | 'copy'
 
+function hasRenderedIcons(state: { showIcons: boolean, iconsLoading: boolean, total: number }): boolean {
+  return state.showIcons && !state.iconsLoading && state.total > 0
+}
+
 /** What the menu of the icon set can pack or store. */
 export type CollectionTask = 'cache' | 'iconfont' | 'svgs' | 'json'
 
@@ -282,6 +286,7 @@ export const collection = defineBehavior({
     }),
     'size-toggle': slot<{ label: string }>({
       props: { label: 'string' },
+      present: state => hasRenderedIcons(state),
       attrs: (state, part) => ({
         'data-tooltip': part.props.label,
         'aria-haspopup': 'true',
@@ -290,7 +295,7 @@ export const collection = defineBehavior({
       press: ({ api }) => api.toggleSize(),
     }),
     'size-menu': slot({
-      present: state => state.sizeOpen,
+      present: state => hasRenderedIcons(state) && state.sizeOpen,
       on: {
         keydown: (event, { api }) => {
           if ((event as KeyboardEvent).key !== 'Escape')
@@ -363,6 +368,7 @@ export const collection = defineBehavior({
     // A native select: the value is the way the icons show, and any other choice runs and goes back to it
     'menu': slot<{ label: string }>({
       props: { label: 'string' },
+      present: state => hasRenderedIcons(state),
       attrs: (state, part) => ({
         'value': state.list,
         'data-tooltip': part.props.label,
