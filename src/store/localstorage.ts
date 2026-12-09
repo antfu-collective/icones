@@ -37,10 +37,13 @@ export const drawerWidth = useStorage<number>('icones-drawer-width', 280)
 export const selectedPackageManager = useStorage<string>('icones-package-manager', 'pnpm')
 export const sketchAlgorithm = useStorage<SketchAlgorithm>('icones-sketch-algorithm', 'hybrid')
 
+export const DEPRECATED_CATEGORY = 'Deprecated / Unavailable'
+
+export const showDeprecated = useStorage<boolean>('icones-show-deprecated', false)
 export const excludedCollectionIds = useStorage<string[]>('icones-excluded-collections', [])
 export const excludedCategories = useStorage<string[]>('icones-excluded-categories', [
   'Archive / Unmaintained',
-  'Deprecated / Unavailable',
+  DEPRECATED_CATEGORY,
 ])
 
 export function getTransformedId(icon: string) {
@@ -51,12 +54,22 @@ export function isFavoritedCollection(id: string) {
   return favoritedCollectionIds.value.includes(id)
 }
 
+export function isDeprecatedCollection(collection: Pick<CollectionInfo, 'hidden' | 'category'>) {
+  return Boolean(collection.hidden || collection.category === DEPRECATED_CATEGORY)
+}
+
 export function isExcludedCollection(collection: CollectionInfo) {
-  return excludedCollectionIds.value.includes(collection.id) || excludedCategories.value.includes(collection.category || '')
+  if (isDeprecatedCollection(collection) && !showDeprecated.value)
+    return true
+  return excludedCollectionIds.value.includes(collection.id) || isExcludedCategory(collection.category)
 }
 
 export function isExcludedCategory(category: string | undefined) {
-  return category && excludedCategories.value.includes(category)
+  if (!category)
+    return false
+  if (category === DEPRECATED_CATEGORY)
+    return !showDeprecated.value
+  return excludedCategories.value.includes(category)
 }
 
 export function isRecentCollection(id: string) {
@@ -106,6 +119,15 @@ export function toggleExcludedCollection(id: string) {
 }
 
 export function toggleExcludedCategory(category: string) {
+  if (category === DEPRECATED_CATEGORY) {
+    showDeprecated.value = !showDeprecated.value
+    const index = excludedCategories.value.indexOf(category)
+    if (showDeprecated.value && index >= 0)
+      excludedCategories.value.splice(index, 1)
+    else if (!showDeprecated.value && index < 0)
+      excludedCategories.value.push(category)
+    return
+  }
   const index = excludedCategories.value.indexOf(category)
   if (index >= 0)
     excludedCategories.value.splice(index, 1)

@@ -50,21 +50,25 @@ export const categories = Array.from(new Set(collections.map(i => i.category).fi
 
 export const categorySearch = ref('')
 
-const fzf = new AsyncFzf(collections, {
+const fzf = computed(() => new AsyncFzf(enabledCollections.value, {
   casing: 'case-insensitive',
   fuzzy: 'v1',
-  selector: v => `${v.name} ${v.id} ${v.category} ${v.author}`,
-})
+  selector: v => `${v.name} ${v.id} ${v.category ?? ''} ${v.author?.name ?? ''}`,
+}))
 
 export const filteredCollections = ref<CollectionInfo[]>(enabledCollections.value)
 
+let searchId = 0
 watch([categorySearch, enabledCollections], ([q]) => {
-  if (!q) {
+  const id = ++searchId
+  const query = q.trim()
+  if (!query) {
     filteredCollections.value = enabledCollections.value
   }
   else {
-    fzf.find(q).then((result) => {
-      filteredCollections.value = result.map(i => i.item)
+    fzf.value.find(query).then((result) => {
+      if (id === searchId)
+        filteredCollections.value = result.map(i => i.item)
     }).catch(() => {
       // The search is canceled
     })

@@ -22,14 +22,17 @@ const fzf = computed(() => new AsyncFzf(enabledCollections.value, {
   selector: v => `${v.name} ${v.id} ${v.category ?? ''} ${v.author?.name ?? ''}`,
 }))
 
+let searchId = 0
 watch([search, enabledCollections], ([query]) => {
+  const id = ++searchId
   const q = query.trim()
   if (!q) {
     matchedCollections.value = enabledCollections.value
     return
   }
   fzf.value.find(q).then((result) => {
-    matchedCollections.value = result.map(item => item.item)
+    if (id === searchId)
+      matchedCollections.value = result.map(item => item.item)
   }).catch(() => {
     // Search was canceled
   })

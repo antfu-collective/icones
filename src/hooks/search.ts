@@ -185,7 +185,7 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
   watch([
     category,
     variant,
-    () => collection.value?.id,
+    collection,
   ], () => {
     runSearch()
   })
