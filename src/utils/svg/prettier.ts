@@ -1,5 +1,3 @@
-import type { BuiltInParserName } from 'prettier'
-
-export async function prettierCode(code: string, _parser: BuiltInParserName) {
+export async function prettierCode(code: string, _parser: string) {
   return code
 }
