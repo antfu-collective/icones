@@ -10,6 +10,22 @@ export interface CollectionIconSource {
   category?: string
 }
 
+export interface ResolveCollectionUiIconsOptions {
+  /**
+   * Minimum fraction of overridable UI icons that must match before applying
+   * collection overrides. Collections below this threshold fall back completely
+   * to the active theme's default icons.
+   *
+   * @default 0.8
+   */
+  minCoverage?: number
+}
+
+/**
+ * Minimum matched UI icon coverage required to override the theme's default UI icons.
+ */
+export const MIN_COLLECTION_ICON_COVERAGE = 0.8
+
 const SPECIAL_COLLECTION_IDS = new Set(['all', 'recent'])
 
 /**
@@ -473,6 +489,8 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
   ],
 }
 
+export const OVERRIDABLE_UI_ICON_COUNT = Object.keys(UI_ICON_CANDIDATES).length
+
 function findMatchingIcon(
   iconSet: ReadonlySet<string>,
   candidates: readonly string[],
@@ -494,15 +512,18 @@ function findMatchingIcon(
 
 /**
  * Resolve matching Iconify icon IDs (`prefix:name`) for each Sekiso UI icon
- * available in the given collection. Missing UI icons are omitted so the active
- * theme's default icon is used as a fallback.
+ * available in the given collection. When matched coverage is below
+ * `minCoverage` (80% by default), returns `{}` so the active theme's default
+ * icons are used instead of partial overrides.
  */
 export function resolveCollectionUiIcons(
   collection: CollectionIconSource | null | undefined,
+  options: ResolveCollectionUiIconsOptions = {},
 ): Partial<Record<UiIconName, string>> {
   if (!collection || !collection.id || SPECIAL_COLLECTION_IDS.has(collection.id) || !collection.icons.length)
     return {}
 
+  const { minCoverage = MIN_COLLECTION_ICON_COVERAGE } = options
   const iconSet = new Set(collection.icons)
   const logosOnly = collection.category === 'Logos'
   const matchedNames: Partial<Record<UiIconName, string>> = {}
@@ -526,8 +547,12 @@ export function resolveCollectionUiIcons(
       matchedNames[uiIcon] = match
   }
 
+  const matchedEntries = Object.entries(matchedNames) as [UiIconName, string][]
+  if (matchedEntries.length / entries.length < minCoverage)
+    return {}
+
   const resolved: Partial<Record<UiIconName, string>> = {}
-  for (const [uiIcon, name] of Object.entries(matchedNames) as [UiIconName, string][])
+  for (const [uiIcon, name] of matchedEntries)
     resolved[uiIcon] = `${collection.id}:${name}`
 
   return resolved

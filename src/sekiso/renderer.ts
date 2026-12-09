@@ -14,7 +14,12 @@ import SharedIcons from '../components/SharedIcons.vue'
 import SnippetCode from '../components/SnippetCode.vue'
 import { isInstalled } from '../data'
 import { DEFAULT_THEME, themeColor, themeName, themeScheme, useCollectionIcons, useCurrentCollection } from '../store'
-import { buildUiIconSvg, resolveCollectionUiIcons } from '../utils/collection-icons'
+import {
+  buildUiIconSvg,
+  MIN_COLLECTION_ICON_COVERAGE,
+  OVERRIDABLE_UI_ICON_COUNT,
+  resolveCollectionUiIcons,
+} from '../utils/collection-icons'
 import { createIconesApp, resolveTheme, themes } from './app'
 
 /** The framework-native components the views place by name, with `<Outlet>`. */
@@ -59,10 +64,14 @@ function collectLoadedOverrides(
   }
 }
 
+function meetsCoverageThreshold(overrides: Partial<Record<UiIconName, IconSource>>): boolean {
+  return Object.keys(overrides).length / OVERRIDABLE_UI_ICON_COUNT >= MIN_COLLECTION_ICON_COVERAGE
+}
+
 /**
  * Loads matching SVG icons from the currently open collection to override
- * Sekiso UI icons, falling back to the theme's default icons for any missing
- * icon or when the user opts out in settings.
+ * Sekiso UI icons, falling back to the theme's default icons when matched
+ * coverage is below 80%, for any missing icon, or when the user opts out in settings.
  */
 function useCollectionIconOverrides() {
   const currentCollection = useCurrentCollection()
@@ -86,7 +95,9 @@ function useCollectionIconOverrides() {
     }
 
     const initial = collectLoadedOverrides(mapping)
-    overrides.value = initial.overrides
+    overrides.value = meetsCoverageThreshold(initial.overrides)
+      ? initial.overrides
+      : {}
 
     if (!initial.missing.length)
       return
@@ -95,7 +106,10 @@ function useCollectionIconOverrides() {
     const abort = loadIcons(initial.missing, (_loaded, _missing, pending) => {
       if (cancelled)
         return
-      overrides.value = collectLoadedOverrides(mapping).overrides
+      const next = collectLoadedOverrides(mapping).overrides
+      overrides.value = meetsCoverageThreshold(next)
+        ? next
+        : {}
       if (!pending.length)
         cancelled = true
     })
