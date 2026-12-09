@@ -202,6 +202,65 @@ describe('deprecated icon sets', () => {
     expect(searchedWithDeprecated.icons).toContain('feather:home')
   })
 
+  it('applies changes to saved license selections to collection discovery and all-icons search', async () => {
+    const data = await import('../src/data')
+    const storage = await import('../src/store/localstorage')
+    const collectionStore = await import('../src/store/collection')
+    const { listCollections, searchIcons } = await import('../src/utils/agent-tools')
+    const meta = data.collections
+      .filter(c => c.id === 'lucide' || c.id === 'carbon')
+      .map(c => ({
+        ...c,
+        icons: ['home'],
+      }))
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      json: async () => meta,
+    })))
+
+    storage.savedLicenseIds.value = ['ISC']
+    const current = collectionStore.useCurrentCollection()
+    await collectionStore.setCurrentCollection('all')
+    expect(current.value?.icons).toEqual(['lucide:home'])
+    expect(data.enabledCollections.value.some(c => c.id === 'carbon')).toBe(false)
+
+    storage.savedLicenseIds.value = ['Apache-2.0']
+    await nextTick()
+    expect(current.value?.icons).toEqual(['carbon:home'])
+    expect(data.enabledCollections.value.some(c => c.id === 'lucide')).toBe(false)
+
+    storage.savedLicenseIds.value = []
+    await nextTick()
+    expect(data.enabledCollections.value).toEqual([])
+    expect(current.value?.icons).toEqual([])
+
+    storage.savedLicenseIds.value = null
+    await nextTick()
+    expect(data.enabledCollections.value.some(c => c.id === 'lucide')).toBe(true)
+    expect(current.value?.icons).toEqual(['lucide:home', 'carbon:home'])
+    expect(listCollections({ query: 'carbon', license: 'ISC' }).collections).toEqual([])
+    expect((await searchIcons({
+      query: 'home',
+      license: ['Apache-2.0'],
+    })).icons).toEqual(['carbon:home'])
+  })
+
+  it('counts only recent icons that match the selected licenses', async () => {
+    const storage = await import('../src/store/localstorage')
+    const collectionStore = await import('../src/store/collection')
+    storage.recentIconIds.value = ['carbon:home', 'lucide:house']
+    storage.savedLicenseIds.value = ['ISC']
+
+    const current = collectionStore.useCurrentCollection()
+    await collectionStore.setCurrentCollection('recent')
+    expect(collectionStore.recentIconCount.value).toBe(1)
+    expect(current.value?.icons).toEqual(['lucide:house'])
+
+    storage.savedLicenseIds.value = null
+    await nextTick()
+    expect(collectionStore.recentIconCount.value).toBe(2)
+    expect(current.value?.icons).toEqual(['carbon:home', 'lucide:house'])
+  })
+
   it('excludes deprecated sets from sketch search lists and filtered indexes', async () => {
     const data = await import('../src/data')
     const { filterSketchIndexByCollections, POPULAR_SKETCH_COLLECTIONS } = await import('../src/utils/sketch-search')

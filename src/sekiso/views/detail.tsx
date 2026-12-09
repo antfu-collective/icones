@@ -48,6 +48,7 @@ export const detailView = defineView(detail, {
     'cases': 'div.popover',
     'case': 'button.option',
     'license': 'a.link',
+    'license-label': 'span',
     'collection': 'a.link',
     'category': 'a.link',
     'bag': 'button.chip',
@@ -206,6 +207,7 @@ export const detailView = defineView(detail, {
               >
                 {state.license?.title}
               </s.License>
+              {state.license && !state.license.url && <s.LicenseLabel>{state.license.title}</s.LicenseLabel>}
               {state.collection && (
                 <s.Meta>
                   {t('detail.collection')}

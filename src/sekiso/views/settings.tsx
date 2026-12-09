@@ -1,5 +1,6 @@
 import { defineView } from '@sekiso/core/view'
-import { settings } from '../behavior/settings'
+import { UNKNOWN_LICENSE } from '../../utils/collection-license'
+import { selectedLicenseCount, settings } from '../behavior/settings'
 import { Icon } from '../schema'
 
 export const settingsView = defineView(settings, {
@@ -8,6 +9,8 @@ export const settingsView = defineView(settings, {
     'theme': 'button.card',
     'matcher': 'button.card',
     'collection-icons': 'button.card',
+    'license': 'button.checkbox',
+    'all-licenses': 'button.checkbox',
     'category-toggle': 'button.toggle',
     'collection': 'a.link',
     'favorite': 'button.toggle',
@@ -26,6 +29,13 @@ export const settingsView = defineView(settings, {
     'option-body': 'span',
     'option-name': 'span.text',
     'option-about': 'span.caption',
+    'licenses': 'fieldset',
+    'license-title': 'legend.subheading',
+    'license-hint': 'p.caption',
+    'license-options': 'div',
+    'license-mark': 'span',
+    'license-count': 'span.caption',
+    'empty-collections': 'p.caption',
     'categories': 'div',
     'category': 'section',
     'category-header': 'div',
@@ -74,6 +84,31 @@ export const settingsView = defineView(settings, {
       <s.Title>{t('settings.collections.title')}</s.Title>
       <s.Hint>{t('settings.collections.hint')}</s.Hint>
     </s.Intro>
+    <s.Licenses>
+      <s.LicenseTitle>{t('settings.licenses.title')}</s.LicenseTitle>
+      <s.LicenseHint>{t('settings.licenses.hint')}</s.LicenseHint>
+      <s.AllLicenses label={t('settings.licenses.all')}>
+        <s.LicenseMark />
+        {t('settings.licenses.all')}
+        <s.LicenseCount>
+          {t('settings.licenses.count', {
+            selected: selectedLicenseCount(state),
+            total: state.licenses.length,
+          })}
+        </s.LicenseCount>
+      </s.AllLicenses>
+      <s.LicenseOptions>
+        {state.licenses.map(id => (
+          <s.License key={id} value={id}>
+            <s.LicenseMark />
+            {id === UNKNOWN_LICENSE
+              ? t('settings.licenses.unknown')
+              : id}
+          </s.License>
+        ))}
+      </s.LicenseOptions>
+    </s.Licenses>
+    {!state.categories.length && <s.EmptyCollections>{t('settings.licenses.empty')}</s.EmptyCollections>}
     <s.Categories>
       {state.categories.map(category => (
         <s.Category key={category.name} data={{ hidden: category.hidden }}>

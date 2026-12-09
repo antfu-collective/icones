@@ -1,7 +1,9 @@
 import type { CollectionInfo } from '../data'
 import type { SketchAlgorithm } from '../sketch-match'
 import type { IdCase } from '../utils/case'
+import { StorageSerializers } from '@vueuse/core'
 import { idCases } from '../utils/case'
+import { getCollectionLicenseId } from '../utils/collection-license'
 import { ICON_SIZE_DEFAULT, parseIconSize } from '../utils/icon-size'
 
 const RECENT_COLLECTION_CAPACITY = 10
@@ -59,6 +61,9 @@ export const DEPRECATED_CATEGORY = 'Deprecated / Unavailable'
 
 export const showDeprecated = useStorage<boolean>('icones-show-deprecated', false)
 export const excludedCollectionIds = useStorage<string[]>('icones-excluded-collections', [])
+export const savedLicenseIds = useStorage<string[] | null>('icones-included-licenses', null, undefined, {
+  serializer: StorageSerializers.object,
+})
 export const excludedCategories = useStorage<string[]>('icones-excluded-categories', [
   'Archive / Unmaintained',
   DEPRECATED_CATEGORY,
@@ -79,7 +84,14 @@ export function isDeprecatedCollection(collection: Pick<CollectionInfo, 'hidden'
 export function isExcludedCollection(collection: CollectionInfo) {
   if (isDeprecatedCollection(collection) && !showDeprecated.value)
     return true
-  return excludedCollectionIds.value.includes(collection.id) || isExcludedCategory(collection.category)
+  return excludedCollectionIds.value.includes(collection.id)
+    || isExcludedCategory(collection.category)
+    || isExcludedByLicense(collection)
+}
+
+export function isExcludedByLicense(collection: Pick<CollectionInfo, 'license'>) {
+  const allowed = savedLicenseIds.value
+  return allowed !== null && !allowed.includes(getCollectionLicenseId(collection.license))
 }
 
 export function isExcludedCategory(category: string | undefined) {

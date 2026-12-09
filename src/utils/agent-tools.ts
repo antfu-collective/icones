@@ -9,6 +9,7 @@ import { matchStrokes } from '../sketch-match'
 import { addToBag, bags, favoritedCollectionIds, isDeprecatedCollection, removeFromBag } from '../store/localstorage'
 import { themeName } from '../store/theme'
 import { getBagShareUrl } from './bag'
+import { getCollectionLicenseId, resolveLicenseUrl } from './collection-license'
 import { resolveCollectionLinks } from './collection-links'
 import { arrayIntersection, arrayUnion } from './filters'
 import { getIconSnippet, SnippetMap } from './icons'
@@ -61,6 +62,7 @@ export function summarizeCollection(c: CollectionInfo) {
     category: c.category,
     author: c.author?.name,
     license: c.license?.title,
+    licenseId: getCollectionLicenseId(c.license),
     palette: c.palette,
     deprecated: c.hidden || undefined,
   }
@@ -84,20 +86,25 @@ function parseIconId(id: string) {
 export function listCollections({
   query = '',
   category = '',
+  license,
   limit,
   includeDeprecated = false,
 }: {
   query?: string
   category?: string
+  license?: string | string[]
   limit?: number
   includeDeprecated?: boolean
 } = {}) {
   const words = String(query).toLowerCase().split(/\s+/).filter(Boolean)
+  const licenses = parseQueryList(license)
   const source = includeDeprecated
     ? collections
     : collections.filter(c => !isDeprecatedCollection(c))
   const matched = source.filter((c) => {
     if (category && c.category?.toLowerCase() !== String(category).toLowerCase())
+      return false
+    if (licenses.length && !licenses.includes(getCollectionLicenseId(c.license)))
       return false
     const text = `${c.id} ${c.name} ${c.category} ${c.author?.name}`.toLowerCase()
     return words.every(w => text.includes(w))
@@ -121,7 +128,7 @@ export async function getCollection({ id }: { id: string }) {
     url: links.website,
     github: links.github,
     npm: `https://npmx.dev/package/@iconify-json/${info.id}`,
-    licenseUrl: info.license?.url,
+    licenseUrl: resolveLicenseUrl(info.license),
     page: `${location.origin}/collection/${info.id}`,
     categories: count(meta?.categories),
     variants: count(meta?.variants),
@@ -152,22 +159,26 @@ async function getIconIds({
   collection,
   category,
   variant,
+  license,
   includeDeprecated = false,
 }: {
   collection?: string
   category?: string | string[]
   variant?: string | string[]
+  license?: string | string[]
   includeDeprecated?: boolean
 }) {
   const categories = parseQueryList(category)
   const variants = parseQueryList(variant)
+  const licenses = parseQueryList(license)
+  const matchesLicense = (c: CollectionInfo) => !licenses.length || licenses.includes(getCollectionLicenseId(c.license))
 
   if (collection === 'favorited') {
     const favIndex = new Map(favoritedCollectionIds.value.map((id, i) => [id, i]))
     const source = (includeDeprecated
       ? collections
       : collections.filter(c => !isDeprecatedCollection(c)))
-      .filter(c => favIndex.has(c.id))
+      .filter(c => favIndex.has(c.id) && matchesLicense(c))
       .sort((a, b) => favIndex.get(b.id)! - favIndex.get(a.id)!)
     if (!source.length)
       return []
@@ -198,6 +209,8 @@ async function getIconIds({
 
   if (collection && collection !== 'all') {
     const info = findCollection(collection)
+    if (!matchesLicense(info))
+      return []
     const meta = await getCollectionMeta(info.id)
     let names = meta?.icons || []
     if (categories.length)
@@ -207,11 +220,11 @@ async function getIconIds({
     return names.map(i => `${info.id}:${i}`)
   }
 
-  if (categories.length || variants.length) {
+  if (categories.length || variants.length || licenses.length) {
     const meta = await getFullMeta()
-    const source = includeDeprecated
-      ? meta
-      : meta.filter(c => !isDeprecatedCollection(c))
+    const source = meta.filter(c => (includeDeprecated || !isDeprecatedCollection(c)) && matchesLicense(c))
+    if (!categories.length && !variants.length)
+      return source.flatMap(c => c.icons.map(i => `${c.id}:${i}`))
     const categoryIds = categories.length
       ? unionGroupIcons(getAllCollectionCategories(source), categories)
       : undefined
@@ -267,6 +280,7 @@ export async function searchIcons({
   collection,
   category,
   variant,
+  license,
   limit,
   includeDeprecated = false,
 }: {
@@ -274,6 +288,7 @@ export async function searchIcons({
   collection?: string
   category?: string | string[]
   variant?: string | string[]
+  license?: string | string[]
   limit?: number
   includeDeprecated?: boolean
 }) {
@@ -284,6 +299,7 @@ export async function searchIcons({
     collection: collection || undefined,
     category: category || undefined,
     variant: variant || undefined,
+    license,
     includeDeprecated,
   })
   const results = rank(matchWords(ids, words), words)
@@ -340,7 +356,7 @@ export async function getIcon({ id, format = 'svg', color }: { id: string, forma
     collection: collection.name,
     categories: categories.length ? categories : undefined,
     license: collection.license?.title,
-    licenseUrl: collection.license?.url,
+    licenseUrl: resolveLicenseUrl(collection.license),
     author: collection.author?.name,
   }
 }
@@ -353,6 +369,16 @@ function toIdList(ids: unknown) {
 }
 
 export function createAgentTools(router: Router): AgentTool[] {
+  const licenseFilterSchema = {
+    anyOf: [
+      { type: 'string' },
+      {
+        type: 'array',
+        items: { type: 'string' },
+      },
+    ],
+    description: 'Match any of these license IDs, as a comma-separated string or an array (e.g. "MIT,ISC"). Use licenseId from list_collections.',
+  }
   return [
     {
       name: 'list_collections',
@@ -363,6 +389,7 @@ export function createAgentTools(router: Router): AgentTool[] {
         properties: {
           query: { type: 'string', description: 'Words to match, for example "material" or "brand"' },
           category: { type: 'string', description: 'Exact category name, for example "Material" or "Brands / Social"' },
+          license: licenseFilterSchema,
           limit: { type: 'number', description: 'Maximum number of collections, 300 by default' },
           includeDeprecated: { type: 'boolean', description: 'Include deprecated icon sets (false by default)' },
         },
@@ -413,6 +440,7 @@ export function createAgentTools(router: Router): AgentTool[] {
             ],
             description: `Optional variation filter (single name, comma-separated names, or array of names). In one collection, matches set variants (e.g. "Outline", "Duotone"); across all or favorited collections, any of: ${ALL_VARIANT_ORDER.join(', ')}.`,
           },
+          license: licenseFilterSchema,
           limit: { type: 'number', description: `Maximum number of icons, 50 by default, ${MAX_LIMIT} at most` },
           includeDeprecated: { type: 'boolean', description: 'Include deprecated icon sets when searching all collections (false by default)' },
         },

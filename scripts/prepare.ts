@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { getCollectionLicenseId, resolveLicenseUrl } from '../src/utils/collection-license'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const out = path.resolve(__dirname, '../public')
@@ -113,7 +114,8 @@ async function writeAgentFiles(collections: any[]) {
     category: c.category,
     author: c.author?.name,
     license: c.license?.title,
-    licenseUrl: c.license?.url,
+    licenseId: getCollectionLicenseId(c.license),
+    licenseUrl: resolveLicenseUrl(c.license),
     palette: c.palette,
     deprecated: c.hidden || undefined,
   }))
@@ -133,6 +135,7 @@ async function writeAgentFiles(collections: any[]) {
 
 - \`${SITE}/collection/all?s=home\`: search all icon sets for "home".
 - \`${SITE}/collection/all?category=UI%2024px&variant=Line\`: filter all icon sets by collection category and variation (\`Line\`, \`Filled\`, \`Duotone\`, \`Color\`, \`Pixel\`, \`Animated\`). Separate multiple categories or variants with commas, for example \`?category=UI%2024px,Material&variant=Line,Filled\`.
+- \`${SITE}/settings\`: choose which licenses to include when browsing or searching collections. This preference is saved in the current browser.
 - \`${SITE}/collection/favorited?s=home\`: search only the user's favorited icon sets.
 - \`${SITE}/collection/mdi?s=arrow\`: search one icon set.
 - \`${SITE}/collection/mdi?category=Navigation\`: show the icons of one or more categories of an icon set (separate multiple values with commas, for example \`?category=Navigation,Arrows\`).
@@ -143,6 +146,8 @@ async function writeAgentFiles(collections: any[]) {
 The search (\`s\`) uses the [fzf syntax](https://github.com/junegunn/fzf#search-syntax): \`home outline\` matches both words, \`home | house\` either word, \`'home\` the exact text, \`^home\` the start of the name, \`home$\` the end, and \`!outline\` excludes a word. In \`/collection/all\`, the names start with the set id, so \`^mdi: home\` searches only in \`mdi\`. Encode the query in the URL, for example \`?s=home%20!outline\`.
 
 In a browser with WebMCP (\`document.modelContext\`), the page registers these tools: \`list_collections\`, \`get_collection\`, \`search_icons\`, \`match_icons_by_sketch\`, \`find_similar_icons\`, \`get_icon\` (SVG, Vue, React, Svelte, CSS and more, with the license and categories), \`open_icon\`, \`get_bag\` (with a share link of the bag), \`add_to_bag\` and \`remove_from_bag\`.
+
+Pass \`license\` to \`list_collections\` or \`search_icons\` to match one or more license IDs. Collection summaries and the static index include \`licenseId\`.
 
 ## Static data
 

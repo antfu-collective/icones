@@ -22,6 +22,18 @@ const router = createRouter({
   },
 })
 
+router.beforeEach((to) => {
+  // Strip the former URL filter from old links without changing the saved preference.
+  const { license, ...query } = to.query
+  if (license !== undefined) {
+    return {
+      path: to.path,
+      query,
+      hash: to.hash,
+    }
+  }
+})
+
 if (PWA) {
   router.isReady().then(async () => {
     const { registerSW } = await import('virtual:pwa-register')

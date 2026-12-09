@@ -13,7 +13,7 @@ import {
 import { buildAllIconsCollection, buildFavoritedCollection } from '../data/all-filters'
 import { isLocalMode } from '../env'
 import { useSearch } from '../hooks'
-import { favoritedCollectionIds, isExcludedCollection, recentIconIds } from './localstorage'
+import { favoritedCollectionIds, isExcludedByLicense, isExcludedCollection, recentIconIds, savedLicenseIds } from './localstorage'
 
 const currentCollectionId = ref('')
 const loaded = ref(false)
@@ -73,20 +73,31 @@ watch(favoritedEnabledIds, () => {
     void refreshFavoritedCollection()
 })
 
-const recentIconsCollection = computed((): CollectionMeta => ({
-  id: 'recent',
-  name: 'Recent',
-  icons: recentIconIds.value,
-  categories: Object.fromEntries(
-    Array.from(new Set(
-      recentIconIds.value.map(i => i.split(':')[0]),
-    ))
-      .map(id => [
-        collections.find(i => i.id === id)?.name || id,
-        recentIconIds.value.filter(i => i.startsWith(`${id}:`)),
-      ]),
-  ),
-}))
+const recentIconsCollection = computed((): CollectionMeta => {
+  const categories: Record<string, string[]> = Object.create(null)
+  const icons = recentIconIds.value.filter((icon) => {
+    const id = icon.split(':')[0]
+    const info = collections.find(c => c.id === id)
+    if (isExcludedByLicense(info ?? {}))
+      return false
+    const group = categories[info?.name || id] ??= []
+    group.push(icon)
+    return true
+  })
+  return {
+    id: 'recent',
+    name: 'Recent',
+    icons,
+    categories,
+  }
+})
+
+export const recentIconCount = computed(() => recentIconsCollection.value.icons.length)
+
+watch(savedLicenseIds, () => {
+  if (currentCollectionId.value === 'recent')
+    collection.value = recentIconsCollection.value
+})
 
 export async function setCurrentCollection(id: string) {
   currentCollectionId.value = id

@@ -20,7 +20,7 @@ export interface CollectionView {
   github?: string
   npm?: string
   author?: string
-  license?: { title: string, url: string }
+  license?: { title: string, url?: string }
   categories: readonly FilterOption[]
   variants: readonly FilterOption[]
 }
@@ -281,8 +281,10 @@ export const collection = defineBehavior({
       attrs: state => external(state.collection?.npm ?? ''),
     }),
     'license': slot({
-      present: state => Boolean(state.collection?.license),
-      attrs: state => external(state.collection?.license?.url ?? ''),
+      present: state => Boolean(state.collection?.license?.url),
+      attrs: state => state.collection?.license?.url
+        ? external(state.collection.license.url)
+        : {},
     }),
     'size-toggle': slot<{ label: string }>({
       props: { label: 'string' },

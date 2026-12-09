@@ -2,7 +2,7 @@
 import type { SimilarScope } from '../sekiso/behavior/detail'
 import type { SketchLoadProgress } from '../utils/sketch-search'
 import { DetailSelectKey } from '../hooks'
-import { favoritedCollectionIds, sketchAlgorithm } from '../store'
+import { favoritedCollectionIds, savedLicenseIds, sketchAlgorithm } from '../store'
 import { findSimilarIcons } from '../utils/sketch-search'
 
 const props = defineProps<{
@@ -97,6 +97,9 @@ watch([
   () => props.scope,
   sketchAlgorithm,
   favoritedCollectionIds,
+  () => props.scope === 'collection'
+    ? null
+    : savedLicenseIds.value,
 ], () => {
   void run()
 }, { immediate: true })

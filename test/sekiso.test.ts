@@ -437,6 +437,38 @@ describe('bag behavior (headless)', () => {
 })
 
 describe('settings behavior (headless)', () => {
+  it.each([
+    {
+      selectedLicenses: ['MIT', 'ISC'],
+      checked: 'true',
+      clears: true,
+    },
+    {
+      selectedLicenses: ['MIT'],
+      checked: 'mixed',
+      clears: false,
+    },
+    { selectedLicenses: [], checked: 'false', clears: false },
+  ])('reflects the $checked state and toggles the full license selection', ({ selectedLicenses, checked, clears }) => {
+    const selectAllLicenses = vi.fn()
+    const clearLicenses = vi.fn()
+    const instance = settings({
+      id: 'licenses',
+      licenses: ['MIT', 'ISC'],
+      selectedLicenses,
+      selectAllLicenses,
+      clearLicenses,
+    })
+    const slot = settings.slots['all-licenses']
+    const part = instance.part('all-licenses')
+    expect(slot.attrs?.(instance.get(), part)).toMatchObject({ 'role': 'checkbox', 'aria-checked': checked })
+    if (typeof slot.press !== 'function')
+      throw new TypeError('Expected the license checkbox to handle presses')
+    slot.press(part)
+    expect(selectAllLicenses).toHaveBeenCalledTimes(clears ? 0 : 1)
+    expect(clearLicenses).toHaveBeenCalledTimes(clears ? 1 : 0)
+  })
+
   it('updates sketch matcher algorithm through its port', () => {
     const setSketchAlgorithm = vi.fn()
     settings({ id: 'settings', sketchAlgorithm: 'hybrid', setSketchAlgorithm }).api.setSketchAlgorithm('hog')

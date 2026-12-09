@@ -47,7 +47,7 @@ export const detail = defineBehavior({
     name: '',
     cases: [] as readonly { key: string, label: string }[],
     preferredCase: '',
-    license: null as { title: string, url: string } | null,
+    license: null as { title: string, url?: string } | null,
     /** The icon's set, shown when the page holds icons of every set. */
     collection: null as { id: string, name: string } | null,
     categories: [] as readonly string[],
@@ -276,8 +276,10 @@ export const detail = defineBehavior({
       press: ({ api, key }) => api.setCase(key),
     }),
     'license': slot({
-      present: state => Boolean(state.license),
-      attrs: state => external(state.license?.url ?? ''),
+      present: state => Boolean(state.license?.url),
+      attrs: state => state.license?.url
+        ? external(state.license.url)
+        : {},
     }),
     'collection': slot({
       present: state => Boolean(state.collection),

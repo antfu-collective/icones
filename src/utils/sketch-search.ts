@@ -23,7 +23,7 @@ import {
   resolveIconifyIcon,
 } from '../sketch-match'
 import { loadCollection, loadSketchIndex, saveSketchIndex } from '../store/indexedDB'
-import { favoritedCollectionIds, isExcludedCollection } from '../store/localstorage'
+import { favoritedCollectionIds, isExcludedByLicense, isExcludedCollection } from '../store/localstorage'
 import SketchWorker from './sketch-worker?worker'
 
 const CACHE_VERSION = 'v2'
@@ -332,7 +332,7 @@ export async function loadFavoriteSketchIndex(
     onUpdate: (indexes: readonly SketchIndex[], progress: SketchLoadProgress, latestChunk: SketchIndex) => void
   },
 ): Promise<readonly SketchIndex[] | null> {
-  const availableIds = new Set(collections.map(c => c.id))
+  const availableIds = new Set(collections.filter(c => !isExcludedByLicense(c)).map(c => c.id))
   const queue = Array.from(new Set(favoriteIds)).filter(id => availableIds.has(id))
   if (!queue.length)
     return null
