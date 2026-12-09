@@ -46,11 +46,6 @@ export const drawerView = defineView(drawer, {
             data={{
               current: state.current === item.id,
               hidden: item.hidden,
-              tooltip: item.hidden
-                ? t('collection.deprecated')
-                : (item.special
-                    ? t(`drawer.${item.id}`)
-                    : item.name),
             }}
           >
             <s.Text>
