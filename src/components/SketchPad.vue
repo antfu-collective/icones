@@ -20,6 +20,7 @@ const boxRef = ref<HTMLElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 // Strokes stored in normalized [0, 1] canvas coordinates so resizing preserves drawings cleanly
 const strokes = ref<Stroke[]>([])
+const redoStack = ref<Stroke[]>([])
 const activeStroke = ref<Stroke | null>(null)
 const expanded = ref(false)
 
@@ -43,6 +44,8 @@ const anchorHeight = computed(() => isFloatingWrap.value
   ? 0
   : canvasSize.value)
 const hasStrokes = computed(() => strokes.value.length > 0 || Boolean(activeStroke.value))
+const canUndo = computed(() => strokes.value.length > 0)
+const canRedo = computed(() => redoStack.value.length > 0)
 const currentScopeKey = computed(() => `${collectionId.value}:${sketchAlgorithm.value}`)
 
 const statusText = computed(() => {
@@ -238,6 +241,7 @@ function finishStroke(event: PointerEvent) {
   if (canvas?.hasPointerCapture(event.pointerId))
     canvas.releasePointerCapture(event.pointerId)
   strokes.value = [...strokes.value, activeStroke.value]
+  redoStack.value = []
   activeStroke.value = null
   redrawCanvas()
   runMatch()
@@ -246,13 +250,26 @@ function finishStroke(event: PointerEvent) {
 function undo() {
   if (!strokes.value.length)
     return
+  const popped = strokes.value[strokes.value.length - 1]
   strokes.value = strokes.value.slice(0, -1)
+  redoStack.value = [...redoStack.value, popped]
+  redrawCanvas()
+  runMatch()
+}
+
+function redo() {
+  if (!redoStack.value.length)
+    return
+  const restored = redoStack.value[redoStack.value.length - 1]
+  redoStack.value = redoStack.value.slice(0, -1)
+  strokes.value = [...strokes.value, restored]
   redrawCanvas()
   runMatch()
 }
 
 function clear() {
   strokes.value = []
+  redoStack.value = []
   activeStroke.value = null
   sketchMatches.value = null
   lastQueryMs.value = null
@@ -355,14 +372,25 @@ watch([
 
 useEventListener('resize', updateWrapSpacer, { passive: true })
 
-onKeyStroke(['z', 'Z'], (e) => {
-  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || !strokes.value.length)
+onKeyStroke(['z', 'Z', 'y', 'Y'], (e) => {
+  if (!(e.ctrlKey || e.metaKey))
     return
   const el = e.target as HTMLElement | null
   if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)))
     return
-  e.preventDefault()
-  undo()
+  const key = e.key.toLowerCase()
+  if ((key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)) {
+    if (!canRedo.value)
+      return
+    e.preventDefault()
+    redo()
+  }
+  else if (key === 'z' && !e.shiftKey) {
+    if (!canUndo.value)
+      return
+    e.preventDefault()
+    undo()
+  }
 })
 
 onMounted(() => {
@@ -413,6 +441,28 @@ onUnmounted(() => {
         @pointerup="finishStroke"
         @pointercancel="finishStroke"
       />
+      <div v-if="canUndo || canRedo" class="sketch-history-bar">
+        <button
+          type="button"
+          class="sketch-icon-btn"
+          aria-label="Undo last stroke"
+          title="Undo (Ctrl+Z)"
+          :disabled="!canUndo"
+          @click="undo"
+        >
+          <span class="i-carbon-undo" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          class="sketch-icon-btn"
+          aria-label="Redo stroke"
+          title="Redo (Ctrl+Shift+Z)"
+          :disabled="!canRedo"
+          @click="redo"
+        >
+          <span class="i-carbon-redo" aria-hidden="true" />
+        </button>
+      </div>
       <button
         v-if="hasStrokes"
         type="button"
@@ -491,8 +541,16 @@ onUnmounted(() => {
   user-select: none;
 }
 
-.sketch-icon-btn {
+.sketch-history-bar {
   position: absolute;
+  top: 6px;
+  left: 6px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.sketch-icon-btn {
   display: inline-grid;
   place-items: center;
   width: 24px;
@@ -512,18 +570,25 @@ onUnmounted(() => {
 }
 
 .sketch-clear-btn {
+  position: absolute;
   top: 6px;
   right: 6px;
 }
 
 .sketch-expand-btn {
+  position: absolute;
   bottom: 6px;
   left: 6px;
 }
 
-.sketch-icon-btn:hover {
+.sketch-icon-btn:hover:not(:disabled) {
   opacity: 1;
   background: color-mix(in srgb, var(--k-fg) 8%, transparent);
+}
+
+.sketch-icon-btn:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
 }
 
 .sketch-icon-btn[aria-pressed='true'] {
