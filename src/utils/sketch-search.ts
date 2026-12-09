@@ -1,0 +1,324 @@
+import type { IconifyJSONLike, SketchAlgorithm, SketchIndex } from '../sketch-match'
+import type { SketchWorkerRequest, SketchWorkerResponse } from './sketch-worker'
+import { addCollection } from 'iconify-icon'
+import { collections } from '../data'
+import { staticPath } from '../env'
+import { buildIndexFromIconifyJSON, deserializeIndex, mergeIndexes, serializeIndex } from '../sketch-match'
+import { loadCollection, loadSketchIndex, saveSketchIndex } from '../store/indexedDB'
+import { favoritedCollectionIds, isExcludedCollection } from '../store/localstorage'
+import SketchWorker from './sketch-worker?worker'
+
+const CACHE_VERSION = 'v1'
+
+/**
+ * Curated popular icon sets indexed progressively for `/collection/all`,
+ * ordered smallest-and-most-popular first so matches appear within ~300 ms.
+ */
+export const POPULAR_SKETCH_COLLECTIONS = [
+  'feather',
+  'radix-icons',
+  'octicon',
+  'heroicons',
+  'lucide',
+  'fa6-regular',
+  'uil',
+  'bx',
+  'ion',
+  'fa6-solid',
+  'carbon',
+  'mingcute',
+  'bi',
+  'ri',
+  'tabler',
+  'mdi',
+  'ph',
+  'solar',
+  'ic',
+  'material-symbols',
+] as const
+
+export interface SketchLoadProgress {
+  doneSets: number
+  totalSets: number
+  iconCount: number
+  source: 'prebuilt' | 'progressive' | 'collection'
+}
+
+const memoryCache = new Map<string, SketchIndex>()
+const inFlight = new Map<string, Promise<SketchIndex>>()
+let prebuiltChecked = false
+let prebuiltIndex: SketchIndex | null = null
+
+let workerInstance: Worker | null = null
+let nextRequestId = 1
+const pendingWorkerRequests = new Map<number, {
+  resolve: (buffer: ArrayBuffer) => void
+  reject: (err: Error) => void
+}>()
+
+function getWorker(): Worker | null {
+  if (typeof Worker === 'undefined')
+    return null
+  if (!workerInstance) {
+    try {
+      workerInstance = new SketchWorker({ name: 'IconesSketchWorker' })
+      workerInstance.addEventListener('message', (event: MessageEvent<SketchWorkerResponse>) => {
+        const { requestId, buffer, error } = event.data
+        const pending = pendingWorkerRequests.get(requestId)
+        if (!pending)
+          return
+        pendingWorkerRequests.delete(requestId)
+        if (error || !buffer)
+          pending.reject(new Error(error || 'Empty worker response'))
+        else
+          pending.resolve(buffer)
+      })
+      workerInstance.addEventListener('error', (err) => {
+        for (const pending of pendingWorkerRequests.values())
+          pending.reject(new Error(err.message || 'Sketch worker crashed'))
+        pendingWorkerRequests.clear()
+        workerInstance = null
+      })
+    }
+    catch {
+      return null
+    }
+  }
+  return workerInstance
+}
+
+async function buildInWorker(
+  iconifyJson: IconifyJSONLike,
+  algorithm: SketchAlgorithm,
+  includePrefix: boolean,
+): Promise<ArrayBuffer> {
+  const worker = getWorker()
+  if (!worker) {
+    const index = buildIndexFromIconifyJSON(iconifyJson, { algorithm, includePrefix })
+    return serializeIndex(index)
+  }
+
+  const requestId = nextRequestId++
+  return await new Promise<ArrayBuffer>((resolve, reject) => {
+    pendingWorkerRequests.set(requestId, { resolve, reject })
+    const message: SketchWorkerRequest = {
+      requestId,
+      iconifyJson,
+      algorithm,
+      includePrefix,
+    }
+    worker.postMessage(message)
+  })
+}
+
+async function fetchCollectionIconifyJSON(id: string): Promise<IconifyJSONLike> {
+  const cached = await loadCollection(id).catch(() => null)
+  if (cached?.data?.icons) {
+    addCollection(cached.data)
+    return cached.data as IconifyJSONLike
+  }
+
+  const res = await fetch(`${staticPath}/collections/${id}.json`)
+  if (!res.ok)
+    throw new Error(`Failed to fetch collection ${id}: ${res.status}`)
+  const data = await res.json() as IconifyJSONLike
+  addCollection(data as any)
+  return data
+}
+
+function cacheKey(id: string, algorithm: SketchAlgorithm, includePrefix: boolean): string {
+  return `${CACHE_VERSION}:${id}:${algorithm}:${includePrefix ? 'p' : 'n'}`
+}
+
+/**
+ * Load or build a SketchIndex for one icon collection, cached in memory and IndexedDB.
+ */
+export async function getCollectionSketchIndex(
+  id: string,
+  algorithm: SketchAlgorithm = 'hybrid',
+  includePrefix = false,
+): Promise<SketchIndex> {
+  const key = cacheKey(id, algorithm, includePrefix)
+  const mem = memoryCache.get(key)
+  if (mem)
+    return mem
+
+  const existing = inFlight.get(key)
+  if (existing)
+    return existing
+
+  const task = (async () => {
+    const stored = await loadSketchIndex(key)
+    if (stored) {
+      try {
+        const index = deserializeIndex(stored)
+        memoryCache.set(key, index)
+        return index
+      }
+      catch {
+        // Corrupt or outdated cache entry; rebuild below
+      }
+    }
+
+    const json = await fetchCollectionIconifyJSON(id)
+    const buffer = await buildInWorker(json, algorithm, includePrefix)
+    const index = deserializeIndex(buffer)
+    memoryCache.set(key, index)
+    void saveSketchIndex(key, buffer)
+    return index
+  })()
+
+  inFlight.set(key, task)
+  try {
+    return await task
+  }
+  finally {
+    inFlight.delete(key)
+  }
+}
+
+/**
+ * Try loading an optional prebuilt global sketch index (`/sketch-index.bin`)
+ * generated by `scripts/build-sketch-index.ts`.
+ */
+async function tryLoadPrebuiltAllIndex(algorithm: SketchAlgorithm): Promise<SketchIndex | null> {
+  if (algorithm !== 'hybrid')
+    return null
+  if (prebuiltChecked)
+    return prebuiltIndex
+  prebuiltChecked = true
+  try {
+    const res = await fetch(`${staticPath}/sketch-index.bin`)
+    if (!res.ok)
+      return null
+    const buffer = await res.arrayBuffer()
+    if (buffer.byteLength < 16)
+      return null
+    // Verify 'SKM1' magic so SPA HTML fallback responses are cleanly ignored
+    const magic = new DataView(buffer).getUint32(0, true)
+    if (magic !== 0x314D4B53)
+      return null
+    prebuiltIndex = deserializeIndex(buffer)
+    return prebuiltIndex
+  }
+  catch {
+    return null
+  }
+}
+
+/**
+ * Load or progressively build a merged SketchIndex across favorited and popular collections
+ * for `/collection/all`. Calls `onUpdate` as each collection finishes indexing so the user
+ * gets live results almost immediately.
+ */
+export async function loadAllSketchIndex(
+  algorithm: SketchAlgorithm,
+  options: {
+    signal?: AbortSignal
+    onUpdate: (index: SketchIndex, progress: SketchLoadProgress) => void
+  },
+): Promise<SketchIndex | null> {
+  const prebuilt = await tryLoadPrebuiltAllIndex(algorithm)
+  if (options.signal?.aborted)
+    return null
+  if (prebuilt) {
+    options.onUpdate(prebuilt, {
+      doneSets: 1,
+      totalSets: 1,
+      iconCount: prebuilt.ids.length,
+      source: 'prebuilt',
+    })
+    return prebuilt
+  }
+
+  const availableIds = new Set(
+    collections
+      .filter(c => !c.hidden && !isExcludedCollection(c))
+      .map(c => c.id),
+  )
+
+  // Prioritize user's favorite collections first, then curated popular sets
+  const queue: string[] = []
+  const seen = new Set<string>()
+  for (const id of [
+    ...favoritedCollectionIds.value,
+    ...POPULAR_SKETCH_COLLECTIONS,
+  ]) {
+    if (availableIds.has(id) && !seen.has(id)) {
+      seen.add(id)
+      queue.push(id)
+    }
+  }
+
+  if (!queue.length)
+    return null
+
+  const loaded: SketchIndex[] = []
+  let iconCount = 0
+
+  for (let i = 0; i < queue.length; i++) {
+    if (options.signal?.aborted)
+      return null
+    try {
+      const idx = await getCollectionSketchIndex(queue[i], algorithm, true)
+      if (options.signal?.aborted)
+        return null
+      loaded.push(idx)
+      iconCount += idx.ids.length
+      const merged = loaded.length === 1
+        ? loaded[0]
+        : mergeIndexes(loaded)
+      options.onUpdate(merged, {
+        doneSets: i + 1,
+        totalSets: queue.length,
+        iconCount,
+        source: 'progressive',
+      })
+    }
+    catch {
+      // Skip any collection that fails to fetch
+    }
+  }
+
+  if (!loaded.length)
+    return null
+  return loaded.length === 1
+    ? loaded[0]
+    : mergeIndexes(loaded)
+}
+
+/**
+ * Load a merged SketchIndex covering the collections present in `/collection/recent`.
+ */
+export async function loadRecentSketchIndex(
+  recentIconIds: readonly string[],
+  algorithm: SketchAlgorithm,
+  signal?: AbortSignal,
+): Promise<SketchIndex | null> {
+  const prefixes = Array.from(new Set(
+    recentIconIds
+      .map(id => id.split(':')[0])
+      .filter(Boolean),
+  ))
+  if (!prefixes.length)
+    return null
+
+  const loaded: SketchIndex[] = []
+  for (const prefix of prefixes) {
+    if (signal?.aborted)
+      return null
+    try {
+      const idx = await getCollectionSketchIndex(prefix, algorithm, true)
+      loaded.push(idx)
+    }
+    catch {
+      // Skip unavailable collections
+    }
+  }
+
+  if (!loaded.length)
+    return null
+  return loaded.length === 1
+    ? loaded[0]
+    : mergeIndexes(loaded)
+}

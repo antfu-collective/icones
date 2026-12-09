@@ -6,6 +6,8 @@ export interface IconSetContext {
   max: Ref<number>
   namespace: ComputedRef<string>
   search: Ref<string>
+  collectionId: ComputedRef<string>
+  sketchMatches: Ref<string[] | null>
   select: (icon: string) => void
   loadMore: () => void
 }
