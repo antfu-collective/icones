@@ -1394,14 +1394,15 @@
 
 .collection-size-menu {
   top: 100%;
-  right: 0;
+  left: 50%;
   display: flex;
   align-items: center;
   gap: 8px;
-  width: min(224px, calc(100vw - 24px));
+  width: min(224px, 62.5vw);
   margin-block-start: 8px;
   padding-block: 8px;
   padding-inline: 12px;
+  transform: translateX(-50%);
 }
 
 .collection-size-value {
