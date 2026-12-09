@@ -1153,6 +1153,18 @@
   margin-left: 12px;
 }
 
+.collection-draw-toggle {
+  margin-left: 8px;
+}
+
+.collection-sketch-panel {
+  margin: 12px 32px 0;
+
+  @media (max-width: 767.9px) {
+    margin: 8px 16px 0;
+  }
+}
+
 .collection-help {
   top: 100%;
   right: 0;

@@ -13,6 +13,7 @@ export const icons = [
   'light',
   'dark',
   'search',
+  'draw',
   'clear',
   'help',
   'search-all',

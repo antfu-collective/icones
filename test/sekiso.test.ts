@@ -72,6 +72,12 @@ describe('collection behavior (headless)', () => {
       ['Media'],
     ])
   })
+
+  it('toggles draw-to-search mode through its port', () => {
+    const toggleDraw = vi.fn()
+    collection({ id: 'draw', drawOpen: false, toggleDraw }).api.toggleDraw()
+    expect(toggleDraw).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('sidebar width (headless)', () => {

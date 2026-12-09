@@ -15,6 +15,7 @@
   "collection.categories": "Categories",
   "collection.copied": "Copied",
   "collection.deprecated": "The icon set was deprecated and is no longer available",
+  "collection.draw": "Draw to search",
   "collection.loadAll": "Load All ({count})",
   "collection.loadMore": "Load More",
   "collection.loading": "Loading...",

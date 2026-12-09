@@ -53,8 +53,22 @@ const current = computed({
   },
 })
 
-const { search, icons, category, collection, variant } = getSearchResults()
+const { search, icons, category, collection, variant, sketchMatches } = getSearchResults()
 const loading = isCurrentCollectionLoading()
+
+const drawOpen = computed({
+  get() {
+    return route.query.draw === '1' || route.query.draw === 'true'
+  },
+  set(value: boolean) {
+    router.replace({
+      query: cleanupQuery({
+        ...route.query,
+        draw: value ? '1' : '',
+      }),
+    })
+  },
+})
 
 const max = ref(isLocalMode ? 500 : 200)
 const maxMap = new Map<string, number>()
@@ -119,6 +133,8 @@ provide(IconSetKey, {
   max,
   namespace,
   search,
+  collectionId: computed(() => id.value || ''),
+  sketchMatches,
   select: onSelect,
   loadMore,
 })
@@ -227,6 +243,7 @@ const options = computed(() => ({
   drawerWidth: drawerWidth.value,
   bag: bags.value.length,
   copied: copied.value,
+  drawOpen: drawOpen.value,
   setSearch: (value: string) => search.value = value,
   setCategory: (value: string) => category.value = value,
   setVariant: (value: string) => variant.value = value,
@@ -241,6 +258,9 @@ const options = computed(() => ({
   toggleDrawer: () => drawerCollapsed.value = !drawerCollapsed.value,
   setDrawerWidth: (width: number) => drawerWidth.value = width,
   openBag: () => showBag.value = true,
+  toggleDraw: (open?: boolean) => {
+    drawOpen.value = open ?? !drawOpen.value
+  },
 }))
 
 const drawerItems = computed((): DrawerItem[] => {

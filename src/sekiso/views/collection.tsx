@@ -28,6 +28,8 @@ const COLLECTION_PARTS = {
     'search': 'form.search',
     'input': 'input',
     'clear': 'button.icon-button',
+    'draw-toggle': 'button.toggle',
+    'sketch-panel': 'div',
     'help-toggle': 'button.icon-button',
     'help': 'div.popover',
     'load-more': 'button.button',
@@ -79,6 +81,9 @@ export const collectionSearchView = defineView(collection, {
     <s.Clear value={place} label={t('search.clear')}>
       <Icon name="clear" />
     </s.Clear>
+    <s.DrawToggle value={place} label={t('collection.draw')}>
+      <Icon name="draw" />
+    </s.DrawToggle>
     <s.HelpBox>
       <s.HelpToggle value={place} label={t('search.syntax.title')}>
         <Icon name="help" />
@@ -188,6 +193,9 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
             </s.Categories>
           )}
           <Embed view={collectionSearchView} input={{ place: 'page' }} />
+          <s.SketchPanel>
+            <Outlet name="sketch-pad" />
+          </s.SketchPanel>
           {set.variants.length > 0 && (
             <s.Variants label={t('collection.variants')}>
               <s.VariantsLabel>{t('collection.variants')}</s.VariantsLabel>

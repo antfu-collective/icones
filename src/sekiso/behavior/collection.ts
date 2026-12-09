@@ -81,6 +81,8 @@ export const collection = defineBehavior({
     bag: 0,
     /** Something was just copied. */
     copied: false,
+    /** The sketch drawing pad is open. */
+    drawOpen: false,
   },
   options: {
     /** The search of icons. The field follows it, ahead of it while the typing goes on. */
@@ -101,6 +103,7 @@ export const collection = defineBehavior({
     toggleDrawer: port(),
     setDrawerWidth: port<(width: number) => void>(),
     openBag: port(),
+    toggleDraw: port<(open?: boolean) => void>(),
   },
   state: options => ({
     draft: options.search ?? '',
@@ -409,6 +412,18 @@ export const collection = defineBehavior({
       attrs: (_state, part) => ({ title: part.props.label }),
       press: ({ api }) => api.clear(),
     }),
+    'draw-toggle': slot<{ value: string, label: string }>({
+      props: { value: 'key', label: 'string' },
+      attrs: (state, part) => ({
+        'title': part.props.label,
+        'aria-pressed': String(state.drawOpen),
+        'aria-expanded': String(state.drawOpen),
+      }),
+      press: ({ api }) => api.toggleDraw(),
+    }),
+    'sketch-panel': slot({
+      present: state => state.drawOpen,
+    }),
     'help-toggle': slot<{ value: string, label: string }>({
       props: { value: 'key', label: 'string' },
       attrs: (state, part) => ({
@@ -480,6 +495,7 @@ export const collection = defineBehavior({
       'loadAll',
       'toggleFavorite',
       'openBag',
+      'toggleDraw',
     ],
   },
 })
