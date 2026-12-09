@@ -37,22 +37,32 @@ export const settingsView = defineView(settings, {
 }, ({ state, t }, s) => (
   <s.Root>
     <s.Intro>
-      <s.Title>{t('settings.theme.title')}</s.Title>
-      <s.Hint>{t('settings.theme.hint')}</s.Hint>
+      <s.Title>
+        {t(state.themes.length > 1
+          ? 'settings.theme.title'
+          : 'settings.appearance.title')}
+      </s.Title>
+      <s.Hint>
+        {t(state.themes.length > 1
+          ? 'settings.theme.hint'
+          : 'settings.appearance.hint')}
+      </s.Hint>
     </s.Intro>
-    <s.Themes>
-      {state.themes.map(theme => (
-        <s.Theme key={theme.name} value={theme.name} data={{ theme: theme.name }}>
-          <s.Swatches>
-            {theme.swatches.map(color => (
-              <s.Swatch key={color} vars={{ swatch: color }} />
-            ))}
-          </s.Swatches>
-          <s.ThemeName>{t(`theme.${theme.name}`)}</s.ThemeName>
-          <s.ThemeAbout>{t(`theme.${theme.name}.about`)}</s.ThemeAbout>
-        </s.Theme>
-      ))}
-    </s.Themes>
+    {state.themes.length > 1 && (
+      <s.Themes>
+        {state.themes.map(theme => (
+          <s.Theme key={theme.name} value={theme.name} data={{ theme: theme.name }}>
+            <s.Swatches>
+              {theme.swatches.map(color => (
+                <s.Swatch key={color} vars={{ swatch: color }} />
+              ))}
+            </s.Swatches>
+            <s.ThemeName>{t(`theme.${theme.name}`)}</s.ThemeName>
+            <s.ThemeAbout>{t(`theme.${theme.name}.about`)}</s.ThemeAbout>
+          </s.Theme>
+        ))}
+      </s.Themes>
+    )}
     <s.CollectionIcons>
       <Icon name={state.collectionIcons ? 'checked' : 'unchecked'} />
       <s.OptionBody>
