@@ -25,6 +25,7 @@ const COLLECTION_PARTS = {
     'menu-option': 'option',
     'category': 'button.chip',
     'variant': 'button.chip',
+    'search-row': 'div',
     'search': 'form.search',
     'input': 'input',
     'clear': 'button.icon-button',
@@ -196,10 +197,12 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
               ))}
             </s.Categories>
           )}
-          <Embed view={collectionSearchView} input={{ place: 'page' }} />
-          <s.SketchPanel>
-            <Outlet name="sketch-pad" />
-          </s.SketchPanel>
+          <s.SearchRow data={{ draw: state.drawOpen }}>
+            <Embed view={collectionSearchView} input={{ place: 'page' }} />
+            <s.SketchPanel>
+              <Outlet name="sketch-pad" />
+            </s.SketchPanel>
+          </s.SearchRow>
           {set.variants.length > 0 && (
             <s.Variants label={t('collection.variants')}>
               <s.VariantsLabel>{t('collection.variants')}</s.VariantsLabel>

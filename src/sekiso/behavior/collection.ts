@@ -82,7 +82,7 @@ export const collection = defineBehavior({
     /** Something was just copied. */
     copied: false,
     /** The sketch drawing pad is open. */
-    drawOpen: false,
+    drawOpen: true,
     /** The page is the index route `/`. */
     isHome: false,
     /** Show the collections grid above the icons (used on `/`). */

@@ -10,18 +10,22 @@ import {
   loadRecentSketchIndex,
 } from '../utils/sketch-search'
 
-const CANVAS_SIZE = 116
+const COMPACT_SIZE = 128
+const EXPANDED_SIZE = 256
 const MATCH_LIMIT = 150
 
-const { collectionId, sketchMatches } = inject(IconSetKey)!
+const { collectionId, sketchMatches, closeDraw } = inject(IconSetKey)!
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
+// Strokes stored in normalized [0, 1] canvas coordinates so resizing preserves drawings cleanly
 const strokes = ref<Stroke[]>([])
 const activeStroke = ref<Stroke | null>(null)
 const mirror = ref(false)
 const rotate = ref(false)
+const expanded = ref(false)
 
 const currentIndex = shallowRef<SketchIndex | null>(null)
+const loadedScopeKey = ref('')
 const indexing = ref(false)
 const indexError = ref('')
 const progress = ref<SketchLoadProgress | null>(null)
@@ -30,7 +34,9 @@ const matchCount = ref(0)
 
 let loadController: AbortController | null = null
 
+const canvasSize = computed(() => expanded.value ? EXPANDED_SIZE : COMPACT_SIZE)
 const hasStrokes = computed(() => strokes.value.length > 0 || Boolean(activeStroke.value))
+const currentScopeKey = computed(() => `${collectionId.value}:${sketchAlgorithm.value}`)
 
 const statusText = computed(() => {
   if (indexError.value)
@@ -38,30 +44,24 @@ const statusText = computed(() => {
   if (indexing.value && progress.value) {
     const p = progress.value
     if (p.source === 'progressive')
-      return `Indexing ${p.doneSets}/${p.totalSets} sets (${p.iconCount.toLocaleString()} icons)…`
-    return `Indexing ${p.iconCount.toLocaleString()} icons…`
+      return `Indexing ${p.doneSets}/${p.totalSets}…`
+    return 'Indexing…'
   }
   if (indexing.value)
-    return 'Preparing visual index…'
-  if (!hasStrokes.value) {
-    const total = currentIndex.value?.ids.length ?? 0
-    return total > 0
-      ? `Draw to search ${total.toLocaleString()} icons`
-      : 'Draw to search icons'
-  }
+    return 'Indexing…'
+  if (!hasStrokes.value)
+    return 'Draw to match'
   if (lastQueryMs.value != null)
-    return `${matchCount.value} matches · ${lastQueryMs.value.toFixed(1)} ms`
+    return `${matchCount.value} · ${lastQueryMs.value.toFixed(1)} ms`
   return ''
 })
 
-function getCanvasPoint(event: PointerEvent) {
+function getNormalizedPoint(event: PointerEvent) {
   const canvas = canvasRef.value!
   const rect = canvas.getBoundingClientRect()
-  const scaleX = CANVAS_SIZE / Math.max(1, rect.width)
-  const scaleY = CANVAS_SIZE / Math.max(1, rect.height)
   return {
-    x: (event.clientX - rect.left) * scaleX,
-    y: (event.clientY - rect.top) * scaleY,
+    x: (event.clientX - rect.left) / Math.max(1, rect.width),
+    y: (event.clientY - rect.top) / Math.max(1, rect.height),
   }
 }
 
@@ -73,8 +73,9 @@ function redrawCanvas() {
   if (!ctx)
     return
 
+  const size = canvasSize.value
   const dpr = Math.min(window.devicePixelRatio || 1, 2)
-  const pixelSize = Math.round(CANVAS_SIZE * dpr)
+  const pixelSize = Math.round(size * dpr)
   if (canvas.width !== pixelSize || canvas.height !== pixelSize) {
     canvas.width = pixelSize
     canvas.height = pixelSize
@@ -82,23 +83,27 @@ function redrawCanvas() {
 
   ctx.save()
   ctx.scale(dpr, dpr)
-  ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE)
+  ctx.clearRect(0, 0, size, size)
 
   const styles = getComputedStyle(canvas)
   const fg = styles.color || '#111827'
   const line = styles.getPropertyValue('--k-line').trim() || 'rgba(136, 136, 136, 0.25)'
 
-  // Safe-area guide and subtle center crosshairs
-  const inset = 12
+  // Subtle safe-area guide and crosshairs
+  const topInset = 28
+  const sideInset = Math.round(size * 0.1)
+  const bottomInset = 20
+  const boxW = size - sideInset * 2
+  const boxH = size - topInset - bottomInset
   ctx.strokeStyle = line
   ctx.lineWidth = 1
   ctx.setLineDash([3, 3])
-  ctx.strokeRect(inset, inset, CANVAS_SIZE - inset * 2, CANVAS_SIZE - inset * 2)
+  ctx.strokeRect(sideInset, topInset, boxW, boxH)
   ctx.beginPath()
-  ctx.moveTo(CANVAS_SIZE / 2, inset)
-  ctx.lineTo(CANVAS_SIZE / 2, CANVAS_SIZE - inset)
-  ctx.moveTo(inset, CANVAS_SIZE / 2)
-  ctx.lineTo(CANVAS_SIZE - inset, CANVAS_SIZE / 2)
+  ctx.moveTo(sideInset + boxW / 2, topInset)
+  ctx.lineTo(sideInset + boxW / 2, topInset + boxH)
+  ctx.moveTo(sideInset, topInset + boxH / 2)
+  ctx.lineTo(sideInset + boxW, topInset + boxH / 2)
   ctx.stroke()
   ctx.setLineDash([])
 
@@ -108,7 +113,7 @@ function redrawCanvas() {
 
   ctx.strokeStyle = fg
   ctx.fillStyle = fg
-  ctx.lineWidth = 4
+  ctx.lineWidth = expanded.value ? 5 : 3.5
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
 
@@ -118,14 +123,14 @@ function redrawCanvas() {
       continue
     if (pts.length === 1) {
       ctx.beginPath()
-      ctx.arc(pts[0].x, pts[0].y, 2, 0, Math.PI * 2)
+      ctx.arc(pts[0].x * size, pts[0].y * size, ctx.lineWidth / 2, 0, Math.PI * 2)
       ctx.fill()
       continue
     }
     ctx.beginPath()
-    ctx.moveTo(pts[0].x, pts[0].y)
+    ctx.moveTo(pts[0].x * size, pts[0].y * size)
     for (let i = 1; i < pts.length; i++)
-      ctx.lineTo(pts[i].x, pts[i].y)
+      ctx.lineTo(pts[i].x * size, pts[i].y * size)
     ctx.stroke()
   }
 
@@ -147,8 +152,13 @@ function runMatch() {
   if (!index)
     return
 
+  // Scale normalized [0, 1] points to [0, 100] for rasterizeStrokes
+  const scaled: Stroke[] = allStrokes.map(s => ({
+    points: s.points.map(p => ({ x: p.x * 100, y: p.y * 100 })),
+  }))
+
   const t0 = performance.now()
-  const results = matchStrokes(index, allStrokes, {
+  const results = matchStrokes(index, scaled, {
     limit: MATCH_LIMIT,
     mirror: mirror.value,
     rotate: rotate.value,
@@ -160,6 +170,12 @@ function runMatch() {
 
 const throttledMatch = useThrottleFn(runMatch, 45, true)
 
+function ensureIndexLoaded() {
+  if (loadedScopeKey.value === currentScopeKey.value && (currentIndex.value || indexing.value))
+    return
+  void loadIndexForCurrentScope()
+}
+
 function onPointerDown(event: PointerEvent) {
   if (event.button !== 0 && event.pointerType === 'mouse')
     return
@@ -167,10 +183,11 @@ function onPointerDown(event: PointerEvent) {
   if (!canvas)
     return
   event.preventDefault()
+  ensureIndexLoaded()
   canvas.setPointerCapture(event.pointerId)
   activeStroke.value = {
     points: [
-      getCanvasPoint(event),
+      getNormalizedPoint(event),
     ],
   }
   redrawCanvas()
@@ -179,10 +196,10 @@ function onPointerDown(event: PointerEvent) {
 function onPointerMove(event: PointerEvent) {
   if (!activeStroke.value)
     return
-  const pt = getCanvasPoint(event)
+  const pt = getNormalizedPoint(event)
   const pts = activeStroke.value.points
   const last = pts[pts.length - 1]
-  if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 2) {
+  if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 0.012) {
     pts.push(pt)
     redrawCanvas()
     throttledMatch()
@@ -224,9 +241,11 @@ async function loadIndexForCurrentScope() {
   const signal = loadController.signal
 
   const id = collectionId.value
+  const scopeKey = currentScopeKey.value
   if (!id)
     return
 
+  loadedScopeKey.value = scopeKey
   indexing.value = true
   indexError.value = ''
   progress.value = null
@@ -282,16 +301,23 @@ async function loadIndexForCurrentScope() {
   }
 }
 
+// Re-index automatically if the user switches collection or algorithm while strokes are active
 watch([collectionId, sketchAlgorithm], () => {
-  void loadIndexForCurrentScope()
-}, { immediate: true })
+  loadController?.abort()
+  currentIndex.value = null
+  loadedScopeKey.value = ''
+  indexing.value = false
+  progress.value = null
+  if (hasStrokes.value)
+    void loadIndexForCurrentScope()
+})
 
 watch([mirror, rotate], () => {
   if (hasStrokes.value)
     runMatch()
 })
 
-watch([isDark, themeName], () => {
+watch([isDark, themeName, canvasSize], () => {
   nextTick(redrawCanvas)
 })
 
@@ -316,154 +342,193 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="sketch-pad" role="region" aria-label="Draw to search icons">
-    <canvas
-      ref="canvasRef"
-      class="sketch-canvas"
-      :style="{ width: `${CANVAS_SIZE}px`, height: `${CANVAS_SIZE}px` }"
-      aria-label="Icon sketch canvas"
-      @pointerdown="onPointerDown"
-      @pointermove="onPointerMove"
-      @pointerup="finishStroke"
-      @pointercancel="finishStroke"
-    />
-    <div class="sketch-side">
-      <div class="sketch-actions">
+  <div
+    class="sketch-anchor"
+    :style="{ width: `${COMPACT_SIZE}px`, height: `${COMPACT_SIZE}px` }"
+  >
+    <div
+      class="sketch-box"
+      :class="{ 'sketch-box-expanded': expanded }"
+      :style="{ width: `${canvasSize}px`, height: `${canvasSize}px` }"
+      role="region"
+      aria-label="Draw to search icons"
+    >
+      <canvas
+        ref="canvasRef"
+        class="sketch-canvas"
+        :style="{ width: `${canvasSize}px`, height: `${canvasSize}px` }"
+        aria-label="Icon sketch canvas"
+        @pointerdown="onPointerDown"
+        @pointermove="onPointerMove"
+        @pointerup="finishStroke"
+        @pointercancel="finishStroke"
+      />
+      <div class="sketch-toolbar" role="toolbar" aria-label="Canvas actions">
         <button
+          v-if="strokes.length"
           type="button"
-          class="sketch-btn"
-          title="Undo last stroke (Ctrl+Z)"
-          :disabled="!strokes.length"
+          class="sketch-icon-btn"
+          aria-label="Undo last stroke"
+          title="Undo (Ctrl+Z)"
           @click="undo"
         >
-          <span class="sketch-btn-icon i-carbon-undo" aria-hidden="true" />
-          <span>Undo</span>
+          <span class="i-carbon-undo" aria-hidden="true" />
         </button>
         <button
+          v-if="hasStrokes"
           type="button"
-          class="sketch-btn"
-          title="Clear canvas"
-          :disabled="!hasStrokes"
+          class="sketch-icon-btn"
+          aria-label="Clear canvas"
+          title="Clear"
           @click="clear"
         >
-          <span class="sketch-btn-icon i-carbon-erase" aria-hidden="true" />
-          <span>Clear</span>
+          <span class="i-carbon-erase" aria-hidden="true" />
         </button>
         <button
           type="button"
-          class="sketch-btn"
-          title="Also match horizontally mirrored icons"
+          class="sketch-icon-btn"
+          aria-label="Match horizontally mirrored icons"
+          title="Mirror"
           :aria-pressed="mirror"
           @click="mirror = !mirror"
         >
-          <span class="sketch-btn-icon i-carbon-reflect-horizontal" aria-hidden="true" />
-          <span>Mirror</span>
+          <span class="i-carbon-reflect-horizontal" aria-hidden="true" />
         </button>
         <button
           type="button"
-          class="sketch-btn"
-          title="Also match 90° rotated icons"
+          class="sketch-icon-btn"
+          aria-label="Match 90 degree rotated icons"
+          title="Rotate 90°"
           :aria-pressed="rotate"
           @click="rotate = !rotate"
         >
-          <span class="sketch-btn-icon i-carbon-rotate-clockwise" aria-hidden="true" />
-          <span>Rotate</span>
+          <span class="i-carbon-rotate-clockwise" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          class="sketch-icon-btn"
+          :aria-label="expanded ? 'Make canvas smaller' : 'Make canvas larger'"
+          :title="expanded ? 'Smaller' : 'Larger'"
+          :aria-pressed="expanded"
+          @click="expanded = !expanded"
+        >
+          <span :class="expanded ? 'i-carbon-minimize' : 'i-carbon-maximize'" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          class="sketch-icon-btn"
+          aria-label="Close drawing canvas"
+          title="Close"
+          @click="closeDraw"
+        >
+          <span class="i-carbon-close" aria-hidden="true" />
         </button>
       </div>
-      <p class="sketch-status" aria-live="polite">
+      <span class="sketch-status" aria-live="polite">
         {{ statusText }}
-      </p>
+      </span>
     </div>
   </div>
 </template>
 
 <style scoped>
-.sketch-pad {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
+.sketch-anchor {
+  position: relative;
+  flex: none;
+}
+
+.sketch-box {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 5;
   border: 1px solid var(--k-line);
-  border-radius: 0 0 var(--k-radius) var(--k-radius);
+  border-radius: var(--k-radius);
   background: var(--k-raised);
   color: var(--k-fg);
+  overflow: hidden;
+  transition:
+    width 0.15s ease,
+    height 0.15s ease,
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
 
-  @media (max-width: 767.9px) {
-    border-radius: var(--k-radius);
-  }
+.sketch-box-expanded {
+  z-index: 20;
+  border-color: color-mix(in srgb, var(--k-accent) 60%, var(--k-line));
+  box-shadow: 0 12px 32px rgb(0 0 0 / 16%);
+}
+
+.sketch-box:hover {
+  border-color: color-mix(in srgb, var(--k-accent) 55%, var(--k-line));
 }
 
 .sketch-canvas {
   display: block;
-  flex: none;
-  border: 1px solid var(--k-line);
-  border-radius: var(--k-radius);
-  background: var(--k-surface);
   color: var(--k-fg);
   cursor: crosshair;
   touch-action: none;
   user-select: none;
 }
 
-.sketch-side {
+.sketch-toolbar {
+  position: absolute;
+  top: 3px;
+  right: 3px;
   display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: calc(var(--k-radius) - 2px);
+  background: color-mix(in srgb, var(--k-raised) 88%, transparent);
+  backdrop-filter: blur(4px);
 }
 
-.sketch-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.sketch-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  border: 1px solid var(--k-line);
-  border-radius: var(--k-radius);
-  background: var(--k-surface);
+.sketch-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   color: var(--k-fg);
   font-size: 0.75rem;
-  line-height: 1.4;
+  opacity: 0.6;
   cursor: pointer;
   transition:
-    border-color 0.15s,
+    opacity 0.15s,
     color 0.15s,
     background-color 0.15s;
 }
 
-.sketch-btn-icon {
-  width: 1em;
-  height: 1em;
-  flex: none;
+.sketch-icon-btn:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--k-fg) 8%, transparent);
 }
 
-.sketch-btn:hover:not(:disabled) {
-  border-color: var(--k-accent);
+.sketch-icon-btn[aria-pressed='true'] {
+  opacity: 1;
   color: var(--k-accent);
-}
-
-.sketch-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.sketch-btn[aria-pressed='true'] {
-  border-color: var(--k-accent);
-  background: color-mix(in srgb, var(--k-accent) 12%, var(--k-surface));
-  color: var(--k-accent);
+  background: color-mix(in srgb, var(--k-accent) 14%, transparent);
 }
 
 .sketch-status {
-  margin: 0;
+  position: absolute;
+  right: 6px;
+  bottom: 3px;
+  left: 6px;
   color: var(--k-muted);
   font-family: var(--k-font-mono);
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  user-select: none;
 }
 </style>

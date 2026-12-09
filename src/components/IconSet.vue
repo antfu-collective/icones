@@ -75,13 +75,13 @@ const loading = isCurrentCollectionLoading()
 
 const drawOpen = computed({
   get() {
-    return route.query.draw === '1' || route.query.draw === 'true'
+    return route.query.draw !== '0' && route.query.draw !== 'false'
   },
   set(value: boolean) {
     router.replace({
       query: cleanupQuery({
         ...route.query,
-        draw: value ? '1' : '',
+        draw: value ? '' : '0',
       }),
     })
   },
@@ -111,11 +111,11 @@ watch(
   [
     isHome,
     hasSearchQuery,
-    drawOpen,
+    hasSketch,
     current,
   ],
-  ([home, searching, drawing, icon]) => {
-    if (home && (searching || drawing || icon) && collection.value?.id !== 'all')
+  ([home, searching, sketching, icon]) => {
+    if (home && (searching || sketching || icon) && collection.value?.id !== 'all')
       void setCurrentCollection('all')
   },
   { immediate: true },
@@ -182,6 +182,7 @@ provide(IconSetKey, {
   sketchMatches,
   select: onSelect,
   loadMore,
+  closeDraw: () => drawOpen.value = false,
 })
 
 function next(delta = 1) {

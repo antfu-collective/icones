@@ -134,7 +134,7 @@ async function writeAgentFiles(collections: any[]) {
 - \`${SITE}/collection/mdi?s=arrow\`: search one icon set.
 - \`${SITE}/collection/mdi?category=Navigation\`: show the icons of one category of an icon set.
 - \`${SITE}/collection/mdi?icon=mdi:home\`: show one icon, with copy and download options.
-- \`${SITE}/collection/lucide?draw=1\`: open the draw-to-search canvas to find visually matching icons in one set (or \`/collection/all?draw=1\` across popular sets).
+- \`${SITE}/collection/lucide\`: browse and draw-to-search icons (the drawing canvas is open by default; pass \`?draw=0\` to hide it).
 - \`${SITE}/bag#mdi:home,carbon:add\`: show a shared bag (a list of icons, separated by commas). The user can add the icons to their own bag.
 - \`${SITE}/?theme=washi\`: open any page in a theme, which the app then keeps: \`original\` (the default), \`washi\` (ink on Japanese paper) or \`geist\` (black and white, light or dark).
 

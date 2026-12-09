@@ -10,6 +10,7 @@ export interface IconSetContext {
   sketchMatches: Ref<string[] | null>
   select: (icon: string) => void
   loadMore: () => void
+  closeDraw: () => void
 }
 
 export const IconSetKey: InjectionKey<IconSetContext> = Symbol('icon-set')

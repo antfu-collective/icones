@@ -662,12 +662,16 @@
     padding-left: 0;
   }
 
+  .collection-search-row {
+    margin-left: 0;
+  }
+
   .collection-search[data-place='page'] {
     margin-left: 0;
   }
 
   .collection-sketch-panel {
-    margin-top: 12px;
+    margin-top: 0;
     margin-left: 0;
   }
 
