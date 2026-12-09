@@ -28,6 +28,14 @@ export interface CollectionView {
 /** What a click on an icon does: open it, put it in the bag, or copy its name. */
 export type ActiveMode = 'normal' | 'select' | 'copy'
 
+/** What the home page searches and displays: both collections and icons, collections only, or icons only. */
+export const SEARCH_SCOPES = ['both', 'collections', 'icons'] as const
+export type SearchScope = (typeof SEARCH_SCOPES)[number]
+
+function hasRenderedIcons(state: { showIcons: boolean, iconsLoading: boolean, total: number }): boolean {
+  return state.showIcons && !state.iconsLoading && state.total > 0
+}
+
 /** What the menu of the icon set can pack or store. */
 export type CollectionTask = 'cache' | 'iconfont' | 'svgs' | 'json'
 
@@ -114,10 +122,12 @@ export const collection = defineBehavior({
     isHome: false,
     /** Show the collections grid above the icons (used on `/`). */
     showCollections: false,
-    /** Show the icons grid (always on `/collection/*`; on `/` when searching or drawing). */
+    /** Show the icons grid (always on `/collection/*`; on `/` when searching, drawing, or scope is `icons`). */
     showIcons: true,
     /** Whether the icon index is currently loading (for lazy-loaded search on `/`). */
     iconsLoading: false,
+    /** Search scope on the home page: `both`, `collections`, or `icons`. */
+    searchScope: 'both' as SearchScope,
   },
   options: {
     /** The search of icons. The field follows it, ahead of it while the typing goes on. */
@@ -127,6 +137,7 @@ export const collection = defineBehavior({
     setSearch: port<(search: string) => void>(),
     setCategories: port<(categories: string[]) => void>(),
     setVariants: port<(variants: string[]) => void>(),
+    setSearchScope: port<(scope: SearchScope) => void>(),
     setSize: port<(size: number) => void>(),
     setList: port<(list: 'grid' | 'list') => void>(),
     setMode: port<(mode: ActiveMode) => void>(),
@@ -159,6 +170,9 @@ export const collection = defineBehavior({
       },
       toggleVariant(variant: string, multi = false): void {
         options().setVariants?.(toggleFilterSelection(store.get().variants, variant, multi))
+      },
+      setSearchScope(scope: SearchScope): void {
+        options().setSearchScope?.(scope)
       },
       toggleHelp(open = !store.get().helpOpen): void {
         store.set({ helpOpen: open })
@@ -282,6 +296,7 @@ export const collection = defineBehavior({
     }),
     'size-toggle': slot<{ label: string }>({
       props: { label: 'string' },
+      present: state => hasRenderedIcons(state),
       attrs: (state, part) => ({
         'data-tooltip': part.props.label,
         'aria-haspopup': 'true',
@@ -290,7 +305,7 @@ export const collection = defineBehavior({
       press: ({ api }) => api.toggleSize(),
     }),
     'size-menu': slot({
-      present: state => state.sizeOpen,
+      present: state => hasRenderedIcons(state) && state.sizeOpen,
       on: {
         keydown: (event, { api }) => {
           if ((event as KeyboardEvent).key !== 'Escape')
@@ -363,6 +378,7 @@ export const collection = defineBehavior({
     // A native select: the value is the way the icons show, and any other choice runs and goes back to it
     'menu': slot<{ label: string }>({
       props: { label: 'string' },
+      present: state => hasRenderedIcons(state),
       attrs: (state, part) => ({
         'value': state.list,
         'data-tooltip': part.props.label,
@@ -406,6 +422,14 @@ export const collection = defineBehavior({
         'aria-pressed': String(state.variants.includes(part.key)),
       }),
       press: ({ api, key }, event) => api.toggleVariant(key, isShiftEvent(event)),
+    }),
+    'search-scope': slot<{ value: SearchScope }>({
+      props: { value: 'key' },
+      present: state => state.isHome,
+      attrs: (state, part) => ({
+        'aria-pressed': String(state.searchScope === part.key),
+      }),
+      press: ({ api, key }) => api.setSearchScope(key as SearchScope),
     }),
     // The search shows twice: in the page on large screens, in the bar on small ones
     'search': slot<{ value: string }>({
@@ -529,6 +553,7 @@ export const collection = defineBehavior({
       'clear',
       'toggleCategory',
       'toggleVariant',
+      'setSearchScope',
       'setSize',
       'choose',
       'exitMode',

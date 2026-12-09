@@ -1,4 +1,5 @@
 import type { ComputedRef, InjectionKey, Ref } from 'vue'
+import type { SearchScope } from '../sekiso/behavior/collection'
 
 export interface SketchWrapSpacer {
   width: number
@@ -11,6 +12,8 @@ export interface IconSetContext {
   max: Ref<number>
   namespace: ComputedRef<string>
   search: Ref<string>
+  categories: Ref<string[]>
+  searchScope: Ref<SearchScope>
   current: Readonly<Ref<string>>
   collectionId: ComputedRef<string>
   sketchMatches: Ref<string[] | null>

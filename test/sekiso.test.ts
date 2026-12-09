@@ -186,6 +186,65 @@ describe('collection behavior (headless)', () => {
     expect(collection.slots.github.present?.(onCollection.get(), onCollection.part('github', { label: 'GitHub' }))).toBe(false)
   })
 
+  it('switches home search scope and exposes aria-pressed per option', () => {
+    const setSearchScope = vi.fn()
+    const onHome = collection({
+      id: 'home-scope',
+      isHome: true,
+      searchScope: 'collections',
+      setSearchScope,
+    })
+    expect(collection.slots['search-scope'].present?.(onHome.get(), onHome.part('search-scope', { value: 'collections' }))).toBe(true)
+    expect(collection.slots['search-scope'].attrs?.(onHome.get(), onHome.part('search-scope', { value: 'collections' }))).toEqual({ 'aria-pressed': 'true' })
+    expect(collection.slots['search-scope'].attrs?.(onHome.get(), onHome.part('search-scope', { value: 'icons' }))).toEqual({ 'aria-pressed': 'false' })
+    onHome.api.setSearchScope('icons')
+    expect(setSearchScope).toHaveBeenCalledWith('icons')
+
+    const onCollection = collection({ id: 'col-scope', isHome: false })
+    expect(collection.slots['search-scope'].present?.(onCollection.get(), onCollection.part('search-scope', { value: 'both' }))).toBe(false)
+  })
+
+  it('only shows icon size and view menu when icons are rendered', () => {
+    const noIcons = collection({
+      id: 'home-no-icons',
+      isHome: true,
+      showIcons: false,
+      total: 0,
+    })
+    expect(collection.slots['size-toggle'].present?.(noIcons.get(), noIcons.part('size-toggle', { label: 'Icon size' }))).toBe(false)
+    expect(collection.slots.menu.present?.(noIcons.get(), noIcons.part('menu', { label: 'Menu' }))).toBe(false)
+
+    const loadingIcons = collection({
+      id: 'home-loading-icons',
+      isHome: true,
+      showIcons: true,
+      iconsLoading: true,
+      total: 10,
+    })
+    expect(collection.slots['size-toggle'].present?.(loadingIcons.get(), loadingIcons.part('size-toggle', { label: 'Icon size' }))).toBe(false)
+    expect(collection.slots.menu.present?.(loadingIcons.get(), loadingIcons.part('menu', { label: 'Menu' }))).toBe(false)
+
+    const emptyResult = collection({
+      id: 'col-empty',
+      isHome: false,
+      showIcons: true,
+      iconsLoading: false,
+      total: 0,
+    })
+    expect(collection.slots['size-toggle'].present?.(emptyResult.get(), emptyResult.part('size-toggle', { label: 'Icon size' }))).toBe(false)
+    expect(collection.slots.menu.present?.(emptyResult.get(), emptyResult.part('menu', { label: 'Menu' }))).toBe(false)
+
+    const withIcons = collection({
+      id: 'home-with-icons',
+      isHome: true,
+      showIcons: true,
+      iconsLoading: false,
+      total: 42,
+    })
+    expect(collection.slots['size-toggle'].present?.(withIcons.get(), withIcons.part('size-toggle', { label: 'Icon size' }))).toBe(true)
+    expect(collection.slots.menu.present?.(withIcons.get(), withIcons.part('menu', { label: 'Menu' }))).toBe(true)
+  })
+
   it('exposes website, repo, and npm as external links when present', () => {
     const withAll = collection({
       id: 'col-links',

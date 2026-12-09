@@ -131,6 +131,7 @@ async function writeAgentFiles(collections: any[]) {
 
 ## Use the website
 
+- \`${SITE}/?category=UI%2024px&scope=collections\`: filter collections on the home page by category, or set \`scope\` to \`collections\`, \`icons\`, or \`both\` (default).
 - \`${SITE}/collection/all?s=home\`: search all icon sets for "home".
 - \`${SITE}/collection/all?category=UI%2024px&variant=Line\`: filter all icon sets by collection category and variation (\`Line\`, \`Filled\`, \`Duotone\`, \`Color\`, \`Pixel\`, \`Animated\`). Separate multiple categories or variants with commas, for example \`?category=UI%2024px,Material&variant=Line,Filled\`.
 - \`${SITE}/collection/favorited?s=home\`: search only the user's favorited icon sets.

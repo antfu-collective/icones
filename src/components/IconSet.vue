@@ -1,8 +1,8 @@
 <script setup lang='ts'>
-import type { ActiveMode, CollectionTask, CollectionView, FilterOption } from '../sekiso/behavior/collection'
+import type { ActiveMode, CollectionTask, CollectionView, FilterOption, SearchScope } from '../sekiso/behavior/collection'
 import type { DrawerItem } from '../sekiso/behavior/drawer'
 import { Scope, View } from '@sekiso/vue'
-import { cacheCollection, categorySearch, downloadAndInstall, enabledCollections, filteredCollections, isInstalled, sortedCollectionsInfo, specialTabs } from '../data'
+import { categories as allCollectionCategories, cacheCollection, categorySearch, downloadAndInstall, enabledCollections, filteredCollections, isInstalled, sortedCollectionsInfo, specialTabs } from '../data'
 import {
   pickAllCategoryPreviewIcon,
   pickAllVariantPreviewIcon,
@@ -141,11 +141,41 @@ const namespace = computed(() => (id.value != null && !isSpecial.value)
   ? `${id.value}:`
   : '')
 
+const searchScope = computed<SearchScope>({
+  get() {
+    const raw = Array.isArray(route.query.scope)
+      ? route.query.scope[0]
+      : route.query.scope
+    if (raw === 'collections' || raw === 'icons')
+      return raw
+    return 'both'
+  },
+  set(value: SearchScope) {
+    router.replace({
+      query: cleanupQuery({
+        ...route.query,
+        scope: value === 'both'
+          ? ''
+          : value,
+      }),
+    })
+  },
+})
+
 const hasEncodedSketch = computed(() => sketchQuery.value !== '')
 const hasSketch = computed(() => sketchMatches.value !== null || hasEncodedSketch.value)
 const hasSearchQuery = computed(() => search.value.trim() !== '')
-const showCollections = computed(() => isHome.value && !hasSketch.value)
-const showIcons = computed(() => !isHome.value || hasSearchQuery.value || hasSketch.value)
+const showCollections = computed(() =>
+  isHome.value
+  && !hasSketch.value
+  && searchScope.value !== 'icons',
+)
+const showIcons = computed(() =>
+  !isHome.value
+  || hasSketch.value
+  || searchScope.value === 'icons'
+  || (searchScope.value === 'both' && hasSearchQuery.value),
+)
 const isDesktop = useMediaQuery('(min-width: 768px)')
 const canWrapIcons = computed(() => showIcons.value && isDesktop.value)
 const sketchWrap = ref({ width: 0, height: 0 })
@@ -156,16 +186,15 @@ const iconsLoading = computed(() => Boolean(
   && (hasEncodedSketch.value || collection.value?.id !== 'all' || loading.value),
 ))
 
-// On `/`, lazy-load the full icon index only when the user searches, draws, or opens an icon
+// On `/`, lazy-load the full icon index only when icons are shown or an icon detail is opened
 watch(
   [
     isHome,
-    hasSearchQuery,
-    hasSketch,
+    showIcons,
     current,
   ],
-  ([home, searching, sketching, icon]) => {
-    if (home && (searching || sketching || icon) && collection.value?.id !== 'all')
+  ([home, iconsShown, icon]) => {
+    if (home && (iconsShown || icon) && collection.value?.id !== 'all')
       void setCurrentCollection('all')
   },
   { immediate: true },
@@ -236,6 +265,8 @@ provide(IconSetKey, {
   max,
   namespace,
   search,
+  categories,
+  searchScope,
   current,
   collectionId: computed(() => id.value || ''),
   sketchMatches,
@@ -312,12 +343,27 @@ const detailLayoutClass = computed(() => {
 
 const view = computed((): CollectionView | null => {
   if (isHome.value) {
+    const active = enabledCollections.value
+    const activeCategories = new Set(active.map(c => c.category).filter(Boolean))
+    const homeCategories: FilterOption[] = allCollectionCategories
+      .filter(name => activeCategories.has(name))
+      .map(name => ({
+        name,
+        icon: pickAllCategoryPreviewIcon(name, active, ['']),
+      }))
+    const rawVariants = showIcons.value && collection.value?.id === 'all'
+      ? (collection.value.variants ?? {})
+      : {}
+    const homeVariants: FilterOption[] = Object.entries(rawVariants).map(([name, list]) => ({
+      name,
+      icon: pickAllVariantPreviewIcon(name, active, list),
+    }))
     return {
       id: 'home',
       name: 'Icônes',
       special: true,
-      categories: [],
-      variants: [],
+      categories: homeCategories,
+      variants: homeVariants,
     }
   }
   const set = collection.value
@@ -445,9 +491,11 @@ const options = computed(() => ({
   showCollections: showCollections.value,
   showIcons: showIcons.value,
   iconsLoading: iconsLoading.value,
+  searchScope: searchScope.value,
   setSearch: (value: string) => search.value = value,
   setCategories: (value: string[]) => categories.value = value,
   setVariants: (value: string[]) => variants.value = value,
+  setSearchScope: (value: SearchScope) => searchScope.value = value,
   setSize: (size: number) => iconSize.value = clampIconSize(size),
   setList: (list: 'grid' | 'list') => listType.value = list,
   setMode: (mode: ActiveMode) => activeMode.value = mode,
