@@ -3,6 +3,7 @@ import type { CollectionInfo } from '../data'
 import type { SketchAlgorithm, Stroke } from '../sketch-match'
 import type { SimilarScope } from './sketch-search'
 import { collections, getCollectionMeta, getFullMeta, getIconCategories } from '../data'
+import { ALL_VARIANT_ORDER, getAllCollectionCategories, getAllCollectionVariants } from '../data/all-filters'
 import { themeOrder } from '../sekiso/app'
 import { matchStrokes } from '../sketch-match'
 import { addToBag, bags, isDeprecatedCollection, removeFromBag } from '../store/localstorage'
@@ -128,12 +129,61 @@ export async function getCollection({ id }: { id: string }) {
 let allIconIds: Promise<string[]> | undefined
 let allIconIdsWithDeprecated: Promise<string[]> | undefined
 
-async function getIconIds(collection?: string, includeDeprecated = false) {
+function findGroupIcons(groups: Record<string, string[]> | undefined, query: string): string[] {
+  if (!groups)
+    return []
+  if (groups[query])
+    return groups[query]
+  const lower = query.toLowerCase()
+  const entry = Object.entries(groups).find(([key]) => key.toLowerCase() === lower)
+  return entry
+    ? entry[1]
+    : []
+}
+
+function intersectIds(a: string[], b: string[]) {
+  const set = new Set(b)
+  return a.filter(id => set.has(id))
+}
+
+async function getIconIds({
+  collection,
+  category,
+  variant,
+  includeDeprecated = false,
+}: {
+  collection?: string
+  category?: string
+  variant?: string
+  includeDeprecated?: boolean
+}) {
   if (collection) {
     const info = findCollection(collection)
     const meta = await getCollectionMeta(info.id)
-    return (meta?.icons || []).map(i => `${info.id}:${i}`)
+    let names = meta?.icons || []
+    if (category)
+      names = intersectIds(names, findGroupIcons(meta?.categories, category))
+    if (variant)
+      names = intersectIds(names, findGroupIcons(meta?.variants, variant))
+    return names.map(i => `${info.id}:${i}`)
   }
+
+  if (category || variant) {
+    const meta = await getFullMeta()
+    const source = includeDeprecated
+      ? meta
+      : meta.filter(c => !isDeprecatedCollection(c))
+    const categoryIds = category
+      ? findGroupIcons(getAllCollectionCategories(source), category)
+      : undefined
+    const variantIds = variant
+      ? findGroupIcons(getAllCollectionVariants(source), variant)
+      : undefined
+    if (categoryIds && variantIds)
+      return intersectIds(categoryIds, variantIds)
+    return categoryIds || variantIds || []
+  }
+
   if (includeDeprecated) {
     allIconIdsWithDeprecated ??= getFullMeta().then(meta => meta
       .flatMap(c => c.icons.map(i => `${c.id}:${i}`)))
@@ -176,18 +226,27 @@ function rank(ids: string[], words: string[]) {
 export async function searchIcons({
   query,
   collection,
+  category,
+  variant,
   limit,
   includeDeprecated = false,
 }: {
   query: string
   collection?: string
+  category?: string
+  variant?: string
   limit?: number
   includeDeprecated?: boolean
 }) {
   const words = String(query || '').trim().toLowerCase().split(/[\s:]+/).filter(Boolean)
   if (!words.length)
     throw new Error('The query is empty.')
-  const ids = await getIconIds(collection || undefined, includeDeprecated)
+  const ids = await getIconIds({
+    collection: collection || undefined,
+    category: category || undefined,
+    variant: variant || undefined,
+    includeDeprecated,
+  })
   const results = rank(matchWords(ids, words), words)
 
   // Add the matches of related words from the search model, after the direct matches
@@ -295,6 +354,8 @@ export function createAgentTools(router: Router): AgentTool[] {
         properties: {
           query: { type: 'string', description: 'Words of the icon name, for example "arrow left" or "home"' },
           collection: { type: 'string', description: 'Collection id to search in, for example "mdi". Omit to search all collections.' },
+          category: { type: 'string', description: 'Optional category filter. In one collection, matches an icon category (e.g. "Navigation"); across all collections, matches a collection category (e.g. "UI 24px", "Logos").' },
+          variant: { type: 'string', description: `Optional variation filter. In one collection, matches a set variant (e.g. "Outline", "Duotone"); across all collections, one of: ${ALL_VARIANT_ORDER.join(', ')}.` },
           limit: { type: 'number', description: `Maximum number of icons, 50 by default, ${MAX_LIMIT} at most` },
           includeDeprecated: { type: 'boolean', description: 'Include deprecated icon sets when searching all collections (false by default)' },
         },

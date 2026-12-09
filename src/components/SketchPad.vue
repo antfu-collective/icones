@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { SketchIndex, Stroke } from '../sketch-match'
-import type { SketchLoadProgress } from '../utils/sketch-search'
+import type { Stroke } from '../sketch-match'
+import type { SketchIndexSource, SketchLoadProgress } from '../utils/sketch-search'
 import { IconSetKey } from '../hooks'
 import { matchStrokes } from '../sketch-match'
 import { isDark, recentIconIds, sketchAlgorithm, themeName } from '../store'
@@ -24,7 +24,7 @@ const redoStack = ref<Stroke[]>([])
 const activeStroke = ref<Stroke | null>(null)
 const expanded = ref(false)
 
-const currentIndex = shallowRef<SketchIndex | null>(null)
+const currentIndex = shallowRef<SketchIndexSource | null>(null)
 const loadedScopeKey = ref('')
 const indexing = ref(false)
 const indexError = ref('')

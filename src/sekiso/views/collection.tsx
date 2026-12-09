@@ -57,8 +57,10 @@ const COLLECTION_PARTS = {
     'size-value': 'span',
     'menu-box': 'span.icon-button',
     'categories': 'div',
+    'category-icon': 'span',
     'variants': 'div',
     'variants-label': 'span.caption',
+    'variant-icon': 'span',
     'help-box': 'span',
     'syntax': 'span',
     'syntax-row': 'span',
@@ -226,15 +228,20 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                 <s.Categories label={t('collection.categories')}>
                   {set.categories.map(category => (
                     <s.Category
-                      key={category}
-                      value={category}
+                      key={category.name}
+                      value={category.name}
                       data={{
-                        tooltip: state.category === category
+                        tooltip: state.category === category.name
                           ? t('collection.clearFilter')
-                          : t('collection.filterCategory', { name: category }),
+                          : t('collection.filterCategory', { name: category.name }),
                       }}
                     >
-                      {category}
+                      {category.icon && (
+                        <s.CategoryIcon>
+                          <Outlet name="filter-icon" icon={category.icon} />
+                        </s.CategoryIcon>
+                      )}
+                      {category.name}
                     </s.Category>
                   ))}
                 </s.Categories>
@@ -245,15 +252,20 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                   <s.VariantsLabel>{t('collection.variants')}</s.VariantsLabel>
                   {set.variants.map(variant => (
                     <s.Variant
-                      key={variant}
-                      value={variant}
+                      key={variant.name}
+                      value={variant.name}
                       data={{
-                        tooltip: state.variant === variant
+                        tooltip: state.variant === variant.name
                           ? t('collection.clearFilter')
-                          : t('collection.filterVariant', { name: variant }),
+                          : t('collection.filterVariant', { name: variant.name }),
                       }}
                     >
-                      {variant}
+                      {variant.icon && (
+                        <s.VariantIcon>
+                          <Outlet name="filter-icon" icon={variant.icon} />
+                        </s.VariantIcon>
+                      )}
+                      {variant.name}
                     </s.Variant>
                   ))}
                 </s.Variants>

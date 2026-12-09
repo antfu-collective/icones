@@ -23,9 +23,11 @@ export interface CollectionInfo {
   author?: { name: string, url: string }
   license?: { title: string, url: string }
   url?: string
+  samples?: string[]
   sampleIcons?: string[]
   category?: string
-  palette?: string
+  tags?: string[]
+  palette?: boolean | string
   total?: number
   prepacked?: IconifyJSON
   /**

@@ -8,6 +8,7 @@ import {
   isMetaLoaded,
   tryInstallFromLocal,
 } from '../data'
+import { getAllCollectionCategories, getAllCollectionVariants } from '../data/all-filters'
 import { isLocalMode } from '../env'
 import { useSearch } from '../hooks'
 import { isExcludedCollection, recentIconIds } from './localstorage'
@@ -33,14 +34,13 @@ export function isCurrentCollectionLoading() {
 const allIconsCollection = computed((): CollectionMeta | null => {
   if (!allMeta.value)
     return null
+  const active = allMeta.value.filter(c => !isExcludedCollection(c))
   return {
     id: 'all',
     name: 'All',
-    icons: allMeta.value.flatMap((c) => {
-      if (isExcludedCollection(c))
-        return []
-      return c.icons.map(i => `${c.id}:${i}`)
-    }),
+    icons: active.flatMap(c => c.icons.map(i => `${c.id}:${i}`)),
+    categories: getAllCollectionCategories(active),
+    variants: getAllCollectionVariants(active),
   }
 })
 
