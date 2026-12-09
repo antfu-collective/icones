@@ -1110,8 +1110,8 @@
   display: flex;
   flex: 0 1 auto;
   align-items: center;
+  gap: 6px;
   min-width: 0;
-  font-size: 1.25rem;
   user-select: none;
 }
 
@@ -1122,8 +1122,12 @@
 }
 
 .collection-deprecated {
-  margin-left: 6px;
+  flex-shrink: 0;
   font-size: 1rem;
+}
+
+.collection-favorite {
+  font-size: 1.125rem;
 }
 
 .collection-credits {
@@ -1177,14 +1181,14 @@
 
 .collection-cached {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 4px;
-  padding-right: 12px;
-  border-right: 1px solid var(--k-line);
-  font-size: 0.875rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
 
   & > [data-icon] {
-    font-size: 1.25rem;
+    font-size: 1.125rem;
   }
 }
 

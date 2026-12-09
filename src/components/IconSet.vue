@@ -385,6 +385,20 @@ const view = computed((): CollectionView | null => {
   }
 })
 
+const favoritedEnabledIds = computed(() =>
+  enabledCollections.value
+    .filter(c => isFavoritedCollection(c.id))
+    .map(c => c.id),
+)
+
+const isCurrentCached = computed(() => {
+  if (isHome.value || !id.value)
+    return false
+  if (id.value === 'favorited')
+    return favoritedEnabledIds.value.length > 0 && favoritedEnabledIds.value.every(cid => isInstalled(cid))
+  return isInstalled(id.value)
+})
+
 const options = computed(() => ({
   collection: view.value,
   loading: !isHome.value && (!collection.value || loading.value),
@@ -393,7 +407,7 @@ const options = computed(() => ({
   variants: variants.value,
   total: icons.value.length,
   shown: Math.min(max.value, icons.value.length),
-  cached: Boolean(!isHome.value && id.value && isInstalled(id.value)),
+  cached: isCurrentCached.value,
   busy: inProgress.value,
   favorite: Boolean(!isHome.value && id.value && isFavoritedCollection(id.value)),
   dark: isDark.value,
@@ -434,9 +448,7 @@ const options = computed(() => ({
   },
 }))
 
-const favoritedSetCount = computed(() =>
-  enabledCollections.value.filter(c => isFavoritedCollection(c.id)).length,
-)
+const favoritedSetCount = computed(() => favoritedEnabledIds.value.length)
 
 const drawerItems = computed((): DrawerItem[] => {
   const sets = categorySearch.value
