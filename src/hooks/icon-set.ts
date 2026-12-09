@@ -14,6 +14,7 @@ export interface IconSetContext {
   current: Readonly<Ref<string>>
   collectionId: ComputedRef<string>
   sketchMatches: Ref<string[] | null>
+  sketchQuery: Ref<string>
   sketchWrap: Ref<SketchWrapSpacer>
   canWrapIcons: ComputedRef<boolean>
   select: (icon: string) => void

@@ -94,11 +94,13 @@ describe('collection behavior (headless)', () => {
 })
 
 describe('drawer behavior (headless)', () => {
-  it('preserves search and closed draw mode in collection links', () => {
+  it('preserves search, closed draw mode, and encoded drawings in collection links', () => {
     expect(drawerHref('lucide', '', true)).toBe('/collection/lucide')
     expect(drawerHref('lucide', 'arrow', true)).toBe('/collection/lucide?s=arrow')
     expect(drawerHref('lucide', '', false)).toBe('/collection/lucide?draw=0')
     expect(drawerHref('lucide', 'arrow', false)).toBe('/collection/lucide?s=arrow&draw=0')
+    expect(drawerHref('lucide', '', 'v1.cMgS')).toBe('/collection/lucide?draw=v1.cMgS')
+    expect(drawerHref('lucide', 'arrow', 'v1.cMgS')).toBe('/collection/lucide?s=arrow&draw=v1.cMgS')
   })
 
   it('hides the back button on the home page', () => {
