@@ -2,6 +2,16 @@ import { defineView } from '@sekiso/core/view'
 import { drawer } from '../behavior/drawer'
 import { Icon } from '../schema'
 
+function specialCollectionIcon(id: string) {
+  if (id === 'all')
+    return 'all' as const
+  if (id === 'favorited')
+    return 'star' as const
+  if (id === 'recent')
+    return 'recent' as const
+  return undefined
+}
+
 export const drawerView = defineView(drawer, {
   parts: {
     root: 'aside',
@@ -39,24 +49,29 @@ export const drawerView = defineView(drawer, {
     <s.List label={t('drawer.label')}>
       {state.items.map((item) => {
         const favorite = state.favorites.includes(item.id)
+        const icon = item.special
+          ? specialCollectionIcon(item.id)
+          : undefined
         return (
           <s.Link
             key={item.id}
             value={item.id}
             data={{
               current: state.current === item.id,
+              special: item.special,
               hidden: item.hidden,
             }}
           >
             <s.Text>
               <s.Name>
+                {icon && <Icon name={icon} />}
                 {item.special
                   ? t(`drawer.${item.id}`)
                   : item.name}
                 {item.hidden && <Icon name="deprecated" />}
               </s.Name>
               <s.Count>
-                {t(item.id === 'all'
+                {t(item.id === 'all' || item.id === 'favorited'
                   ? 'drawer.sets'
                   : 'home.total', { count: item.count })}
               </s.Count>

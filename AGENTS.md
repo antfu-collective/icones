@@ -41,7 +41,7 @@ The theme is in `localStorage` (`src/store/theme.ts`). Currently only the defaul
 
 ## Layout
 
-- `src/pages`: routes, from `vite-plugin-pages`. `/collection/:id` shows one set. The ids `all` and `recent` are special.
+- `src/pages`: routes, from `vite-plugin-pages`. `/collection/:id` shows one set. The ids `all`, `favorited` and `recent` are special.
 - `src/sekiso`: the Sekiso app, see above.
 - `src/components`: Vue components. `Icons.vue` is the icon grid. `IconSet.vue` and `IconDetail.vue` connect the icon set page and the icon sheet to their views.
 - `src/data`: loads the collections and icon data.
@@ -57,6 +57,7 @@ Vue APIs, `vue-router` and `@vueuse/core` are auto-imported (`unplugin-auto-impo
 The app state is in the URL, so links work for people and for agents:
 
 - `/collection/all?s=home`: search all sets.
+- `/collection/favorited?s=home`: search only favorited sets.
 - `/collection/mdi?s=arrow&category=Navigation`: search one set, in one category.
 - `/collection/mdi?icon=mdi:home`: open the dialog of one icon.
 - `/bag#mdi:home,carbon:add`: show a shared bag. The icons are in the hash, so they are not sent to the server.

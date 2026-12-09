@@ -17,6 +17,8 @@ export const icons = [
   'clear',
   'help',
   'search-all',
+  'all',
+  'recent',
   'star',
   'starred',
   'remove',

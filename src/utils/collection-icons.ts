@@ -27,7 +27,7 @@ export interface ResolveCollectionUiIconsOptions {
  */
 export const MIN_COLLECTION_ICON_COVERAGE = 0.8
 
-const SPECIAL_COLLECTION_IDS = new Set(['all', 'recent'])
+const SPECIAL_COLLECTION_IDS = new Set(['all', 'favorited', 'recent'])
 
 /**
  * Icon names that represent brands rather than generic UI controls.
@@ -358,6 +358,35 @@ const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
     'enter',
     'arrow-forward',
     'arrow-right',
+  ],
+  'all': [
+    'apps',
+    'layout-grid',
+    'squares-four',
+    'grid-2x2',
+    'grid-four',
+    'grid',
+    'layers',
+    'all-application',
+    'applications',
+    'appstore',
+    'view-grid',
+    'dashboard',
+    'widgets',
+    'widget',
+  ],
+  'recent': [
+    'recently-viewed',
+    'history',
+    'clock-counter-clockwise',
+    'rotate-ccw-clock',
+    'clock-history',
+    'time-history',
+    'recent',
+    'clock',
+    'time',
+    'schedule',
+    'watch-later',
   ],
   'star': ['star'],
   'starred': ['star', 'glowing-star'],

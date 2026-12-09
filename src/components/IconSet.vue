@@ -316,6 +316,7 @@ const view = computed((): CollectionView | null => {
   const rawCategories = set.categories ?? {}
   const rawVariants = set.variants ?? {}
   const isAll = set.id === 'all'
+  const isFavorited = set.id === 'favorited'
 
   let categories: FilterOption[]
   let variants: FilterOption[]
@@ -326,6 +327,23 @@ const view = computed((): CollectionView | null => {
       name,
       icon: pickAllCategoryPreviewIcon(name, active, list),
     }))
+    variants = Object.entries(rawVariants).map(([name, list]) => ({
+      name,
+      icon: pickAllVariantPreviewIcon(name, active, list),
+    }))
+  }
+  else if (isFavorited) {
+    const active = enabledCollections.value
+    categories = Object.entries(rawCategories).map(([name, list]) => {
+      const matched = active.find(c => c.name === name)
+      const sample = matched?.samples?.[0] || matched?.sampleIcons?.[0]
+      return {
+        name,
+        icon: (matched && sample)
+          ? `${matched.id}:${sample}`
+          : pickCategoryPreviewIcon(name, list, ''),
+      }
+    })
     variants = Object.entries(rawVariants).map(([name, list]) => ({
       name,
       icon: pickAllVariantPreviewIcon(name, active, list),
@@ -416,6 +434,10 @@ const options = computed(() => ({
   },
 }))
 
+const favoritedSetCount = computed(() =>
+  enabledCollections.value.filter(c => isFavoritedCollection(c.id)).length,
+)
+
 const drawerItems = computed((): DrawerItem[] => {
   const sets = categorySearch.value
     ? filteredCollections.value
@@ -435,6 +457,12 @@ const drawerItems = computed((): DrawerItem[] => {
       name: 'All',
       special: true,
       count: items.length,
+    },
+    {
+      id: 'favorited',
+      name: 'Favorited',
+      special: true,
+      count: favoritedSetCount.value,
     },
     {
       id: 'recent',

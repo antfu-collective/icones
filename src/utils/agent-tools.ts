@@ -1,12 +1,12 @@
 import type { Router } from 'vue-router'
-import type { CollectionInfo } from '../data'
+import type { CollectionInfo, CollectionMeta } from '../data'
 import type { SketchAlgorithm, Stroke } from '../sketch-match'
 import type { SimilarScope } from './sketch-search'
 import { collections, getCollectionMeta, getFullMeta, getIconCategories } from '../data'
 import { ALL_VARIANT_ORDER, getAllCollectionCategories, getAllCollectionVariants } from '../data/all-filters'
 import { themeOrder } from '../sekiso/app'
 import { matchStrokes } from '../sketch-match'
-import { addToBag, bags, isDeprecatedCollection, removeFromBag } from '../store/localstorage'
+import { addToBag, bags, favoritedCollectionIds, isDeprecatedCollection, removeFromBag } from '../store/localstorage'
 import { themeName } from '../store/theme'
 import { getBagShareUrl } from './bag'
 import { resolveCollectionLinks } from './collection-links'
@@ -15,7 +15,7 @@ import { getIconSnippet, SnippetMap } from './icons'
 import { predictWords } from './predict'
 import { parseQueryList } from './query'
 import { encodeSketchStrokes, normalizeStrokesToUnit } from './sketch-query'
-import { findSimilarIcons, getCollectionSketchIndex, loadAllSketchIndex } from './sketch-search'
+import { findSimilarIcons, getCollectionSketchIndex, loadAllSketchIndex, loadFavoriteSketchIndex } from './sketch-search'
 
 /**
  * Tools for AI agents in the browser, with the WebMCP API.
@@ -162,7 +162,41 @@ async function getIconIds({
   const categories = parseQueryList(category)
   const variants = parseQueryList(variant)
 
-  if (collection) {
+  if (collection === 'favorited') {
+    const favIndex = new Map(favoritedCollectionIds.value.map((id, i) => [id, i]))
+    const source = (includeDeprecated
+      ? collections
+      : collections.filter(c => !isDeprecatedCollection(c)))
+      .filter(c => favIndex.has(c.id))
+      .sort((a, b) => favIndex.get(b.id)! - favIndex.get(a.id)!)
+    if (!source.length)
+      return []
+    const metas = (await Promise.all(
+      source.map(c => getCollectionMeta(c.id).catch(() => null)),
+    )).filter((meta): meta is CollectionMeta => Boolean(meta))
+    if (categories.length || variants.length) {
+      const categoryGroups = Object.fromEntries(
+        metas
+          .filter(c => c.icons.length > 0)
+          .map(c => [
+            c.name,
+            c.icons.map(i => `${c.id}:${i}`),
+          ]),
+      )
+      const categoryIds = categories.length
+        ? unionGroupIcons(categoryGroups, categories)
+        : undefined
+      const variantIds = variants.length
+        ? unionGroupIcons(getAllCollectionVariants(metas), variants)
+        : undefined
+      if (categoryIds && variantIds)
+        return arrayIntersection(categoryIds, variantIds)
+      return categoryIds || variantIds || []
+    }
+    return metas.flatMap(c => c.icons.map(i => `${c.id}:${i}`))
+  }
+
+  if (collection && collection !== 'all') {
     const info = findCollection(collection)
     const meta = await getCollectionMeta(info.id)
     let names = meta?.icons || []
@@ -353,12 +387,12 @@ export function createAgentTools(router: Router): AgentTool[] {
     {
       name: 'search_icons',
       title: 'Search icons',
-      description: 'Search icons by name across all collections, or in one collection. Excludes deprecated icon sets by default when searching all collections. Returns icon ids in the "prefix:name" form, best matches first. Matches of related words (synonyms) come after the direct matches.',
+      description: 'Search icons by name across all collections, in favorited collections ("favorited"), or in one collection. Excludes deprecated icon sets by default when searching all or favorited collections. Returns icon ids in the "prefix:name" form, best matches first. Matches of related words (synonyms) come after the direct matches.',
       inputSchema: {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Words of the icon name, for example "arrow left" or "home"' },
-          collection: { type: 'string', description: 'Collection id to search in, for example "mdi". Omit to search all collections.' },
+          collection: { type: 'string', description: 'Collection id to search in, for example "mdi", or "favorited" for favorited collections. Omit (or pass "all") to search all collections.' },
           category: {
             anyOf: [
               { type: 'string' },
@@ -367,7 +401,7 @@ export function createAgentTools(router: Router): AgentTool[] {
                 items: { type: 'string' },
               },
             ],
-            description: 'Optional category filter (single name, comma-separated names, or array of names). In one collection, matches icon categories (e.g. "Navigation" or ["Navigation", "Arrows"]); across all collections, matches collection categories (e.g. "UI 24px", "Logos").',
+            description: 'Optional category filter (single name, comma-separated names, or array of names). In one collection, matches icon categories (e.g. "Navigation" or ["Navigation", "Arrows"]); in "favorited", matches favorited collection names (e.g. "Lucide"); across all collections, matches collection categories (e.g. "UI 24px", "Logos").',
           },
           variant: {
             anyOf: [
@@ -377,7 +411,7 @@ export function createAgentTools(router: Router): AgentTool[] {
                 items: { type: 'string' },
               },
             ],
-            description: `Optional variation filter (single name, comma-separated names, or array of names). In one collection, matches set variants (e.g. "Outline", "Duotone"); across all collections, any of: ${ALL_VARIANT_ORDER.join(', ')}.`,
+            description: `Optional variation filter (single name, comma-separated names, or array of names). In one collection, matches set variants (e.g. "Outline", "Duotone"); across all or favorited collections, any of: ${ALL_VARIANT_ORDER.join(', ')}.`,
           },
           limit: { type: 'number', description: `Maximum number of icons, 50 by default, ${MAX_LIMIT} at most` },
           includeDeprecated: { type: 'boolean', description: 'Include deprecated icon sets when searching all collections (false by default)' },
@@ -505,7 +539,7 @@ export function createAgentTools(router: Router): AgentTool[] {
     {
       name: 'match_icons_by_sketch',
       title: 'Match icons by sketch',
-      description: 'Find visually similar icons from freehand polyline strokes, in one collection or across popular collections ("all").',
+      description: 'Find visually similar icons from freehand polyline strokes, in one collection, across favorited collections ("favorited"), or across popular collections ("all").',
       annotations: { readOnlyHint: true },
       inputSchema: {
         type: 'object',
@@ -533,7 +567,7 @@ export function createAgentTools(router: Router): AgentTool[] {
           },
           collection: {
             type: 'string',
-            description: 'Collection id (e.g. "lucide", "mdi") or "all" for popular sets. Defaults to "all".',
+            description: 'Collection id (e.g. "lucide", "mdi"), "favorited" for favorited sets, or "all" for popular sets. Defaults to "all".',
           },
           algorithm: {
             type: 'string',
@@ -594,6 +628,25 @@ export function createAgentTools(router: Router): AgentTool[] {
             : []
           return {
             collection: 'all',
+            algorithm: algo,
+            matches,
+            shareUrl,
+          }
+        }
+
+        if (target === 'favorited') {
+          const index = await loadFavoriteSketchIndex(favoritedCollectionIds.value, algo, {
+            onUpdate: () => {},
+          })
+          const matches = index
+            ? matchStrokes(index, parsedStrokes, {
+                limit: maxResults,
+                mirror: Boolean(mirror),
+                rotate: Boolean(rotate),
+              })
+            : []
+          return {
+            collection: 'favorited',
             algorithm: algo,
             matches,
             shareUrl,

@@ -1502,14 +1502,31 @@
   font-size: 1rem;
   line-height: 1.25;
 
+  [data-special] & {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
   [data-current] & {
     color: var(--k-accent);
   }
 
   & > [data-icon] {
+    flex: none;
+    font-size: 0.95em;
+    opacity: 0.7;
+  }
+
+  [data-current] & > [data-icon] {
+    opacity: 1;
+  }
+
+  & > [data-icon='deprecated'] {
     color: var(--k-danger);
     font-size: 0.75rem;
     vertical-align: top;
+    opacity: 1;
   }
 }
 

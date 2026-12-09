@@ -17,6 +17,8 @@ const FULL_UI_ICON_SET = [
   'x',
   'help-circle',
   'corner-down-right',
+  'layers',
+  'clock',
   'star',
   'star-filled',
   'trash',
@@ -51,6 +53,7 @@ describe('resolveCollectionUiIcons', () => {
     expect(resolveCollectionUiIcons(null)).toEqual({})
     expect(resolveCollectionUiIcons(undefined)).toEqual({})
     expect(resolveCollectionUiIcons({ id: 'all', icons: FULL_UI_ICON_SET })).toEqual({})
+    expect(resolveCollectionUiIcons({ id: 'favorited', icons: FULL_UI_ICON_SET })).toEqual({})
     expect(resolveCollectionUiIcons({ id: 'recent', icons: FULL_UI_ICON_SET })).toEqual({})
     expect(resolveCollectionUiIcons({ id: 'empty', icons: [] })).toEqual({})
   })
