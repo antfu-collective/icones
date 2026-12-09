@@ -365,6 +365,10 @@
   vertical-align: top;
   opacity: 0.8;
 
+  & > [data-icon='starred'] {
+    color: var(--k-star);
+  }
+
   & > [data-icon='deprecated'] {
     color: var(--k-danger);
   }
@@ -443,6 +447,11 @@
   [data-hidden] & {
     border-style: dashed;
   }
+}
+
+.home-favorite[aria-pressed='true'] {
+  color: var(--k-star);
+  opacity: 1;
 }
 
 .home-forget {
@@ -603,6 +612,8 @@
 }
 
 .settings-cached {
+  color: var(--k-accent);
+  opacity: 1;
   cursor: default;
 }
 
@@ -1168,6 +1179,11 @@
 
 .collection-favorite {
   font-size: 1.125rem;
+
+  &[aria-pressed='true'] {
+    color: var(--k-star);
+    opacity: 1;
+  }
 }
 
 .collection-credits {
@@ -1220,22 +1236,9 @@
 }
 
 .collection-cached {
-  display: flex;
   flex-shrink: 0;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.75rem;
-  white-space: nowrap;
-
-  & > [data-icon] {
-    font-size: 1.125rem;
-  }
-}
-
-.collection-cached-text {
-  @media (max-width: 767.9px) {
-    display: none;
-  }
+  color: var(--k-accent);
+  font-size: 1.125rem;
 }
 
 .collection-size-box,
@@ -1588,12 +1591,17 @@
   opacity: 0;
 
   &[aria-pressed='true'] {
-    opacity: 0.5;
+    color: var(--k-star);
+    opacity: 1;
   }
 
   &:hover {
     color: var(--k-accent);
     opacity: 1;
+  }
+
+  &[aria-pressed='true']:hover {
+    color: var(--k-star);
   }
 }
 
