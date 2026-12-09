@@ -6,6 +6,11 @@ interface DrawStyle {
   fill: string
   stroke: string
   strokeWidth: number
+  fillRule: 'nonzero' | 'evenodd'
+  opacity: number
+  fillOpacity: number
+  strokeOpacity: number
+  maskId: string | null
   matrix: Matrix2D
 }
 
@@ -15,6 +20,81 @@ interface Polyline {
 }
 
 const IDENTITY: Matrix2D = [1, 0, 0, 1, 0, 0]
+const TRANSFORM_RE = /([a-z]+)\s*\(([^)]*)\)/gi
+const ATTR_RE = /([a-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi
+const TAG_RE = /<(\/?)([a-z0-9:-]+)(?:\s([^>]*))?(\/?)>/gi
+const SVG_ROOT_RE = /<svg\b([^>]*)>([\s\S]*?)<\/svg>/i
+const MASK_BLOCK_RE = /<mask\b([^>]*)>([\s\S]*?)<\/mask>/gi
+const URL_REF_RE = /url\(\s*['"]?#([^'")\s]+)['"]?\s*\)/i
+const RGB_RE = /rgba?\(\s*([\d.]+%?)(?:\s|\s*,)\s*([\d.]+%?)(?:\s|\s*,)\s*([\d.]+%?)/i
+const SUB_OFFSETS = [0.25, 0.75] as const
+const EMPTY_STYLE: Record<string, string> = {}
+
+function parseOpacity(val: string | undefined, fallback: number): number {
+  if (val === undefined)
+    return fallback
+  const n = Number.parseFloat(val)
+  if (!Number.isFinite(n))
+    return fallback
+  return n < 0
+    ? 0
+    : (n > 1
+        ? 1
+        : n)
+}
+
+function parseColorLuminance(color: string): number {
+  const c = color.trim().toLowerCase()
+  if (!c || c === 'none' || c === 'transparent')
+    return -1
+  if (c === 'currentcolor' || c === 'white' || c === '#fff' || c === '#ffffff')
+    return 1
+  if (c === 'black' || c === '#000' || c === '#000000')
+    return 0
+  if (c.startsWith('#')) {
+    if (c.length === 4 || c.length === 5) {
+      const r = Number.parseInt(c[1], 16) / 15
+      const g = Number.parseInt(c[2], 16) / 15
+      const b = Number.parseInt(c[3], 16) / 15
+      if (!Number.isNaN(r + g + b))
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    else if (c.length === 7 || c.length === 9) {
+      const r = Number.parseInt(c.slice(1, 3), 16) / 255
+      const g = Number.parseInt(c.slice(3, 5), 16) / 255
+      const b = Number.parseInt(c.slice(5, 7), 16) / 255
+      if (!Number.isNaN(r + g + b))
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+  }
+  const rgb = RGB_RE.exec(c)
+  if (rgb) {
+    const parseCh = (s: string) => s.endsWith('%')
+      ? Number.parseFloat(s) / 100
+      : Number.parseFloat(s) / 255
+    const r = parseCh(rgb[1])
+    const g = parseCh(rgb[2])
+    const b = parseCh(rgb[3])
+    if (Number.isFinite(r + g + b))
+      return Math.max(0, Math.min(1, 0.2126 * r + 0.7152 * g + 0.0722 * b))
+  }
+  if (c === 'gray' || c === 'grey')
+    return 0.5
+  if (c === 'silver')
+    return 0.75
+  return 1
+}
+
+function extractMaskId(val: string | undefined): string | null {
+  if (!val)
+    return null
+  const m = URL_REF_RE.exec(val)
+  return m ? m[1] : null
+}
+
+function isIdentity(m: Matrix2D): boolean {
+  return m === IDENTITY || (m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1 && m[4] === 0 && m[5] === 0)
+}
 
 function multiplyMatrix(a: Matrix2D, b: Matrix2D): Matrix2D {
   return [
@@ -31,8 +111,10 @@ function parseTransform(attr: string | undefined): Matrix2D {
   if (!attr)
     return IDENTITY
   let m: Matrix2D = IDENTITY
-  const re = /([a-z]+)\s*\(([^)]*)\)/gi
-  for (const match of attr.matchAll(re)) {
+  TRANSFORM_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  // eslint-disable-next-line no-cond-assign
+  while ((match = TRANSFORM_RE.exec(attr)) !== null) {
     const fn = match[1].toLowerCase()
     const nums = match[2].trim().split(/[\s,]+/).filter(Boolean).map(Number)
     let next: Matrix2D = IDENTITY
@@ -77,25 +159,22 @@ function parseTransform(attr: string | undefined): Matrix2D {
   return m
 }
 
-function applyMatrix(m: Matrix2D, x: number, y: number): [number, number] {
-  return [
-    m[0] * x + m[2] * y + m[4],
-    m[1] * x + m[3] * y + m[5],
-  ]
-}
-
 function parseAttributes(raw: string): Record<string, string> {
   const attrs: Record<string, string> = {}
-  const re = /([a-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi
-  for (const match of raw.matchAll(re))
+  if (!raw)
+    return attrs
+  ATTR_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  // eslint-disable-next-line no-cond-assign
+  while ((match = ATTR_RE.exec(raw)) !== null)
     attrs[match[1]] = match[2] ?? match[3] ?? ''
   return attrs
 }
 
 function parseStyleAttr(styleStr: string | undefined): Record<string, string> {
-  const result: Record<string, string> = {}
   if (!styleStr)
-    return result
+    return EMPTY_STYLE
+  const result: Record<string, string> = {}
   for (const part of styleStr.split(';')) {
     const idx = part.indexOf(':')
     if (idx > 0) {
@@ -263,7 +342,7 @@ function parsePath(d: string): Polyline[] {
 
     const vecAngle = (ux: number, uy: number, vx: number, vy: number) => {
       const dot = ux * vx + uy * vy
-      const mag = Math.hypot(ux, uy) * Math.hypot(vx, vy)
+      const mag = Math.sqrt((ux * ux + uy * uy) * (vx * vx + vy * vy))
       const cosA = Math.max(-1, Math.min(1, mag > 1e-12
         ? dot / mag
         : 1))
@@ -315,7 +394,9 @@ function parsePath(d: string): Polyline[] {
     if (upper === 'Z') {
       if (current) {
         current.closed = true
-        if (Math.hypot(cx - sx, cy - sy) > 1e-4)
+        const dx = cx - sx
+        const dy = cy - sy
+        if (dx * dx + dy * dy > 1e-8)
           current.points.push(sx, sy)
       }
       cx = sx
@@ -613,10 +694,18 @@ export function drawSegment(
   radius: number,
 ): void {
   const pad = Math.ceil(radius + 1)
-  const minX = Math.max(0, Math.floor(Math.min(x0, x1) - pad))
-  const maxX = Math.min(size - 1, Math.ceil(Math.max(x0, x1) + pad))
-  const minY = Math.max(0, Math.floor(Math.min(y0, y1) - pad))
-  const maxY = Math.min(size - 1, Math.ceil(Math.max(y0, y1) + pad))
+  const minX = Math.max(0, Math.floor((x0 < x1
+    ? x0
+    : x1) - pad))
+  const maxX = Math.min(size - 1, Math.ceil((x0 > x1
+    ? x0
+    : x1) + pad))
+  const minY = Math.max(0, Math.floor((y0 < y1
+    ? y0
+    : y1) - pad))
+  const maxY = Math.min(size - 1, Math.ceil((y0 > y1
+    ? y0
+    : y1) + pad))
 
   const dx = x1 - x0
   const dy = y1 - y0
@@ -625,26 +714,34 @@ export function drawSegment(
     ? 1 / lenSq
     : 0
   const outer = radius + 0.65
-  const inner = Math.max(0, radius - 0.55)
-  const span = Math.max(1e-4, outer - inner)
+  const inner = radius > 0.55
+    ? radius - 0.55
+    : 0
+  const outerSq = outer * outer
+  const innerSq = inner * inner
+  const invSpan = 1 / Math.max(1e-4, outer - inner)
 
   for (let py = minY; py <= maxY; py++) {
     const cy = py + 0.5
+    const cy0 = cy - y0
     const rowOffset = py * size
     for (let px = minX; px <= maxX; px++) {
       const cx = px + 0.5
+      const cx0 = cx - x0
       let t = invLenSq > 0
-        ? ((cx - x0) * dx + (cy - y0) * dy) * invLenSq
+        ? (cx0 * dx + cy0 * dy) * invLenSq
         : 0
       if (t < 0)
         t = 0
       else if (t > 1)
         t = 1
-      const dist = Math.hypot(cx - (x0 + t * dx), cy - (y0 + t * dy))
-      if (dist < outer) {
-        const alpha = dist <= inner
+      const rx = cx0 - t * dx
+      const ry = cy0 - t * dy
+      const distSq = rx * rx + ry * ry
+      if (distSq < outerSq) {
+        const alpha = distSq <= innerSq
           ? 1
-          : (outer - dist) / span
+          : (outer - Math.sqrt(distSq)) * invSpan
         const idx = rowOffset + px
         if (alpha > data[idx])
           data[idx] = alpha
@@ -653,113 +750,350 @@ export function drawSegment(
   }
 }
 
+const fillIntersections: number[] = []
+const fillDirs: number[] = []
+let scratchLayer = new Float32Array(1024)
+
+function getScratchLayer(len: number): Float32Array<ArrayBuffer> {
+  if (scratchLayer.length < len)
+    scratchLayer = new Float32Array(len)
+  const view = scratchLayer.length === len
+    ? scratchLayer
+    : scratchLayer.subarray(0, len)
+  view.fill(0)
+  return view
+}
+
 /**
- * Even-odd scanline fill with 2x vertical supersampling for compound SVG polylines.
+ * Scanline fill with 2x vertical supersampling supporting both SVG `nonzero` (default)
+ * and `evenodd` fill rules for compound polylines.
  */
-function fillPolylines(data: Float32Array, size: number, polylines: Polyline[]): void {
+function fillPolylines(
+  data: Float32Array,
+  size: number,
+  polylines: Polyline[],
+  fillRule: 'nonzero' | 'evenodd' = 'nonzero',
+): void {
+  const polyCount = polylines.length
   let minY = size
   let maxY = 0
-  for (const poly of polylines) {
-    const pts = poly.points
-    if (pts.length < 6)
-      continue
-    for (let i = 1; i < pts.length; i += 2) {
-      if (pts[i] < minY)
-        minY = pts[i]
-      if (pts[i] > maxY)
-        maxY = pts[i]
+  const polyMinY = Array.from<number>({ length: polyCount })
+  const polyMaxY = Array.from<number>({ length: polyCount })
+
+  for (let p = 0; p < polyCount; p++) {
+    const pts = polylines[p].points
+    let pMin = size
+    let pMax = 0
+    if (pts.length >= 6) {
+      for (let i = 1; i < pts.length; i += 2) {
+        const y = pts[i]
+        if (y < pMin)
+          pMin = y
+        if (y > pMax)
+          pMax = y
+      }
+      if (pMin < minY)
+        minY = pMin
+      if (pMax > maxY)
+        maxY = pMax
     }
+    polyMinY[p] = pMin
+    polyMaxY[p] = pMax
   }
+
   const yStart = Math.max(0, Math.floor(minY))
   const yEnd = Math.min(size - 1, Math.ceil(maxY))
   if (yStart > yEnd)
     return
 
-  const intersections: number[] = []
-  const subOffsets = [0.25, 0.75]
+  const isNonZero = fillRule === 'nonzero'
 
   for (let py = yStart; py <= yEnd; py++) {
     const rowOffset = py * size
-    for (const sub of subOffsets) {
-      const y = py + sub
-      intersections.length = 0
-      for (const poly of polylines) {
-        const pts = poly.points
+    for (let s = 0; s < 2; s++) {
+      const y = py + SUB_OFFSETS[s]
+      fillIntersections.length = 0
+      if (isNonZero)
+        fillDirs.length = 0
+
+      for (let p = 0; p < polyCount; p++) {
+        if (y < polyMinY[p] || y > polyMaxY[p])
+          continue
+        const pts = polylines[p].points
         const n = pts.length
         if (n < 6)
           continue
         for (let i = 0; i < n - 2; i += 2) {
-          const x0 = pts[i]
           const y0 = pts[i + 1]
-          const x1 = pts[i + 2]
           const y1 = pts[i + 3]
-          if ((y0 <= y && y1 > y) || (y1 <= y && y0 > y))
-            intersections.push(x0 + ((y - y0) * (x1 - x0)) / (y1 - y0))
+          if (y0 <= y && y1 > y) {
+            const x0 = pts[i]
+            const x1 = pts[i + 2]
+            fillIntersections.push(x0 + ((y - y0) * (x1 - x0)) / (y1 - y0))
+            if (isNonZero)
+              fillDirs.push(1)
+          }
+          else if (y1 <= y && y0 > y) {
+            const x0 = pts[i]
+            const x1 = pts[i + 2]
+            fillIntersections.push(x0 + ((y - y0) * (x1 - x0)) / (y1 - y0))
+            if (isNonZero)
+              fillDirs.push(-1)
+          }
         }
         // Close implicit open path for fill
-        const lx = pts[n - 2]
         const ly = pts[n - 1]
-        const fx = pts[0]
         const fy = pts[1]
-        if ((ly <= y && fy > y) || (fy <= y && ly > y))
-          intersections.push(lx + ((y - ly) * (fx - lx)) / (fy - ly))
+        if (ly <= y && fy > y) {
+          const lx = pts[n - 2]
+          const fx = pts[0]
+          fillIntersections.push(lx + ((y - ly) * (fx - lx)) / (fy - ly))
+          if (isNonZero)
+            fillDirs.push(1)
+        }
+        else if (fy <= y && ly > y) {
+          const lx = pts[n - 2]
+          const fx = pts[0]
+          fillIntersections.push(lx + ((y - ly) * (fx - lx)) / (fy - ly))
+          if (isNonZero)
+            fillDirs.push(-1)
+        }
       }
 
-      if (intersections.length < 2)
+      const len = fillIntersections.length
+      if (len < 2)
         continue
-      intersections.sort((a, b) => a - b)
 
-      for (let k = 0; k < intersections.length - 1; k += 2) {
-        const xLeft = Math.max(0, intersections[k])
-        const xRight = Math.min(size, intersections[k + 1])
+      if (isNonZero) {
+        if (len === 2) {
+          if (fillIntersections[0] > fillIntersections[1]) {
+            const tx = fillIntersections[0]
+            fillIntersections[0] = fillIntersections[1]
+            fillIntersections[1] = tx
+            const td = fillDirs[0]
+            fillDirs[0] = fillDirs[1]
+            fillDirs[1] = td
+          }
+        }
+        else {
+          for (let a = 1; a < len; a++) {
+            const vx = fillIntersections[a]
+            const vd = fillDirs[a]
+            let b = a - 1
+            while (b >= 0 && fillIntersections[b] > vx) {
+              fillIntersections[b + 1] = fillIntersections[b]
+              fillDirs[b + 1] = fillDirs[b]
+              b--
+            }
+            fillIntersections[b + 1] = vx
+            fillDirs[b + 1] = vd
+          }
+        }
+
+        let winding = 0
+        for (let k = 0; k < len - 1; k++) {
+          winding += fillDirs[k]
+          if (winding === 0)
+            continue
+          const xLeft = fillIntersections[k] > 0
+            ? fillIntersections[k]
+            : 0
+          const xRight = fillIntersections[k + 1] < size
+            ? fillIntersections[k + 1]
+            : size
+          if (xRight <= xLeft)
+            continue
+          const pxStart = Math.floor(xLeft)
+          const pxEnd = Math.min(size - 1, Math.floor(xRight))
+          for (let px = pxStart; px <= pxEnd; px++) {
+            const rightBound = px + 1 < xRight
+              ? px + 1
+              : xRight
+            const leftBound = px > xLeft
+              ? px
+              : xLeft
+            const cov = rightBound - leftBound
+            if (cov > 0) {
+              const next = data[rowOffset + px] + cov * 0.5
+              data[rowOffset + px] = next > 1
+                ? 1
+                : next
+            }
+          }
+        }
+        continue
+      }
+
+      if (len === 2) {
+        if (fillIntersections[0] > fillIntersections[1]) {
+          const tmp = fillIntersections[0]
+          fillIntersections[0] = fillIntersections[1]
+          fillIntersections[1] = tmp
+        }
+      }
+      else if (len <= 16) {
+        for (let a = 1; a < len; a++) {
+          const val = fillIntersections[a]
+          let b = a - 1
+          while (b >= 0 && fillIntersections[b] > val) {
+            fillIntersections[b + 1] = fillIntersections[b]
+            b--
+          }
+          fillIntersections[b + 1] = val
+        }
+      }
+      else {
+        fillIntersections.sort((a, b) => a - b)
+      }
+
+      for (let k = 0; k < len - 1; k += 2) {
+        const xLeft = fillIntersections[k] > 0
+          ? fillIntersections[k]
+          : 0
+        const xRight = fillIntersections[k + 1] < size
+          ? fillIntersections[k + 1]
+          : size
         if (xRight <= xLeft)
           continue
         const pxStart = Math.floor(xLeft)
         const pxEnd = Math.min(size - 1, Math.floor(xRight))
         for (let px = pxStart; px <= pxEnd; px++) {
-          const cov = Math.min(px + 1, xRight) - Math.max(px, xLeft)
-          if (cov > 0)
-            data[rowOffset + px] = Math.min(1, data[rowOffset + px] + cov * 0.5)
+          const rightBound = px + 1 < xRight
+            ? px + 1
+            : xRight
+          const leftBound = px > xLeft
+            ? px
+            : xLeft
+          const cov = rightBound - leftBound
+          if (cov > 0) {
+            const next = data[rowOffset + px] + cov * 0.5
+            data[rowOffset + px] = next > 1
+              ? 1
+              : next
+          }
         }
       }
     }
   }
 }
 
+function compositeLayer(
+  dst: Float32Array,
+  layer: Float32Array,
+  alpha: number,
+  luminance: number,
+  mask: Float32Array | null,
+): void {
+  const n = dst.length
+  if (mask) {
+    for (let i = 0; i < n; i++) {
+      const cov = layer[i]
+      if (cov <= 0)
+        continue
+      const a = cov * alpha * mask[i]
+      if (a > 0)
+        dst[i] = luminance * a + dst[i] * (1 - a)
+    }
+    return
+  }
+  for (let i = 0; i < n; i++) {
+    const cov = layer[i]
+    if (cov <= 0)
+      continue
+    const a = cov * alpha
+    dst[i] = luminance * a + dst[i] * (1 - a)
+  }
+}
+
 /**
- * Pure-TS, zero-dependency SVG rasterizer for Iconify icon bodies.
- * Renders an icon into a square `size x size` normalized Float32Array bitmap in [0, 1].
+ * Parse a standalone `<svg ...>...</svg>` string into an `IconSvgInput`.
+ * Also accepts bare SVG inner markup (falls back to 24x24 viewBox).
  */
-export function rasterizeIconSvg(icon: IconSvgInput, size = 32): RasterBitmap {
-  const data = new Float32Array(size * size)
-  const vbLeft = icon.left ?? 0
-  const vbTop = icon.top ?? 0
-  const vbWidth = icon.width && icon.width > 0
-    ? icon.width
-    : 24
-  const vbHeight = icon.height && icon.height > 0
-    ? icon.height
-    : 24
+export function parseSvgString(svg: string, id = 'svg'): IconSvgInput {
+  const rootMatch = SVG_ROOT_RE.exec(svg)
+  if (!rootMatch) {
+    return {
+      id,
+      body: svg,
+      width: 24,
+      height: 24,
+      left: 0,
+      top: 0,
+    }
+  }
 
-  // Map viewBox uniformly into [0, size] x [0, size] with 1px safety inset
-  const targetSpan = size - 2
-  const scale = targetSpan / Math.max(vbWidth, vbHeight)
-  const offsetX = (size - vbWidth * scale) / 2 - vbLeft * scale
-  const offsetY = (size - vbHeight * scale) / 2 - vbTop * scale
+  const attrs = parseAttributes(rootMatch[1])
+  let left = 0
+  let top = 0
+  let width = 0
+  let height = 0
 
+  if (attrs.viewBox) {
+    const parts = attrs.viewBox.trim().split(/[\s,]+/).map(Number)
+    if (parts.length === 4 && parts.every(Number.isFinite)) {
+      left = parts[0]
+      top = parts[1]
+      width = parts[2]
+      height = parts[3]
+    }
+  }
+
+  if (width <= 0 && attrs.width) {
+    const parsed = Number.parseFloat(attrs.width)
+    if (Number.isFinite(parsed) && parsed > 0)
+      width = parsed
+  }
+  if (height <= 0 && attrs.height) {
+    const parsed = Number.parseFloat(attrs.height)
+    if (Number.isFinite(parsed) && parsed > 0)
+      height = parsed
+  }
+
+  return {
+    id,
+    body: rootMatch[2],
+    left,
+    top,
+    width: width > 0
+      ? width
+      : 24,
+    height: height > 0
+      ? height
+      : 24,
+  }
+}
+
+function rasterizeBody(
+  body: string,
+  data: Float32Array,
+  size: number,
+  scale: number,
+  offsetX: number,
+  offsetY: number,
+  maskMode: boolean,
+  maskCache: Map<string, Float32Array> | null,
+  maskBodies: Map<string, string> | null,
+): void {
   const stack: DrawStyle[] = [
     {
       fill: 'currentColor',
       stroke: 'none',
       strokeWidth: 1.5,
+      fillRule: 'nonzero',
+      opacity: 1,
+      fillOpacity: 1,
+      strokeOpacity: 1,
+      maskId: null,
       matrix: IDENTITY,
     },
   ]
 
   let skipDepth = 0
-  const tagRe = /<(\/?)([a-z0-9:-]+)(?:\s([^>]*))?(\/?)>/gi
+  TAG_RE.lastIndex = 0
+  let match: RegExpExecArray | null
 
-  for (const match of icon.body.matchAll(tagRe)) {
+  // eslint-disable-next-line no-cond-assign
+  while ((match = TAG_RE.exec(body)) !== null) {
     const isClose = match[1] === '/'
     const tag = match[2].toLowerCase()
     const rawSegment = match[3] ?? ''
@@ -787,7 +1121,9 @@ export function rasterizeIconSvg(icon: IconSvgInput, size = 32): RasterBitmap {
 
     const parent = stack[stack.length - 1]
     const attrs = parseAttributes(rawAttrs)
-    const inlineStyle = parseStyleAttr(attrs.style)
+    const inlineStyle = attrs.style
+      ? parseStyleAttr(attrs.style)
+      : EMPTY_STYLE
 
     const fill = attrs.fill ?? inlineStyle.fill ?? parent.fill
     const stroke = attrs.stroke ?? inlineStyle.stroke ?? parent.stroke
@@ -795,6 +1131,16 @@ export function rasterizeIconSvg(icon: IconSvgInput, size = 32): RasterBitmap {
     const strokeWidth = swAttr != null
       ? (Number.parseFloat(swAttr) || parent.strokeWidth)
       : parent.strokeWidth
+    const fillRuleAttr = attrs['fill-rule'] ?? inlineStyle['fill-rule']
+    const fillRule: 'nonzero' | 'evenodd' = fillRuleAttr === 'evenodd'
+      ? 'evenodd'
+      : fillRuleAttr === 'nonzero'
+        ? 'nonzero'
+        : parent.fillRule
+    const opacity = parent.opacity * parseOpacity(attrs.opacity ?? inlineStyle.opacity, 1)
+    const fillOpacity = parseOpacity(attrs['fill-opacity'] ?? inlineStyle['fill-opacity'], parent.fillOpacity)
+    const strokeOpacity = parseOpacity(attrs['stroke-opacity'] ?? inlineStyle['stroke-opacity'], parent.strokeOpacity)
+    const maskId = extractMaskId(attrs.mask ?? inlineStyle.mask) ?? parent.maskId
     const localMatrix = attrs.transform
       ? multiplyMatrix(parent.matrix, parseTransform(attrs.transform))
       : parent.matrix
@@ -805,14 +1151,18 @@ export function rasterizeIconSvg(icon: IconSvgInput, size = 32): RasterBitmap {
           fill,
           stroke,
           strokeWidth,
+          fillRule,
+          opacity,
+          fillOpacity,
+          strokeOpacity,
+          maskId,
           matrix: localMatrix,
         })
       }
       continue
     }
 
-    const opacity = Number.parseFloat(attrs.opacity ?? inlineStyle.opacity ?? '1')
-    if (opacity === 0)
+    if (opacity <= 0)
       continue
 
     let polylines: Polyline[] = []
@@ -887,39 +1237,146 @@ export function rasterizeIconSvg(icon: IconSvgInput, size = 32): RasterBitmap {
     if (!polylines.length)
       continue
 
-    // Transform polylines into pixel coordinates
-    const pixelPolys: Polyline[] = polylines.map((poly) => {
-      const pts = poly.points
-      const out = Array.from<number>({ length: pts.length })
-      for (let k = 0; k < pts.length; k += 2) {
-        const [tx, ty] = applyMatrix(localMatrix, pts[k], pts[k + 1])
-        out[k] = tx * scale + offsetX
-        out[k + 1] = ty * scale + offsetY
-      }
-      return { points: out, closed: poly.closed }
-    })
-
-    const hasFill = fill !== 'none' && fill !== 'transparent' && tag !== 'line' && tag !== 'polyline'
-    const hasStroke = stroke !== 'none' && stroke !== 'transparent'
-
-    if (hasFill)
-      fillPolylines(data, size, pixelPolys)
-
-    if (hasStroke || !hasFill) {
-      // Normalize stroke radius so thin icons remain clearly visible at 32x32
-      const radius = Math.max(0.75, Math.min(2.2, (strokeWidth * scale) * 0.5))
-      for (const poly of pixelPolys) {
-        const pts = poly.points
-        if (pts.length === 2) {
-          drawSegment(data, size, pts[0], pts[1], pts[0], pts[1], radius)
-        }
-        else {
-          for (let k = 0; k < pts.length - 2; k += 2)
-            drawSegment(data, size, pts[k], pts[k + 1], pts[k + 2], pts[k + 3], radius)
+    // Transform polylines in-place into pixel coordinates
+    if (isIdentity(localMatrix)) {
+      for (let p = 0; p < polylines.length; p++) {
+        const pts = polylines[p].points
+        for (let k = 0; k < pts.length; k += 2) {
+          pts[k] = pts[k] * scale + offsetX
+          pts[k + 1] = pts[k + 1] * scale + offsetY
         }
       }
     }
+    else {
+      const m0 = localMatrix[0]
+      const m1 = localMatrix[1]
+      const m2 = localMatrix[2]
+      const m3 = localMatrix[3]
+      const m4 = localMatrix[4]
+      const m5 = localMatrix[5]
+      for (let p = 0; p < polylines.length; p++) {
+        const pts = polylines[p].points
+        for (let k = 0; k < pts.length; k += 2) {
+          const x = pts[k]
+          const y = pts[k + 1]
+          pts[k] = (m0 * x + m2 * y + m4) * scale + offsetX
+          pts[k + 1] = (m1 * x + m3 * y + m5) * scale + offsetY
+        }
+      }
+    }
+
+    // Resolve optional SVG mask buffer once per referenced mask ID
+    let resolvedMask: Float32Array | null = null
+    if (!maskMode && maskId && maskBodies && maskCache) {
+      resolvedMask = maskCache.get(maskId) ?? null
+      if (!resolvedMask) {
+        const maskMarkup = maskBodies.get(maskId)
+        if (maskMarkup) {
+          const savedLastIndex = TAG_RE.lastIndex
+          resolvedMask = new Float32Array(size * size)
+          rasterizeBody(maskMarkup, resolvedMask, size, scale, offsetX, offsetY, true, null, null)
+          maskCache.set(maskId, resolvedMask)
+          TAG_RE.lastIndex = savedLastIndex
+        }
+      }
+    }
+
+    const fillAlpha = opacity * fillOpacity
+    const strokeAlpha = opacity * strokeOpacity
+    const hasFill = fill !== 'none' && fill !== 'transparent' && fillAlpha > 0 && tag !== 'line' && tag !== 'polyline'
+    const hasStroke = stroke !== 'none' && stroke !== 'transparent' && strokeAlpha > 0
+
+    if (hasFill) {
+      const lum = maskMode
+        ? parseColorLuminance(fill)
+        : 1
+      if (lum >= 0) {
+        if (!maskMode && fillAlpha >= 0.999 && !resolvedMask) {
+          fillPolylines(data, size, polylines, fillRule)
+        }
+        else {
+          const layer = getScratchLayer(size * size)
+          fillPolylines(layer, size, polylines, fillRule)
+          compositeLayer(data, layer, fillAlpha, lum, resolvedMask)
+        }
+      }
+    }
+
+    if (hasStroke || (!hasFill && !maskMode && fillAlpha > 0 && fill !== 'none' && fill !== 'transparent')) {
+      const lum = maskMode
+        ? parseColorLuminance(stroke)
+        : 1
+      const effAlpha = hasStroke ? strokeAlpha : fillAlpha
+      if (lum >= 0 && effAlpha > 0) {
+        // Normalize stroke radius so thin icons remain clearly visible at 32x32
+        const radius = Math.max(0.75, Math.min(2.2, (strokeWidth * scale) * 0.5))
+        const target = (!maskMode && effAlpha >= 0.999 && !resolvedMask)
+          ? data
+          : getScratchLayer(size * size)
+        for (let p = 0; p < polylines.length; p++) {
+          const pts = polylines[p].points
+          if (pts.length === 2) {
+            drawSegment(target, size, pts[0], pts[1], pts[0], pts[1], radius)
+          }
+          else {
+            for (let k = 0; k < pts.length - 2; k += 2)
+              drawSegment(target, size, pts[k], pts[k + 1], pts[k + 2], pts[k + 3], radius)
+          }
+        }
+        if (target !== data)
+          compositeLayer(data, target, effAlpha, lum, resolvedMask)
+      }
+    }
+  }
+}
+
+/**
+ * Pure-TS, zero-dependency SVG rasterizer for Iconify icon bodies.
+ * Renders an icon into a square `size x size` normalized Float32Array bitmap in [0, 1],
+ * preserving duotone opacities, `nonzero`/`evenodd` fill rules, and SVG luminance `<mask>` layers.
+ */
+export function rasterizeIconSvg(icon: IconSvgInput, size = 32, out?: Float32Array): RasterBitmap {
+  const data = out && out.length === size * size
+    ? out.fill(0)
+    : new Float32Array(size * size)
+  const vbLeft = icon.left ?? 0
+  const vbTop = icon.top ?? 0
+  const vbWidth = icon.width && icon.width > 0
+    ? icon.width
+    : 24
+  const vbHeight = icon.height && icon.height > 0
+    ? icon.height
+    : 24
+
+  // Map viewBox uniformly into [0, size] x [0, size] with 1px safety inset
+  const targetSpan = size - 2
+  const scale = targetSpan / Math.max(vbWidth, vbHeight)
+  const offsetX = (size - vbWidth * scale) / 2 - vbLeft * scale
+  const offsetY = (size - vbHeight * scale) / 2 - vbTop * scale
+
+  let maskBodies: Map<string, string> | null = null
+  let maskCache: Map<string, Float32Array> | null = null
+  if (icon.body.includes('<mask')) {
+    maskBodies = new Map()
+    maskCache = new Map()
+    MASK_BLOCK_RE.lastIndex = 0
+    let m: RegExpExecArray | null
+    // eslint-disable-next-line no-cond-assign
+    while ((m = MASK_BLOCK_RE.exec(icon.body)) !== null) {
+      const mAttrs = parseAttributes(m[1])
+      if (mAttrs.id)
+        maskBodies.set(mAttrs.id, m[2])
+    }
   }
 
+  rasterizeBody(icon.body, data, size, scale, offsetX, offsetY, false, maskCache, maskBodies)
+
   return { width: size, height: size, data }
+}
+
+/**
+ * Convenience wrapper to rasterize a full `<svg>...</svg>` string directly.
+ */
+export function rasterizeSvgString(svg: string, size = 32): RasterBitmap {
+  return rasterizeIconSvg(parseSvgString(svg), size)
 }
