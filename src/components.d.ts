@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AnchorTooltip: typeof import('./components/AnchorTooltip.vue')['default']
     Bag: typeof import('./components/Bag.vue')['default']
     BagIcons: typeof import('./components/BagIcons.vue')['default']
     CollectionSamples: typeof import('./components/CollectionSamples.vue')['default']

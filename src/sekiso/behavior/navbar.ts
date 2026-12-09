@@ -21,26 +21,26 @@ export const navbar = defineBehavior({
     back: slot<{ label: string }>({
       props: { label: 'string' },
       present: state => !state.home,
-      ...link(() => '/', (_state, part) => ({ title: part.props.label })),
+      ...link(() => '/', (_state, part) => ({ 'data-tooltip': part.props.label })),
     }),
     github: slot<{ label: string }>({
       props: { label: 'string' },
       present: state => !state.collection,
       attrs: (_state, part) => ({
         ...external('https://github.com/antfu/icones'),
-        title: part.props.label,
+        'data-tooltip': part.props.label,
       }),
     }),
     settings: slot<{ label: string }>({
       props: { label: 'string' },
       present: state => !state.collection,
-      ...link(() => '/settings', (_state, part) => ({ title: part.props.label })),
+      ...link(() => '/settings', (_state, part) => ({ 'data-tooltip': part.props.label })),
     }),
     dark: slot<{ label: string }>({
       props: { label: 'string' },
       present: state => !state.collection && state.canToggleDark,
       attrs: (state, part) => ({
-        'title': part.props.label,
+        'data-tooltip': part.props.label,
         'aria-pressed': String(state.dark),
       }),
       press: ({ api }, event) => api.toggleDark(event),

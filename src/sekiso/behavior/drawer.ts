@@ -55,7 +55,7 @@ export const drawer = defineBehavior({
     back: slot<{ label: string }>({
       props: { label: 'string' },
       present: state => !state.isHome,
-      attrs: (_state, part) => ({ title: part.props.label }),
+      attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
       press: ({ api }) => api.home(),
     }),
     search: slot({
@@ -79,7 +79,7 @@ export const drawer = defineBehavior({
     clear: slot<{ label: string }>({
       props: { label: 'string' },
       present: state => state.draft !== '',
-      attrs: (_state, part) => ({ title: part.props.label }),
+      attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
       press: ({ api }) => api.clear(),
     }),
     link: slot<{ value: string }>({
@@ -93,7 +93,7 @@ export const drawer = defineBehavior({
     favorite: slot<{ value: string, label: string }>({
       props: { value: 'key', label: 'string' },
       attrs: (state, part) => ({
-        'title': part.props.label,
+        'data-tooltip': part.props.label,
         'aria-pressed': String(state.favorites.includes(part.key)),
       }),
       press: ({ api, key }, event) => {

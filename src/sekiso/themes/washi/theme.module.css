@@ -330,28 +330,40 @@
 
 /* A sheet is a page laid on the desk, in the middle */
 .sheet {
+  &::backdrop {
+    background: #2b2420;
+  }
+
+  &[open]::backdrop {
+    opacity: 0.35;
+  }
+
   @media (min-width: 768px) {
-    top: 50%;
-    right: auto;
-    bottom: auto;
-    left: 50%;
+    inset: 0;
     width: min(1040px, 100vw - 64px);
+    height: fit-content;
+    margin: auto;
     border: 1px solid var(--k-line);
     outline: 1px solid var(--k-line);
     outline-offset: 4px;
     background: var(--k-surface) var(--k-paper);
     box-shadow: 0 30px 60px -20px rgb(60 40 20 / 35%);
     opacity: 0;
-    transform: translate(-50%, -46%);
+    transform: translateY(16px);
     transition:
       opacity 0.25s,
-      transform 0.25s ease-out;
-    pointer-events: none;
+      transform 0.25s ease-out,
+      overlay 0.25s allow-discrete,
+      display 0.25s allow-discrete;
 
-    [data-open] > & {
+    &[open] {
       opacity: 1;
-      transform: translate(-50%, -50%);
-      pointer-events: auto;
+      transform: none;
+
+      @starting-style {
+        opacity: 0;
+        transform: translateY(16px);
+      }
     }
   }
 }
@@ -361,14 +373,12 @@
   background: var(--k-surface) var(--k-paper);
   outline: 1px solid var(--k-line);
   outline-offset: 4px;
-}
 
-.detail-backdrop,
-.bag-backdrop,
-.help-backdrop {
-  background: #2b2420;
+  &::backdrop {
+    background: #2b2420;
+  }
 
-  [data-open] > & {
+  &[open]::backdrop {
     opacity: 0.35;
   }
 }
@@ -701,22 +711,25 @@
 
   /* The bag opens from the left, like the cover of the book */
   .bag-panel {
-    top: 0;
-    right: auto;
-    bottom: 0;
-    left: 0;
+    inset: 0 auto 0 0;
     width: 28rem;
+    height: 100dvh;
     max-height: none;
+    margin: 0;
     border: 0;
     border-right: 3px double var(--k-line);
     outline: 0;
     opacity: 1;
     transform: translateX(-100%);
-    pointer-events: auto;
-  }
 
-  [data-open] > .bag-panel {
-    transform: none;
+    &[open] {
+      transform: none;
+
+      @starting-style {
+        opacity: 1;
+        transform: translateX(-100%);
+      }
+    }
   }
 }
 

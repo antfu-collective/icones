@@ -129,7 +129,7 @@ export const home = defineBehavior({
     'clear': slot<{ label: string }>({
       props: { label: 'string' },
       present: state => state.draft !== '',
-      attrs: (_state, part) => ({ title: part.props.label }),
+      attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
       press: ({ api }) => api.clear(),
     }),
     'search-all': slot({
@@ -144,7 +144,7 @@ export const home = defineBehavior({
     'favorite': slot<{ value: string, label: string }>({
       props: { value: 'key', label: 'string' },
       attrs: (state, part) => ({
-        'title': part.props.label,
+        'data-tooltip': part.props.label,
         'aria-pressed': String(state.favorites.includes(part.key)),
       }),
       press: ({ api, key }, event) => {
@@ -155,7 +155,7 @@ export const home = defineBehavior({
     }),
     'forget': slot<{ value: string, label: string }>({
       props: { value: 'key', label: 'string' },
-      attrs: (_state, part) => ({ title: part.props.label }),
+      attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
       press: ({ api, key }, event) => {
         event?.preventDefault()
         api.removeRecent(key)

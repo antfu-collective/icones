@@ -14,4 +14,10 @@ html[data-theme='geist'] {
   textarea {
     accent-color: var(--k-fg);
   }
+
+  .anchor-tooltip {
+    border-color: transparent;
+    background: var(--k-fg);
+    color: var(--k-surface);
+  }
 }

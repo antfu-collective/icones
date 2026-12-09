@@ -471,24 +471,28 @@
 
   &[data-shown] {
     transform: none;
+
+    @starting-style {
+      transform: translateY(150%);
+    }
   }
+}
+
+.sheet::backdrop,
+.dialog::backdrop {
+  background: light-dark(rgb(0 0 0 / 40%), rgb(0 0 0 / 70%));
+  backdrop-filter: blur(2px);
+}
+
+.sheet[open]::backdrop,
+.dialog[open]::backdrop {
+  opacity: 1;
 }
 
 .dialog {
   border-radius: 12px;
   background: var(--k-raised);
   box-shadow: 0 30px 60px light-dark(rgb(0 0 0 / 12%), rgb(0 0 0 / 70%));
-}
-
-.detail-backdrop,
-.bag-backdrop,
-.help-backdrop {
-  background: light-dark(rgb(0 0 0 / 40%), rgb(0 0 0 / 70%));
-  backdrop-filter: blur(2px);
-
-  [data-open] > & {
-    opacity: 1;
-  }
 }
 
 /* The sidebar: rounded links, the open one highlighted */
@@ -941,19 +945,26 @@
 /* The icon's sheet: a panel down the right edge, read from top to bottom */
 .detail-panel {
   @media (min-width: 768px) {
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: auto;
+    inset: 0 0 0 auto;
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
     width: min(600px, 100vw);
+    height: 100dvh;
     max-height: none;
+    margin: 0;
     border-top: 0;
     border-left: 1px solid var(--k-line);
     background: var(--k-raised);
     box-shadow: -24px 0 60px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 60%));
     transform: translateX(100%);
+
+    &[open] {
+      transform: none;
+
+      @starting-style {
+        transform: translateX(100%);
+      }
+    }
   }
 }
 
@@ -977,29 +988,30 @@
 /* The bag is a modal in the middle of the page */
 .bag-panel {
   @media (min-width: 768px) {
-    top: 50%;
-    right: auto;
-    bottom: auto;
-    left: 50%;
+    inset: 0;
     width: min(560px, 100vw - 64px);
     height: min(640px, 100vh - 64px);
+    margin: auto;
     border: 1px solid var(--k-line);
     border-radius: 12px;
     box-shadow: 0 30px 60px light-dark(rgb(0 0 0 / 12%), rgb(0 0 0 / 70%));
     opacity: 0;
-    transform: translate(-50%, -50%) scale(0.97);
+    transform: scale(0.97);
     transition:
       opacity 0.15s,
-      transform 0.15s ease-out;
-    pointer-events: none;
-  }
-}
+      transform 0.15s ease-out,
+      overlay 0.15s allow-discrete,
+      display 0.15s allow-discrete;
 
-[data-open] > .bag-panel {
-  @media (min-width: 768px) {
-    opacity: 1;
-    transform: translate(-50%, -50%);
-    pointer-events: auto;
+    &[open] {
+      opacity: 1;
+      transform: none;
+
+      @starting-style {
+        opacity: 0;
+        transform: scale(0.97);
+      }
+    }
   }
 }
 

@@ -1,4 +1,5 @@
 import { defineBehavior, external, link, port } from '@sekiso/core/behavior'
+import { bindDialog, bindPopover } from './dialog'
 
 /** A way to copy or download an icon. */
 export interface DetailFormat {
@@ -131,25 +132,28 @@ export const detail = defineBehavior({
   },
   slots: slot => ({
     'root': slot({}),
-    'backdrop': slot({
-      attrs: () => ({ 'aria-hidden': 'true' }),
-      on: {
-        click: (_event, { api }) => api.close(),
-      },
-    }),
     'panel': slot({
-      role: 'dialog',
-      attrs: (state, part) => ({ 'aria-modal': 'true', 'aria-label': state.icon || undefined, 'id': `${part.id}-panel` }),
+      attrs: (state, part) => ({
+        'aria-label': state.icon || undefined,
+        'id': `${part.id}-panel`,
+        'closedby': 'any',
+      }),
+      bind: (el, part) => bindDialog(el, part.store, () => part.api.close()),
     }),
     'close': slot<{ label: string }>({
       props: { label: 'string' },
-      attrs: (_state, part) => ({ title: part.props.label }),
+      attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
       press: ({ api }) => api.close(),
     }),
     // A label: a click on the preview opens the color input inside it
     'preview': slot({}),
-    'color': slot({
-      attrs: state => ({ type: 'color', value: state.color }),
+    'color': slot<{ label: string }>({
+      props: { label: 'string' },
+      attrs: (state, part) => ({
+        'type': 'color',
+        'value': state.color,
+        'data-tooltip': part.props.label,
+      }),
       on: {
         input: (event, { api }) => api.setColor((event.target as HTMLInputElement).value),
       },
@@ -159,13 +163,13 @@ export const detail = defineBehavior({
     }),
     'copy-name': slot<{ label: string }>({
       props: { label: 'string' },
-      attrs: (_state, part) => ({ title: part.props.label }),
+      attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
       press: ({ api }) => api.copy('id'),
     }),
     'case-toggle': slot<{ label: string }>({
       props: { label: 'string' },
       attrs: (state, part) => ({
-        'title': part.props.label,
+        'data-tooltip': part.props.label,
         'aria-expanded': String(state.caseOpen),
       }),
       press: ({ api }) => api.toggleCase(),
@@ -263,7 +267,7 @@ export const detail = defineBehavior({
     }),
     'copy-install': slot<{ label: string }>({
       props: { label: 'string' },
-      attrs: (_state, part) => ({ title: part.props.label }),
+      attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
       press: ({ api }) => api.copyInstall(),
     }),
     'action-tab': slot<{ value: string }>({
@@ -284,7 +288,8 @@ export const detail = defineBehavior({
       press: ({ api, key }) => api.setSimilarScope(key as SimilarScope),
     }),
     'toast': slot({
-      attrs: () => ({ 'aria-live': 'polite' }),
+      attrs: () => ({ 'aria-live': 'polite', 'popover': 'manual' }),
+      bind: (el, part) => bindPopover(el, part.store, state => state.copied),
     }),
   }),
   agent: {
