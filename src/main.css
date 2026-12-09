@@ -47,13 +47,6 @@ html:not(.dark) .shiki span {
 }
 
 /* Scrollbar */
-* {
-  -webkit-overflow-scrolling: touch;
-  -ms-overflow-style: -ms-autohiding-scrollbar;
-  scrollbar-width: 6px;
-  scrollbar-color: transparent;
-}
-
 ::-webkit-scrollbar {
   height: 6px;
   width: 6px;
@@ -73,8 +66,32 @@ html:not(.dark) .shiki span {
   border-radius: 3px;
 }
 
+/* Fast zero-Shadow-DOM inline SVG icon rendering */
+.ic-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--icon-ratio, 1) * 1em);
+  height: 1em;
+  vertical-align: middle;
+  flex: none;
+  line-height: 1;
+}
+
+.ic-svg {
+  display: block;
+  width: calc(var(--icon-ratio, 1) * 1em);
+  height: 1em;
+  flex: none;
+}
+
+.ic-slot > .ic-svg {
+  width: 100%;
+  height: 100%;
+}
+
 /* fallback black svg in dark mode */
-.icons-item svg,
+.icons-item .ic-svg,
 .dark .icons-item [fill='#000'],
 .dark .icons-item [fill='#000000'],
 .dark .icons-item [fill='black'] {

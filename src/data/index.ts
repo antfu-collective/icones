@@ -10,6 +10,7 @@ import {
   recentCollectionIds,
 } from '../store/localstorage'
 import { inProgress, progressMessage } from '../store/progress'
+import { flushLoadedSubscribers, setPrepackedResolver } from '../utils/icon-render'
 import infoJSON from './collections-info.json'
 import { getVariantCategories } from './variant-category'
 
@@ -42,23 +43,43 @@ export interface CollectionMeta extends CollectionInfo {
   variants?: Record<string, string[]>
 }
 
-const loadedMeta = ref<CollectionMeta[]>([])
-const installed = ref<string[]>([])
+const loadedMeta = shallowRef<CollectionMeta[]>([])
+const loadedMetaMap = new Map<string, CollectionMeta>()
+const installed = shallowRef<string[]>([])
+const installedSet = new Set<string>()
 
-export const collections = infoJSON.map(c => Object.freeze(c as any as CollectionInfo))
+export const collections = infoJSON.map(c => markRaw(Object.freeze(c as any as CollectionInfo)))
+const prepackedMap = new Map<string, IconifyJSON>()
+for (const collection of collections) {
+  if (collection.prepacked)
+    prepackedMap.set(collection.id, collection.prepacked)
+}
+
+/**
+ * Lazily installs the prepacked preview icons of a single collection on first demand.
+ */
+export function ensurePrepacked(prefix: string) {
+  const prepacked = prepackedMap.get(prefix)
+  if (!prepacked)
+    return
+  prepackedMap.delete(prefix)
+  addCollection(prepacked as any)
+}
+
+setPrepackedResolver(ensurePrepacked)
 export const enabledCollections = computed(() => collections.filter(c => !isExcludedCollection(c)))
 
 export const categories = Array.from(new Set(collections.map(i => i.category).filter(notNullish)))
 
 export const categorySearch = ref('')
 
-const fzf = computed(() => new AsyncFzf(enabledCollections.value, {
+const fzf = computed(() => markRaw(new AsyncFzf(enabledCollections.value, {
   casing: 'case-insensitive',
   fuzzy: 'v1',
   selector: v => `${v.name} ${v.id} ${v.category ?? ''} ${v.author?.name ?? ''}`,
-}))
+})))
 
-export const filteredCollections = ref<CollectionInfo[]>(enabledCollections.value)
+export const filteredCollections = shallowRef<CollectionInfo[]>(enabledCollections.value)
 
 let searchId = 0
 watch([categorySearch, enabledCollections], ([q]) => {
@@ -104,17 +125,27 @@ export const recentCollections = computed(() => {
 })
 
 export function isInstalled(id: string) {
-  return installed.value.includes(id)
+  // Touch reactive ref so computeds re-run when a collection gets installed
+  void installed.value
+  return installedSet.has(id)
 }
 export function isMetaLoaded(id: string) {
-  return loadedMeta.value.some(i => i.id === id)
+  void loadedMeta.value
+  return loadedMetaMap.has(id)
 }
 
-// install the preview icons on the homepage
+function markInstalled(id: string) {
+  if (!installedSet.has(id)) {
+    installedSet.add(id)
+    installed.value = [...installed.value, id]
+  }
+}
+
+// install any remaining preview icons (used only when eager preload is requested)
 export function preInstall() {
-  for (const collection of collections) {
-    if (collection.prepacked)
-      addCollection(collection.prepacked as any)
+  for (const [id, prepacked] of prepackedMap) {
+    addCollection(prepacked as any)
+    prepackedMap.delete(id)
   }
 }
 
@@ -125,7 +156,7 @@ export async function tryInstallFromLocal(id: string) {
   if (isLocalMode)
     return true
 
-  if (installed.value.includes(id))
+  if (installedSet.has(id))
     return true
 
   const result = await loadCollection(id)
@@ -134,7 +165,8 @@ export async function tryInstallFromLocal(id: string) {
 
   const data = result.data
   addCollection(data)
-  installed.value.push(id)
+  markInstalled(id)
+  flushLoadedSubscribers()
 
   return true
 }
@@ -144,13 +176,14 @@ export async function downloadAndInstall(id: string) {
   if (specialTabs.includes(id))
     return false
 
-  if (installed.value.includes(id))
+  if (installedSet.has(id))
     return true
 
   const data = Object.freeze(await fetch(`${staticPath}/collections/${id}.json`).then(r => r.json()))
 
   addCollection(data)
-  installed.value.push(id)
+  markInstalled(id)
+  flushLoadedSubscribers()
 
   if (!isLocalMode)
     saveCollection(id, data) // async
@@ -167,7 +200,7 @@ export async function cacheCollection(id: string) {
 }
 
 export async function getCollectionMeta(id: string): Promise<CollectionMeta | null> {
-  let meta = loadedMeta.value.find(i => i.id === id)
+  let meta: CollectionMeta | undefined | null = loadedMetaMap.get(id)
   if (meta)
     return meta
 
@@ -178,9 +211,10 @@ export async function getCollectionMeta(id: string): Promise<CollectionMeta | nu
 
   meta.variants ||= getVariantCategories(meta)
 
-  meta = Object.freeze(meta)
+  meta = markRaw(Object.freeze(meta))
 
-  loadedMeta.value.push(meta)
+  loadedMetaMap.set(id, meta)
+  loadedMeta.value = [...loadedMeta.value, meta]
 
   return meta
 }
@@ -200,11 +234,12 @@ export async function getFullMeta() {
   if (loadedMeta.value.length === collections.length)
     return loadedMeta.value
 
-  loadedMeta.value = Object.freeze(
-    await fetch(`${staticPath}/collections-meta.json`).then(r => r.json()),
-  )
+  const full: CollectionMeta[] = await fetch(`${staticPath}/collections-meta.json`).then(r => r.json())
+  for (const meta of full) {
+    const frozen = markRaw(Object.freeze(meta))
+    loadedMetaMap.set(frozen.id, frozen)
+  }
+  loadedMeta.value = markRaw(Object.freeze(full)) as CollectionMeta[]
 
   return loadedMeta.value
 }
-
-preInstall()
