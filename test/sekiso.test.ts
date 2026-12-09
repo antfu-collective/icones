@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { resolveTheme, themeOrder, themes } from '../src/sekiso/app'
 import { bag } from '../src/sekiso/behavior/bag'
 import { collection, DRAWER_WIDTH } from '../src/sekiso/behavior/collection'
 import { detail } from '../src/sekiso/behavior/detail'
@@ -184,14 +185,64 @@ describe('collection behavior (headless)', () => {
     const onCollection = collection({ id: 'col', isHome: false })
     expect(collection.slots.github.present?.(onCollection.get(), onCollection.part('github', { label: 'GitHub' }))).toBe(false)
   })
+
+  it('exposes website, repo, and npm as external links when present', () => {
+    const withAll = collection({
+      id: 'col-links',
+      collection: {
+        id: 'lsicon',
+        name: 'Lsicon',
+        special: false,
+        url: 'https://www.lsicon.com/',
+        github: 'https://github.com/wisdesignsystem/lsicon',
+        npm: 'https://npmx.dev/package/@iconify-json/lsicon',
+        author: 'Wis Design',
+        license: { title: 'MIT', url: 'https://github.com/wisdesignsystem/lsicon/blob/main/LICENSE' },
+        categories: [],
+        variants: [],
+      },
+    })
+    expect(collection.slots.website.present?.(withAll.get(), withAll.part('website'))).toBe(true)
+    expect(collection.slots.website.attrs?.(withAll.get(), withAll.part('website'))).toMatchObject({
+      href: 'https://www.lsicon.com/',
+      target: '_blank',
+    })
+    expect(collection.slots.repo.present?.(withAll.get(), withAll.part('repo'))).toBe(true)
+    expect(collection.slots.repo.attrs?.(withAll.get(), withAll.part('repo'))).toMatchObject({
+      href: 'https://github.com/wisdesignsystem/lsicon',
+      target: '_blank',
+    })
+    expect(collection.slots.npm.present?.(withAll.get(), withAll.part('npm'))).toBe(true)
+    expect(collection.slots.npm.attrs?.(withAll.get(), withAll.part('npm'))).toMatchObject({
+      href: 'https://npmx.dev/package/@iconify-json/lsicon',
+      target: '_blank',
+    })
+
+    const withoutRepoOrWebsite = collection({
+      id: 'col-minimal',
+      collection: {
+        id: 'marketeq',
+        name: 'Marketeq',
+        special: false,
+        npm: 'https://npmx.dev/package/@iconify-json/marketeq',
+        categories: [],
+        variants: [],
+      },
+    })
+    expect(collection.slots.website.present?.(withoutRepoOrWebsite.get(), withoutRepoOrWebsite.part('website'))).toBe(false)
+    expect(collection.slots.repo.present?.(withoutRepoOrWebsite.get(), withoutRepoOrWebsite.part('repo'))).toBe(false)
+    expect(collection.slots.npm.present?.(withoutRepoOrWebsite.get(), withoutRepoOrWebsite.part('npm'))).toBe(true)
+  })
 })
 
 describe('drawer behavior (headless)', () => {
-  it('preserves search and closed draw mode in collection links', () => {
+  it('preserves search, closed draw mode, and encoded drawings in collection links', () => {
     expect(drawerHref('lucide', '', true)).toBe('/collection/lucide')
     expect(drawerHref('lucide', 'arrow', true)).toBe('/collection/lucide?s=arrow')
     expect(drawerHref('lucide', '', false)).toBe('/collection/lucide?draw=0')
     expect(drawerHref('lucide', 'arrow', false)).toBe('/collection/lucide?s=arrow&draw=0')
+    expect(drawerHref('lucide', '', 'v1.cMgS')).toBe('/collection/lucide?draw=v1.cMgS')
+    expect(drawerHref('lucide', 'arrow', 'v1.cMgS')).toBe('/collection/lucide?s=arrow&draw=v1.cMgS')
   })
 
   it('hides the back button on the home page', () => {
@@ -304,6 +355,17 @@ describe('settings behavior (headless)', () => {
       toggleCollectionIcons,
     })
     expect(disabled.get().collectionIcons).toBe(false)
+  })
+})
+
+describe('theme registry', () => {
+  it('ships only the default original theme and falls back for removed themes', () => {
+    expect(Object.keys(themes)).toEqual(['original'])
+    expect(themeOrder).toEqual(['original'])
+    expect(resolveTheme('original')).toBe(themes.original)
+    expect(resolveTheme('washi')).toBe(themes.original)
+    expect(resolveTheme('geist')).toBe(themes.original)
+    expect(resolveTheme(undefined)).toBe(themes.original)
   })
 })
 

@@ -9,10 +9,12 @@ import { matchStrokes } from '../sketch-match'
 import { addToBag, bags, isDeprecatedCollection, removeFromBag } from '../store/localstorage'
 import { themeName } from '../store/theme'
 import { getBagShareUrl } from './bag'
+import { resolveCollectionLinks } from './collection-links'
 import { arrayIntersection, arrayUnion } from './filters'
 import { getIconSnippet, SnippetMap } from './icons'
 import { predictWords } from './predict'
 import { parseQueryList } from './query'
+import { encodeSketchStrokes, normalizeStrokesToUnit } from './sketch-query'
 import { findSimilarIcons, getCollectionSketchIndex, loadAllSketchIndex } from './sketch-search'
 
 /**
@@ -113,9 +115,12 @@ export async function getCollection({ id }: { id: string }) {
   const count = (groups?: Record<string, string[]>) => groups
     ? Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, v.length]))
     : undefined
+  const links = resolveCollectionLinks(info)
   return {
     ...summarizeCollection(info),
-    url: info.url,
+    url: links.website,
+    github: links.github,
+    npm: `https://npmx.dev/package/@iconify-json/${info.id}`,
     licenseUrl: info.license?.url,
     page: `${location.origin}/collection/${info.id}`,
     categories: count(meta?.categories),
@@ -475,24 +480,28 @@ export function createAgentTools(router: Router): AgentTool[] {
         }
       },
     },
-    {
-      name: 'set_theme',
-      title: 'Set theme',
-      description: 'Change the look of the whole app. "original" is the classic look, light or dark. "washi" is ink on Japanese paper, laid out like a book, with a rail on the right and vertical titles. "geist" is black and white Geist type, laid out like a dashboard with lists, tabs and side panels, light or dark.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          name: { type: 'string', enum: themeOrder, description: 'The name of the theme' },
-        },
-        required: ['name'],
-      },
-      execute: async ({ name }) => {
-        if (!themeOrder.includes(name))
-          throw new Error(`Unknown theme "${name}". Use one of: ${themeOrder.join(', ')}`)
-        themeName.value = name
-        return { theme: name, shareUrl: `${location.origin}/?theme=${name}` }
-      },
-    },
+    ...(themeOrder.length > 1
+      ? [
+          {
+            name: 'set_theme',
+            title: 'Set theme',
+            description: `Change the look of the whole app. Available themes: ${themeOrder.join(', ')}.`,
+            inputSchema: {
+              type: 'object',
+              properties: {
+                name: { type: 'string', enum: themeOrder, description: 'The name of the theme' },
+              },
+              required: ['name'],
+            },
+            execute: async ({ name }: Record<string, any>) => {
+              if (!themeOrder.includes(name))
+                throw new Error(`Unknown theme "${name}". Use one of: ${themeOrder.join(', ')}`)
+              themeName.value = name
+              return { theme: name, shareUrl: `${location.origin}/?theme=${name}` }
+            },
+          },
+        ]
+      : []),
     {
       name: 'match_icons_by_sketch',
       title: 'Match icons by sketch',
@@ -567,6 +576,10 @@ export function createAgentTools(router: Router): AgentTool[] {
           : 'hybrid') as SketchAlgorithm
         const maxResults = clampLimit(limit, 20)
         const target = String(collection || 'all')
+        const encoded = encodeSketchStrokes(normalizeStrokesToUnit(parsedStrokes))
+        const shareUrl = encoded
+          ? `${location.origin}/collection/${target}?draw=${encoded}`
+          : undefined
 
         if (target === 'all') {
           const index = await loadAllSketchIndex(algo, {
@@ -579,7 +592,12 @@ export function createAgentTools(router: Router): AgentTool[] {
                 rotate: Boolean(rotate),
               })
             : []
-          return { collection: 'all', algorithm: algo, matches }
+          return {
+            collection: 'all',
+            algorithm: algo,
+            matches,
+            shareUrl,
+          }
         }
 
         findCollection(target)
@@ -590,7 +608,12 @@ export function createAgentTools(router: Router): AgentTool[] {
           rotate: Boolean(rotate),
         })
           .map(m => ({ id: `${target}:${m.id}`, score: m.score }))
-        return { collection: target, algorithm: algo, matches }
+        return {
+          collection: target,
+          algorithm: algo,
+          matches,
+          shareUrl,
+        }
       },
     },
     {

@@ -26,8 +26,6 @@
   },
   "dependencies": {
     "@antfu/utils": "^9.3.0",
-    "@fontsource-variable/geist": "5.3.0",
-    "@fontsource-variable/geist-mono": "5.3.0",
     "@sekiso/core": "0.0.4",
     "@sekiso/vue": "0.0.4",
     "@ui-sdk/core": "0.1.0-beta.17",

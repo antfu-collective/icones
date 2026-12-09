@@ -4,6 +4,7 @@ import type { SketchIndexSource, SketchLoadProgress } from '../utils/sketch-sear
 import { IconSetKey } from '../hooks'
 import { matchStrokes } from '../sketch-match'
 import { isDark, recentIconIds, sketchAlgorithm, themeName } from '../store'
+import { decodeSketchQuery, encodeSketchStrokes } from '../utils/sketch-query'
 import {
   getCollectionSketchIndex,
   loadAllSketchIndex,
@@ -14,12 +15,14 @@ const COMPACT_SIZE = 180
 const EXPANDED_SIZE = 300
 const MATCH_LIMIT = 150
 
-const { collectionId, sketchMatches, sketchWrap, canWrapIcons } = inject(IconSetKey)!
+const { collectionId, sketchMatches, sketchQuery, sketchWrap, canWrapIcons } = inject(IconSetKey)!
 
 const boxRef = ref<HTMLElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 // Strokes stored in normalized [0, 1] canvas coordinates so resizing preserves drawings cleanly
-const strokes = ref<Stroke[]>([])
+const initialQuery = sketchQuery.value
+let lastSyncedQuery = initialQuery
+const strokes = ref<Stroke[]>(decodeSketchQuery(initialQuery))
 const redoStack = ref<Stroke[]>([])
 const activeStroke = ref<Stroke | null>(null)
 const expanded = ref(false)
@@ -234,6 +237,13 @@ function onPointerMove(event: PointerEvent) {
   }
 }
 
+function syncQueryFromStrokes() {
+  const encoded = encodeSketchStrokes(strokes.value)
+  lastSyncedQuery = encoded
+  if (sketchQuery.value !== encoded)
+    sketchQuery.value = encoded
+}
+
 function finishStroke(event: PointerEvent) {
   if (!activeStroke.value)
     return
@@ -245,6 +255,7 @@ function finishStroke(event: PointerEvent) {
   activeStroke.value = null
   redrawCanvas()
   runMatch()
+  syncQueryFromStrokes()
 }
 
 function undo() {
@@ -255,6 +266,7 @@ function undo() {
   redoStack.value = [...redoStack.value, popped]
   redrawCanvas()
   runMatch()
+  syncQueryFromStrokes()
 }
 
 function redo() {
@@ -265,6 +277,7 @@ function redo() {
   strokes.value = [...strokes.value, restored]
   redrawCanvas()
   runMatch()
+  syncQueryFromStrokes()
 }
 
 function clear() {
@@ -275,6 +288,7 @@ function clear() {
   lastQueryMs.value = null
   matchCount.value = 0
   redrawCanvas()
+  syncQueryFromStrokes()
 }
 
 async function loadIndexForCurrentScope() {
@@ -332,6 +346,8 @@ async function loadIndexForCurrentScope() {
       indexError.value = err instanceof Error
         ? err.message
         : 'Failed to load visual index'
+      if (hasStrokes.value)
+        sketchMatches.value = []
     }
   }
   finally {
@@ -342,6 +358,26 @@ async function loadIndexForCurrentScope() {
     }
   }
 }
+
+watch(sketchQuery, (encoded) => {
+  if (encoded === lastSyncedQuery)
+    return
+  lastSyncedQuery = encoded
+  const decoded = decodeSketchQuery(encoded)
+  strokes.value = decoded
+  redoStack.value = []
+  activeStroke.value = null
+  redrawCanvas()
+  if (decoded.length) {
+    ensureIndexLoaded()
+    runMatch()
+  }
+  else {
+    sketchMatches.value = null
+    lastQueryMs.value = null
+    matchCount.value = 0
+  }
+})
 
 watch([collectionId, sketchAlgorithm], () => {
   loadController?.abort()
@@ -396,6 +432,8 @@ onKeyStroke(['z', 'Z', 'y', 'Y'], (e) => {
 onMounted(() => {
   redrawCanvas()
   updateWrapSpacer()
+  if (strokes.value.length)
+    ensureIndexLoaded()
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(updateWrapSpacer)
     const main = boxRef.value?.closest('[data-slot="collection-main"]')
