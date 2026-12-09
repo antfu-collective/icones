@@ -965,32 +965,10 @@
 }
 
 .collection-drawer-toggle {
-  position: fixed;
-  top: 50%;
-  left: var(--drawer-width);
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 32px;
-  border: 1px solid var(--k-line);
-  border-left: 0;
-  border-radius: 0 9999px 9999px 0;
-  transition: left 0.3s;
-
-  & > [data-icon] {
-    margin-left: -4px;
-    transition: transform 0.3s;
-  }
-
-  [data-collapsed] > & {
-    left: 0;
-
-    & > [data-icon] {
-      transform: rotate(180deg);
-    }
-  }
+  align-self: flex-start;
+  height: 1.875rem;
+  margin: 0;
+  font-size: 1.25rem;
 
   @media (max-width: 767.9px) {
     display: none;
@@ -1955,8 +1933,4 @@
 .collection[data-resizing] {
   cursor: col-resize;
   user-select: none;
-
-  & .collection-drawer-toggle {
-    transition: none;
-  }
 }

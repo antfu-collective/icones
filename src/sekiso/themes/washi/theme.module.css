@@ -575,24 +575,13 @@
   }
 
   .collection-drawer-toggle {
-    right: calc(64px + var(--drawer-width));
-    left: auto;
-    border: 1px solid var(--k-line);
-    border-right: 0;
-    border-radius: 9999px 0 0 9999px;
+    align-self: center;
+    height: auto;
+    margin-bottom: 12px;
+    writing-mode: horizontal-tb;
 
     & > [data-icon] {
-      margin: 0 -4px 0 0;
-      transform: rotate(180deg);
-    }
-
-    [data-collapsed] > & {
-      right: 64px;
-      left: auto;
-
-      & > [data-icon] {
-        transform: none;
-      }
+      transform: scaleX(-1);
     }
   }
 

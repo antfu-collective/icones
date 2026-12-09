@@ -54,7 +54,7 @@ export default defineTheme({
     'cached': 'i-ph-archive-light',
     'deprecated': 'i-ph-prohibit-light',
     'empty': 'i-ph-wind-light',
-    'drawer': 'i-ph-caret-left-light',
+    'drawer': 'i-ph-sidebar-simple-light',
     'website': 'i-ph-arrow-square-out-light',
     'npm': 'i-ph-package-light',
     'size': 'i-ph-magnifying-glass-plus-light',

@@ -66,7 +66,7 @@ export default defineTheme({
     'cached': 'i-carbon-cloud-auditing',
     'deprecated': 'i-carbon-information-disabled',
     'empty': 'i-ph-x-circle-bold',
-    'drawer': 'i-carbon-chevron-left',
+    'drawer': 'i-carbon-open-panel-left',
     'website': 'i-la-external-link-square-alt-solid',
     'npm': 'i-la-npm',
     'size': 'i-carbon-zoom-in',

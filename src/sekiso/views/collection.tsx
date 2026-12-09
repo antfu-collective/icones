@@ -116,15 +116,15 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
     <s.Root data={{ collapsed: state.drawerCollapsed, mode: state.mode, resizing: state.resizing }} vars={{ 'drawer-width': `${state.drawerWidth}px` }}>
       <Embed view={drawerView} />
       <s.Resizer label={t('collection.resizeDrawer')} />
-      <s.DrawerToggle label={t('collection.toggleDrawer')}>
-        <Icon name="drawer" />
-      </s.DrawerToggle>
       {state.loading && <s.Loading>{t('collection.loading')}</s.Loading>}
       {!state.loading && set && (
         <s.Main>
           <s.TopBar data={{ draw: state.drawOpen }}>
             <s.TopMain>
               <s.Header>
+                <s.DrawerToggle label={t('collection.toggleDrawer')}>
+                  <Icon name="drawer" />
+                </s.DrawerToggle>
                 <s.Intro>
                   <s.Title>
                     <s.Name>{set.name}</s.Name>
