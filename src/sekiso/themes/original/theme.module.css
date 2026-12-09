@@ -291,19 +291,10 @@
 }
 
 .home-section-header {
-  position: sticky;
-  top: var(--top-bar-height, 0px);
-  z-index: 5;
   display: flex;
   align-items: baseline;
   gap: 8px;
   padding: 6px 8px;
-  background: color-mix(in srgb, var(--k-surface) 84%, transparent);
-  backdrop-filter: blur(12px) saturate(150%);
-
-  @media (max-width: 767.9px) {
-    top: var(--header-height);
-  }
 }
 
 .home-cards {
@@ -1445,22 +1436,13 @@
 }
 
 .collection-icons-header {
-  position: sticky;
-  top: var(--top-bar-height, 0px);
-  z-index: 5;
   display: flex;
   align-items: baseline;
   gap: 8px;
   padding: 6px 16px;
-  background: color-mix(in srgb, var(--k-surface) 84%, transparent);
-  backdrop-filter: blur(12px) saturate(150%);
 
   @media (min-width: 768px) {
     padding: 6px 32px;
-  }
-
-  @media (max-width: 767.9px) {
-    top: var(--header-height);
   }
 }
 
