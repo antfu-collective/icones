@@ -1113,12 +1113,6 @@
   min-width: 0;
   font-size: 1.25rem;
   user-select: none;
-
-  & > [data-icon] {
-    flex: none;
-    margin-inline-end: 8px;
-    opacity: 0.75;
-  }
 }
 
 .collection-name {
