@@ -28,10 +28,12 @@ export const settings = defineBehavior({
   inputs: {
     theme: '',
     themes: [] as readonly SettingsTheme[],
+    collectionIcons: true,
     categories: [] as readonly SettingsCategory[],
   },
   ports: {
     setTheme: port<(name: string) => void>(),
+    toggleCollectionIcons: port<() => void>(),
     toggleCategory: port<(name: string) => void>(),
     toggleFavorite: port<(id: string) => void>(),
     toggleCollection: port<(id: string) => void>(),
@@ -44,6 +46,12 @@ export const settings = defineBehavior({
         'aria-pressed': String(state.theme === part.key),
       }),
       press: ({ api, key }) => api.setTheme(key),
+    }),
+    'collection-icons': slot({
+      attrs: state => ({
+        'aria-pressed': String(state.collectionIcons),
+      }),
+      press: ({ api }) => api.toggleCollectionIcons(),
     }),
     'category-toggle': slot<{ value: string, label: string }>({
       props: { value: 'key', label: 'string' },
@@ -77,6 +85,7 @@ export const settings = defineBehavior({
   agent: {
     actions: [
       'setTheme',
+      'toggleCollectionIcons',
       'toggleCategory',
       'toggleFavorite',
       'toggleCollection',

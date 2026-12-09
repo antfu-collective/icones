@@ -3,6 +3,7 @@ import { bag } from '../src/sekiso/behavior/bag'
 import { collection, DRAWER_WIDTH } from '../src/sekiso/behavior/collection'
 import { detail } from '../src/sekiso/behavior/detail'
 import { home, searchAllHref } from '../src/sekiso/behavior/home'
+import { settings } from '../src/sekiso/behavior/settings'
 
 describe('home behavior (headless)', () => {
   beforeEach(() => {
@@ -120,5 +121,26 @@ describe('bag behavior (headless)', () => {
     const pack = vi.fn()
     bag({ id: 'bag', count: 2, pack }).api.pack('zip:vue')
     expect(pack).toHaveBeenCalledWith('zip:vue')
+  })
+})
+
+describe('settings behavior (headless)', () => {
+  it('toggles collection UI icons and reflects the state', () => {
+    const toggleCollectionIcons = vi.fn()
+    const instance = settings({
+      id: 'settings',
+      collectionIcons: true,
+      toggleCollectionIcons,
+    })
+    expect(instance.get().collectionIcons).toBe(true)
+    instance.api.toggleCollectionIcons()
+    expect(toggleCollectionIcons).toHaveBeenCalledTimes(1)
+
+    const disabled = settings({
+      id: 'settings-off',
+      collectionIcons: false,
+      toggleCollectionIcons,
+    })
+    expect(disabled.get().collectionIcons).toBe(false)
   })
 })

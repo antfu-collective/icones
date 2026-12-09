@@ -118,6 +118,8 @@
   "search.syntax.start": "starts with",
   "search.syntax.title": "Search syntax",
   "settings.cached": "Cached in browser",
+  "settings.collectionIcons.hint": "Use matching icons from the open collection for the interface, falling back to the theme's defaults.",
+  "settings.collectionIcons.title": "Collection UI icons",
   "settings.collections.hint": "Manage collections to be listed in the home page and search results.",
   "settings.collections.title": "Collections",
   "settings.favorite": "Favorite {name}",

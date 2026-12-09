@@ -6,6 +6,7 @@ export const settingsView = defineView(settings, {
   parts: {
     'root': 'main.page',
     'theme': 'button.card',
+    'collection-icons': 'button.card',
     'category-toggle': 'button.toggle',
     'collection': 'a.link',
     'favorite': 'button.toggle',
@@ -18,6 +19,9 @@ export const settingsView = defineView(settings, {
     'swatch': 'span.swatch',
     'theme-name': 'span.text',
     'theme-about': 'span.caption',
+    'option-body': 'span',
+    'option-name': 'span.text',
+    'option-about': 'span.caption',
     'categories': 'div',
     'category': 'section',
     'category-header': 'div',
@@ -45,6 +49,13 @@ export const settingsView = defineView(settings, {
         </s.Theme>
       ))}
     </s.Themes>
+    <s.CollectionIcons>
+      <Icon name={state.collectionIcons ? 'checked' : 'unchecked'} />
+      <s.OptionBody>
+        <s.OptionName>{t('settings.collectionIcons.title')}</s.OptionName>
+        <s.OptionAbout>{t('settings.collectionIcons.hint')}</s.OptionAbout>
+      </s.OptionBody>
+    </s.CollectionIcons>
     <s.Intro>
       <s.Title>{t('settings.collections.title')}</s.Title>
       <s.Hint>{t('settings.collections.hint')}</s.Hint>
