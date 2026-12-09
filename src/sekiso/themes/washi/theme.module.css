@@ -664,12 +664,11 @@
   }
 
   .collection-top-bar {
-    padding-top: 0;
-    padding-left: 0;
+    padding: 0;
   }
 
   .collection-sketch-panel {
-    margin: -20px -32px 0 0;
+    margin: -20px 0 0 0;
   }
 
   .collection-search[data-place='page'] {

@@ -598,7 +598,8 @@
 
   @media (min-width: 768px) {
     height: 64px;
-    padding: 0 24px;
+    margin-bottom: 8px;
+    padding: 0 20px 0 24px;
   }
 }
 
@@ -632,19 +633,19 @@
 
 .collection-top-bar {
   @media (min-width: 768px) {
-    padding: 16px 32px 0;
+    padding: 0;
   }
 }
 
 .collection-sketch-panel {
   @media (min-width: 768px) {
-    margin: -16px -32px 0 0;
+    margin: 0;
   }
 }
 
 .collection-search[data-place='page'] {
   @media (min-width: 768px) {
-    margin: 8px 0 0;
+    margin: 8px 24px 0 32px;
   }
 }
 
@@ -839,7 +840,7 @@
 /* The icon set's page: categories are tabs, variants a segmented control, the icons a panel */
 .collection-categories {
   gap: 0;
-  margin: 0 32px;
+  margin: 0 24px 0 32px;
   padding: 0;
   border-bottom: 1px solid var(--k-line);
 

@@ -1002,8 +1002,8 @@
   padding: 0 16px;
 
   @media (min-width: 768px) {
-    gap: 16px;
-    padding: 16px 32px 0;
+    gap: 0;
+    padding: 0;
   }
 
   @media (max-width: 767.9px) {
@@ -1025,13 +1025,14 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 0 16px;
+  padding: 0;
 
   @media (min-width: 768px) {
     align-items: center;
     gap: 12px;
     height: 52px;
-    padding: 0 24px 0 16px;
+    margin-bottom: 8px;
+    padding: 0 20px 0 16px;
     border-bottom: 1px solid var(--k-line);
   }
 }
@@ -1164,6 +1165,7 @@
 
   @media (min-width: 768px) {
     flex-wrap: wrap;
+    padding: 0 24px 0 32px;
   }
 
   @media (max-width: 767.9px) {
@@ -1188,6 +1190,10 @@
 
   &[data-place='page'] {
     margin: 0;
+
+    @media (min-width: 768px) {
+      margin: 0 24px 0 32px;
+    }
 
     @media (max-width: 767.9px) {
       display: none;
@@ -1226,10 +1232,6 @@
 .collection-sketch-panel {
   flex: none;
   margin: 0;
-
-  @media (min-width: 768px) {
-    margin: -16px -32px 0 0;
-  }
 
   @media (max-width: 767.9px) {
     align-self: flex-end;
