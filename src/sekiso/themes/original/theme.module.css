@@ -1695,6 +1695,13 @@
   gap: 4px;
 }
 
+.detail-snippet,
+.detail-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .detail-snippet-preview {
   position: fixed;
   top: var(--y);

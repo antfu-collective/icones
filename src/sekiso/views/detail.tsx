@@ -1,6 +1,31 @@
+import type { icons as schemaIcons } from '../schema'
 import { defineView, Outlet } from '@sekiso/core/view'
 import { detail } from '../behavior/detail'
 import { Icon } from '../schema'
+
+type FormatIconName = Extract<(typeof schemaIcons)[number], `format-${string}`>
+
+const FORMAT_ICONS: Record<string, FormatIconName> = {
+  'svg': 'format-svg',
+  'svg-symbol': 'format-svg-symbol',
+  'png': 'format-png',
+  'html': 'format-iconify',
+  'pure-jsx': 'format-jsx',
+  'vue': 'format-vue',
+  'vue-ts': 'format-vue',
+  'jsx': 'format-react',
+  'tsx': 'format-react',
+  'svelte': 'format-svelte',
+  'qwik': 'format-qwik',
+  'solid': 'format-solid',
+  'astro': 'format-astro',
+  'react-native': 'format-react',
+  'unplugin': 'format-unplugin',
+  'unocss': 'format-unocss',
+  'unocss-attributify': 'format-unocss',
+  'url': 'format-url',
+  'data_url': 'format-data-url',
+}
 
 export const detailView = defineView(detail, {
   parts: {
@@ -175,6 +200,7 @@ export const detailView = defineView(detail, {
                     <s.GroupItems>
                       {group.formats.map(format => (
                         <s.Snippet key={format.type} value={format.type}>
+                          {FORMAT_ICONS[format.type] && <Icon name={FORMAT_ICONS[format.type]} />}
                           {format.name}
                           {format.tag && <s.Tag>{format.tag}</s.Tag>}
                         </s.Snippet>
@@ -191,6 +217,7 @@ export const detailView = defineView(detail, {
                   <s.GroupItems>
                     {state.downloads.map(format => (
                       <s.Download key={format.type} value={format.type}>
+                        {FORMAT_ICONS[format.type] && <Icon name={FORMAT_ICONS[format.type]} />}
                         {format.name}
                         {format.tag && <s.Tag>{format.tag}</s.Tag>}
                       </s.Download>

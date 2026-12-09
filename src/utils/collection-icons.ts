@@ -217,9 +217,9 @@ const FILLED_STYLE_TOKENS = new Set([
 
 /**
  * Candidate base icon names for each overridable Sekiso UI icon, ordered from
- * most specific to fallback synonyms. Package manager brand logos (`manager-*`)
- * are intentionally excluded so the install tabs keep uniform brand icons and
- * dimensions across collections.
+ * most specific to fallback synonyms. Package manager (`manager-*`) and
+ * framework/format (`format-*`) icons are intentionally excluded so they keep
+ * uniform brand and format icons independent of the active collection.
  */
 const UI_ICON_CANDIDATES: Partial<Record<UiIconName, readonly string[]>> = {
   'back': [
