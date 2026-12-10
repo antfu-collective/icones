@@ -493,6 +493,102 @@ describe('settings behavior (headless)', () => {
     })
     expect(disabled.get().collectionIcons).toBe(false)
   })
+
+  it('toggles offline caching switches and exposes switch semantics', () => {
+    const toggleAutoCacheFavorites = vi.fn()
+    const togglePreferFullCache = vi.fn()
+    const instance = settings({
+      id: 'settings-cache',
+      autoCacheFavorites: true,
+      preferFullCache: false,
+      toggleAutoCacheFavorites,
+      togglePreferFullCache,
+    })
+
+    const autoPart = instance.part('auto-cache-favorites')
+    expect(settings.slots['auto-cache-favorites'].attrs?.(instance.get(), autoPart)).toMatchObject({
+      'role': 'switch',
+      'aria-checked': 'true',
+      'aria-pressed': 'true',
+    })
+    const preferPart = instance.part('prefer-full-cache')
+    expect(settings.slots['prefer-full-cache'].attrs?.(instance.get(), preferPart)).toMatchObject({
+      'role': 'switch',
+      'aria-checked': 'false',
+      'aria-pressed': 'false',
+    })
+
+    instance.api.toggleAutoCacheFavorites()
+    instance.api.togglePreferFullCache()
+    expect(toggleAutoCacheFavorites).toHaveBeenCalledTimes(1)
+    expect(togglePreferFullCache).toHaveBeenCalledTimes(1)
+  })
+
+  it('routes collection download, removal, tab switching, and cache clear actions', () => {
+    const setTab = vi.fn()
+    const setCollectionFilter = vi.fn()
+    const downloadCollection = vi.fn()
+    const removeCachedCollection = vi.fn()
+    const clearCache = vi.fn()
+
+    const instance = settings({
+      id: 'settings-actions',
+      tab: 'collections',
+      collectionFilter: 'all',
+      cachedCount: 2,
+      canManageCache: true,
+      setTab,
+      setCollectionFilter,
+      downloadCollection,
+      removeCachedCollection,
+      clearCache,
+    })
+
+    instance.api.setTab('licenses')
+    expect(setTab).toHaveBeenCalledWith('licenses')
+
+    instance.api.setCollectionFilter('cached')
+    expect(setCollectionFilter).toHaveBeenCalledWith('cached')
+
+    const downloadSlot = settings.slots.download
+    if (typeof downloadSlot.press !== 'function')
+      throw new TypeError('Expected download slot to handle presses')
+
+    const uncachedPart = instance.part('download', {
+      value: 'lucide',
+      label: 'Download Lucide',
+      cached: false,
+      downloading: false,
+    })
+    downloadSlot.press(uncachedPart)
+    expect(downloadCollection).toHaveBeenCalledWith('lucide')
+
+    const cachedPart = instance.part('download', {
+      value: 'carbon',
+      label: 'Remove Carbon',
+      cached: true,
+      downloading: false,
+    })
+    downloadSlot.press(cachedPart)
+    expect(removeCachedCollection).toHaveBeenCalledWith('carbon')
+
+    const busyPart = instance.part('download', {
+      value: 'mdi',
+      label: 'Downloading MDI',
+      cached: false,
+      downloading: true,
+    })
+    expect(downloadSlot.attrs?.(instance.get(), busyPart)).toMatchObject({
+      'aria-busy': 'true',
+      'disabled': '',
+    })
+    downloadSlot.press(busyPart)
+    expect(downloadCollection).toHaveBeenCalledTimes(1)
+
+    expect(settings.slots['clear-cache'].present?.(instance.get(), instance.part('clear-cache'))).toBe(true)
+    instance.api.clearCache()
+    expect(clearCache).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('theme registry', () => {
