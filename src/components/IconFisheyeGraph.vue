@@ -652,31 +652,33 @@ function renderFrame(now = performance.now()): boolean {
 
     const isPrimary = node.id === primaryRootId
     const depthScaleBoost = node.depth === 0
-      ? (isPrimary ? 1.04 : 0.98)
+      ? (isPrimary ? 1.08 : 1.02)
       : node.depth === 1
-        ? 0.94
+        ? 1.04
         : node.depth === 2
-          ? 0.88
+          ? 0.86
           : node.depth === 3
-            ? 0.82
-            : 0.78
-    const finalScale = Math.max(0.42, Math.min(1.45, proj.scale * depthScaleBoost))
+            ? 0.78
+            : 0.72
+    const finalScale = Math.max(0.42, Math.min(1.48, proj.scale * depthScaleBoost))
 
     const glyphH = isPrimary
-      ? iconPx * 1.22
+      ? iconPx * 1.24
       : node.depth === 0
-        ? iconPx * 1.1
-        : iconPx
+        ? iconPx * 1.14
+        : node.depth === 1
+          ? iconPx * 1.12
+          : iconPx
     const padX = node.depth === 0
       ? 10
-      : node.depth >= 2
-        ? 6
-        : 7
+      : node.depth === 1
+        ? 8
+        : 6
     const padY = node.depth === 0
       ? 9
-      : node.depth >= 2
-        ? 5
-        : 6
+      : node.depth === 1
+        ? 7
+        : 5
     const halfW = ((glyphH * anim.visualRatio) * 0.5 + padX) * finalScale
     const halfH = (glyphH * 0.5 + padY) * finalScale
 
@@ -810,22 +812,22 @@ function renderFrame(now = performance.now()): boolean {
     let edgeAlpha: number
     if (edge.isCrossLink) {
       edgeAlpha = isHighlighted
-        ? Math.min(0.58, projOpacity * edgeFade * animAlpha * 0.54)
+        ? Math.min(0.56, projOpacity * edgeFade * animAlpha * 0.52)
         : 0
     }
     else {
       const baseOpacity = edge.depth === 1
-        ? 0.24
+        ? 0.18
         : edge.depth === 2
-          ? 0.15
+          ? 0.12
           : edge.depth === 3
-            ? 0.10
-            : 0.07
+            ? 0.08
+            : 0.05
       edgeAlpha = activeHover
         ? (isHighlighted
-            ? Math.min(0.74, projOpacity * edgeFade * animAlpha * 0.70)
-            : Math.min(0.10, projOpacity * edgeFade * animAlpha * baseOpacity * 0.25))
-        : Math.min(0.30, projOpacity * edgeFade * animAlpha * baseOpacity)
+            ? Math.min(0.72, projOpacity * edgeFade * animAlpha * 0.68)
+            : Math.min(0.08, projOpacity * edgeFade * animAlpha * baseOpacity * 0.22))
+        : Math.min(0.24, projOpacity * edgeFade * animAlpha * baseOpacity)
     }
 
     pathEl.setAttribute('d', pooledEdgeGeom.path)
@@ -833,7 +835,7 @@ function renderFrame(now = performance.now()): boolean {
     pathEl.toggleAttribute('data-highlighted', isHighlighted)
 
     if (arrowEl) {
-      if (edge.isCrossLink || edge.depth >= 4 || edgeAlpha < 0.04) {
+      if (edge.isCrossLink || !isHighlighted || edgeAlpha < 0.04) {
         arrowEl.style.opacity = '0'
       }
       else {
@@ -841,7 +843,7 @@ function renderFrame(now = performance.now()): boolean {
           'transform',
           `translate(${Math.round(pooledEdgeGeom.tipX)} ${Math.round(pooledEdgeGeom.tipY)}) rotate(${Math.round(pooledEdgeGeom.tipAngle)})`,
         )
-        arrowEl.style.opacity = Math.min(0.70, edgeAlpha * (isHighlighted ? 1.05 : 0.72)).toFixed(2)
+        arrowEl.style.opacity = Math.min(0.72, edgeAlpha * 1.05).toFixed(2)
         arrowEl.toggleAttribute('data-highlighted', isHighlighted)
       }
     }
@@ -924,31 +926,66 @@ function applyHoverStyles() {
     let edgeAlpha: number
     if (edge.isCrossLink) {
       edgeAlpha = isHighlighted
-        ? Math.min(0.58, projOpacity * edgeFade * 0.54)
+        ? Math.min(0.56, projOpacity * edgeFade * 0.52)
         : 0
     }
     else {
       const baseOpacity = edge.depth === 1
-        ? 0.24
+        ? 0.18
         : edge.depth === 2
-          ? 0.15
+          ? 0.12
           : edge.depth === 3
-            ? 0.10
-            : 0.07
+            ? 0.08
+            : 0.05
       edgeAlpha = activeHover
         ? (isHighlighted
-            ? Math.min(0.74, projOpacity * edgeFade * 0.70)
-            : Math.min(0.10, projOpacity * edgeFade * baseOpacity * 0.25))
-        : Math.min(0.30, projOpacity * edgeFade * baseOpacity)
+            ? Math.min(0.72, projOpacity * edgeFade * 0.68)
+            : Math.min(0.08, projOpacity * edgeFade * baseOpacity * 0.22))
+        : Math.min(0.24, projOpacity * edgeFade * baseOpacity)
     }
 
     pathEl.style.opacity = edgeAlpha.toFixed(2)
     pathEl.toggleAttribute('data-highlighted', isHighlighted)
-    if (arrowEl && !edge.isCrossLink && edge.depth < 4) {
-      arrowEl.style.opacity = edgeAlpha < 0.04
-        ? '0'
-        : Math.min(0.70, edgeAlpha * (isHighlighted ? 1.05 : 0.72)).toFixed(2)
-      arrowEl.toggleAttribute('data-highlighted', isHighlighted)
+    if (arrowEl && !edge.isCrossLink) {
+      if (!isHighlighted || edgeAlpha < 0.04) {
+        arrowEl.style.opacity = '0'
+      }
+      else {
+        const sAnim = animNodes.get(edge.source)
+        const tAnim = animNodes.get(edge.target)
+        if (sAnim && tAnim && sLayout && tLayout) {
+          const vp = effectiveViewport()
+          const projectionViewport: GraphViewport = {
+            width: vp.width,
+            height: Math.max(260, vp.height - topInset.value * 0.35),
+          }
+          const sDx = sLayout.box.x - sLayout.rawX
+          const sDy = sLayout.box.y - sLayout.rawY
+          const tDx = tLayout.box.x - tLayout.rawX
+          const tDy = tLayout.box.y - tLayout.rawY
+          writeFastFisheyeEdge(
+            pooledEdgeGeom,
+            sLayout.proj.x + sDx,
+            sLayout.proj.y + sDy,
+            tLayout.proj.x + tDx,
+            tLayout.proj.y + tDy,
+            (sAnim.x + tAnim.x) * 0.5,
+            (sAnim.y + tAnim.y) * 0.5,
+            (sDx + tDx) * 0.5,
+            (sDy + tDy) * 0.5,
+            Math.max(tLayout.box.halfW, tLayout.box.halfH) + 3,
+            camera,
+            projectionViewport,
+            currentDistortion,
+          )
+          arrowEl.setAttribute(
+            'transform',
+            `translate(${Math.round(pooledEdgeGeom.tipX)} ${Math.round(pooledEdgeGeom.tipY)}) rotate(${Math.round(pooledEdgeGeom.tipAngle)})`,
+          )
+        }
+        arrowEl.style.opacity = Math.min(0.72, edgeAlpha * 1.05).toFixed(2)
+        arrowEl.toggleAttribute('data-highlighted', isHighlighted)
+      }
     }
   }
 
@@ -2001,6 +2038,10 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   color: var(--k-accent);
 }
 
+.graph-node.depth-1 {
+  padding: 7px 8px;
+}
+
 .graph-node.depth-2,
 .graph-node.depth-3,
 .graph-node.depth-4,
@@ -2034,12 +2075,16 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 }
 
 .graph-node.is-primary-root .node-icon {
-  font-size: calc(var(--graph-icon-px, 22px) * 1.22);
+  font-size: calc(var(--graph-icon-px, 22px) * 1.24);
   color: var(--k-accent);
 }
 
 .graph-node.is-center-peer .node-icon {
-  font-size: calc(var(--graph-icon-px, 22px) * 1.1);
+  font-size: calc(var(--graph-icon-px, 22px) * 1.14);
+}
+
+.graph-node.depth-1 .node-icon {
+  font-size: calc(var(--graph-icon-px, 22px) * 1.12);
 }
 
 .node-icon :deep(svg) {
