@@ -258,14 +258,19 @@ export const detail = defineBehavior({
     }),
     'cases': slot({
       present: state => state.caseOpen,
+      attrs: () => ({ popover: 'manual' }),
       bind: (el, part) => {
+        const unbindPopover = bindPopover(el, part.store, state => state.caseOpen)
         const close = (event: PointerEvent) => {
           const target = event.target as HTMLElement
           if (!el.contains(target) && !target.closest('[data-slot="detail-case-toggle"]'))
             part.api.toggleCase(false)
         }
         document.addEventListener('pointerdown', close)
-        return () => document.removeEventListener('pointerdown', close)
+        return () => {
+          unbindPopover()
+          document.removeEventListener('pointerdown', close)
+        }
       },
     }),
     'case': slot<{ value: string }>({
