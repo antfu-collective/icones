@@ -2475,6 +2475,7 @@
   align-items: center;
   gap: 6px;
   word-break: break-all;
+  anchor-name: --detail-name;
 }
 
 .detail-id-text {
@@ -2486,9 +2487,44 @@
 .detail-cases {
   bottom: 1.8em;
   left: 0;
-  max-width: calc(100vw - 32px);
-  overflow-x: auto;
+  max-width: calc(100dvw - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
   padding: 8px;
+
+  &:popover-open {
+    position: fixed;
+    inset: 0;
+    width: max-content;
+    height: max-content;
+    max-height: calc(100dvh - 16px);
+    margin: auto;
+    color: inherit;
+
+    @supports (position-area: top) {
+      position-anchor: --detail-name;
+      position-area: top span-right;
+      inset: auto;
+      max-height: calc(100% - 8px);
+      margin: 4px 0;
+      position-try-order: most-height;
+      position-try-fallbacks:
+        flip-inline,
+        flip-block,
+        flip-block flip-inline,
+        --detail-cases-top,
+        --detail-cases-bottom;
+      position-visibility: anchors-visible;
+    }
+  }
+}
+
+@position-try --detail-cases-top {
+  position-area: top span-all;
+}
+
+@position-try --detail-cases-bottom {
+  position-area: bottom span-all;
 }
 
 .detail-meta-row {

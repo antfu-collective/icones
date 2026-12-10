@@ -159,9 +159,6 @@ export const detailView = defineView(detail, {
             <s.IdRow>
               <s.Id>
                 <s.IdText>{state.name}</s.IdText>
-                <s.CopyName label={t('detail.copyName')}>
-                  <Icon name="copy" />
-                </s.CopyName>
                 <s.CaseToggle label={t('detail.case')}>
                   <Icon name="case" />
                 </s.CaseToggle>
@@ -173,6 +170,9 @@ export const detailView = defineView(detail, {
                     </s.Case>
                   ))}
                 </s.Cases>
+                <s.CopyName label={t('detail.copyName')}>
+                  <Icon name="copy" />
+                </s.CopyName>
               </s.Id>
               <s.Chips>
                 <s.Bag data={{
