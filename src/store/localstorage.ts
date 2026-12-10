@@ -37,6 +37,8 @@ export const bags = useStorage<string[]>('icones-bags', [])
 export const activeMode = useStorage<ActiveMode>('active-mode', 'normal')
 export const preferredCase = useStorage<IdCase>('icones-preferfed-case', 'iconify')
 export const useCollectionIcons = useStorage<boolean>('icones-use-collection-icons', true)
+export const autoCacheFavorites = useStorage<boolean>('icones-auto-cache-favorites', true)
+export const preferFullCollectionCache = useStorage<boolean>('icones-prefer-full-cache', false)
 export const drawerCollapsed = useStorage<boolean>('icones-drawer-collapsed', false)
 /** The width of the sidebar of an icon set's page, in px */
 export const drawerWidth = useStorage<number>('icones-drawer-width', 280)
@@ -61,15 +63,42 @@ export const sketchAlgorithm = useStorage<SketchAlgorithm>('icones-sketch-algori
 
 export const DEPRECATED_CATEGORY = 'Deprecated / Unavailable'
 
+export const DEFAULT_EXCLUDED_CATEGORIES = [
+  'Archive / Unmaintained',
+  DEPRECATED_CATEGORY,
+] as const
+
 export const showDeprecated = useStorage<boolean>('icones-show-deprecated', false)
 export const excludedCollectionIds = useStorage<string[]>('icones-excluded-collections', [])
 export const savedLicenseIds = useStorage<string[] | null>('icones-included-licenses', null, undefined, {
   serializer: StorageSerializers.object,
 })
 export const excludedCategories = useStorage<string[]>('icones-excluded-categories', [
-  'Archive / Unmaintained',
-  DEPRECATED_CATEGORY,
+  ...DEFAULT_EXCLUDED_CATEGORIES,
 ])
+
+export function resetSettings() {
+  themeColor.value = '#329672'
+  iconSize.value = ICON_SIZE_DEFAULT
+  previewColor.value = '#888888'
+  copyPreviewColor.value = false
+  listType.value = 'grid'
+  activeMode.value = 'normal'
+  preferredCase.value = 'iconify'
+  useCollectionIcons.value = true
+  autoCacheFavorites.value = true
+  preferFullCollectionCache.value = false
+  drawerCollapsed.value = false
+  drawerWidth.value = 280
+  detailMode.value = 'modal'
+  detailDirection.value = 'bottom'
+  selectedPackageManager.value = 'pnpm'
+  sketchAlgorithm.value = 'hybrid'
+  showDeprecated.value = false
+  excludedCollectionIds.value = []
+  savedLicenseIds.value = null
+  excludedCategories.value = [...DEFAULT_EXCLUDED_CATEGORIES]
+}
 
 export function getTransformedId(icon: string) {
   return idCases[preferredCase.value]?.(icon) || icon

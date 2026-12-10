@@ -1,166 +1,551 @@
+import type { icons as schemaIcons } from '../schema'
 import { defineView } from '@sekiso/core/view'
 import { UNKNOWN_LICENSE } from '../../utils/collection-license'
-import { selectedLicenseCount, settings } from '../behavior/settings'
+import { DETAIL_DIRECTIONS, DETAIL_MODES } from '../behavior/detail'
+import {
+  COLLECTION_FILTERS,
+  LIST_TYPES,
+  selectedLicenseCount,
+  settings,
+  SETTINGS_TABS,
+} from '../behavior/settings'
 import { Icon } from '../schema'
+
+type NavIconName = Extract<(typeof schemaIcons)[number], 'settings' | 'all' | 'license'>
+
+const TAB_ICONS: Record<(typeof SETTINGS_TABS)[number], NavIconName> = {
+  general: 'settings',
+  collections: 'all',
+  licenses: 'license',
+}
 
 export const settingsView = defineView(settings, {
   parts: {
     'root': 'main.page',
-    'theme': 'button.card',
-    'matcher': 'button.card',
-    'collection-icons': 'button.card',
-    'license': 'button.checkbox',
-    'all-licenses': 'button.checkbox',
-    'category-toggle': 'button.toggle',
-    'collection': 'a.link',
-    'favorite': 'button.toggle',
-    'visible': 'button.toggle',
-    'intro': 'div',
-    'title': 'h1.heading',
+    'shell': 'div',
+    'header': 'header',
+    'page-title': 'h1.heading',
+    'page-subtitle': 'p.caption',
+    'layout': 'div',
+    'nav': 'nav',
+    'nav-tab': 'button.tab',
+    'nav-label': 'span',
+    'nav-badge': 'span.caption',
+    'content': 'div',
+    'panel': 'div',
+    'section': 'section',
+    'section-head': 'div',
+    'title': 'h2.heading',
     'hint': 'p.caption',
+    'group': 'div',
     'themes': 'div',
+    'theme': 'button.card',
     'swatches': 'span',
     'swatch': 'span.swatch',
     'theme-name': 'span.text',
     'theme-about': 'span.caption',
-    'matchers': 'div',
-    'matcher-name': 'span.text',
-    'matcher-about': 'span.caption',
+    'control-row': 'div',
+    'size-control': 'div',
+    'icon-size': 'input.slider',
+    'icon-size-value': 'span.caption',
+    'segmented': 'div',
+    'list-type': 'button.button',
+    'detail-mode': 'button.button',
+    'detail-direction': 'button.button',
+    'collection-icons': 'button',
+    'auto-cache-favorites': 'button',
+    'prefer-full-cache': 'button',
     'option-body': 'span',
     'option-name': 'span.text',
     'option-about': 'span.caption',
-    'licenses': 'fieldset',
-    'license-title': 'legend.subheading',
-    'license-hint': 'p.caption',
+    'switch': 'span',
+    'switch-thumb': 'span',
+    'cache-footer': 'div',
+    'cache-status': 'span.caption',
+    'cache-actions': 'div',
+    'manage-collections': 'button.button',
+    'clear-cache': 'button.button',
+    'matchers': 'div',
+    'matcher': 'button.card',
+    'matcher-head': 'span',
+    'matcher-radio': 'span',
+    'matcher-name': 'span.text',
+    'matcher-about': 'span.caption',
+    'reset-row': 'div',
+    'reset-actions': 'div',
+    'reset': 'button.button',
+    'reset-cancel': 'button.button',
+    'reset-confirm': 'button.button',
+    'toolbar': 'div',
+    'search': 'form.search',
+    'search-input': 'input.field',
+    'search-clear': 'button.icon-button',
+    'filters': 'div',
+    'filter': 'button.chip',
+    'filter-count': 'span.caption',
+    'licenses-summary': 'div',
+    'all-licenses': 'button.checkbox',
+    'license-groups': 'div',
+    'license-group-card': 'fieldset',
+    'license-group': 'button.checkbox',
+    'license-group-body': 'span',
+    'license-group-name': 'span.text',
+    'license-group-hint': 'span.caption',
+    'license-group-count': 'span.caption',
     'license-options': 'div',
+    'license': 'button.checkbox',
     'license-mark': 'span',
+    'license-name': 'span',
     'license-count': 'span.caption',
-    'empty-collections': 'p.caption',
+    'empty-collections': 'div.empty',
+    'empty-text': 'p.caption',
     'categories': 'div',
     'category': 'section',
     'category-header': 'div',
-    'category-name': 'h2.subheading',
+    'category-name': 'h3.subheading',
+    'category-count': 'span.caption',
+    'category-toggle': 'button.toggle',
     'collections': 'ul',
     'row': 'li',
-    'cached': 'span.icon-button',
+    'collection-info': 'div',
+    'collection': 'a.link',
+    'collection-meta': 'span.caption',
+    'row-actions': 'div',
+    'download': 'button.toggle',
+    'favorite': 'button.toggle',
+    'visible': 'button.toggle',
   },
-}, ({ state, t }, s) => (
-  <s.Root>
-    <s.Intro>
-      <s.Title>
-        {t(state.themes.length > 1
-          ? 'settings.theme.title'
-          : 'settings.appearance.title')}
-      </s.Title>
-      <s.Hint>
-        {t(state.themes.length > 1
-          ? 'settings.theme.hint'
-          : 'settings.appearance.hint')}
-      </s.Hint>
-    </s.Intro>
-    {state.themes.length > 1 && (
-      <s.Themes>
-        {state.themes.map(theme => (
-          <s.Theme key={theme.name} value={theme.name} data={{ theme: theme.name }}>
-            <s.Swatches>
-              {theme.swatches.map(color => (
-                <s.Swatch key={color} vars={{ swatch: color }} />
-              ))}
-            </s.Swatches>
-            <s.ThemeName>{t(`theme.${theme.name}`)}</s.ThemeName>
-            <s.ThemeAbout>{t(`theme.${theme.name}.about`)}</s.ThemeAbout>
-          </s.Theme>
-        ))}
-      </s.Themes>
-    )}
-    <s.CollectionIcons>
-      <Icon name={state.collectionIcons ? 'checked' : 'unchecked'} />
-      <s.OptionBody>
-        <s.OptionName>{t('settings.collectionIcons.title')}</s.OptionName>
-        <s.OptionAbout>{t('settings.collectionIcons.hint')}</s.OptionAbout>
-      </s.OptionBody>
-    </s.CollectionIcons>
-    <s.Intro>
-      <s.Title>{t('settings.collections.title')}</s.Title>
-      <s.Hint>{t('settings.collections.hint')}</s.Hint>
-    </s.Intro>
-    <s.Licenses>
-      <s.LicenseTitle>{t('settings.licenses.title')}</s.LicenseTitle>
-      <s.LicenseHint>{t('settings.licenses.hint')}</s.LicenseHint>
-      <s.AllLicenses label={t('settings.licenses.all')}>
-        <s.LicenseMark />
-        {t('settings.licenses.all')}
-        <s.LicenseCount>
-          {t('settings.licenses.count', {
-            selected: selectedLicenseCount(state),
-            total: state.licenses.length,
-          })}
-        </s.LicenseCount>
-      </s.AllLicenses>
-      <s.LicenseOptions>
-        {state.licenses.map(id => (
-          <s.License key={id} value={id}>
-            <s.LicenseMark />
-            {id === UNKNOWN_LICENSE
-              ? t('settings.licenses.unknown')
-              : id}
-          </s.License>
-        ))}
-      </s.LicenseOptions>
-    </s.Licenses>
-    {!state.categories.length && <s.EmptyCollections>{t('settings.licenses.empty')}</s.EmptyCollections>}
-    <s.Categories>
-      {state.categories.map(category => (
-        <s.Category key={category.name} data={{ hidden: category.hidden }}>
-          <s.CategoryHeader>
-            <s.CategoryName>{category.name}</s.CategoryName>
-            <s.CategoryToggle value={category.name} label={t('settings.showCategory', { name: category.name })}>
-              <Icon name={category.hidden ? 'hidden' : 'visible'} />
-            </s.CategoryToggle>
-          </s.CategoryHeader>
-          <s.Collections>
-            {category.collections.map(collection => (
-              <s.Row key={collection.id} data={{ excluded: collection.excluded }}>
-                <s.Collection value={collection.id}>
-                  {collection.name}
-                </s.Collection>
-                {collection.cached && (
-                  <s.Cached
-                    label={t('settings.cached')}
-                    data={{
-                      tooltip: t('settings.cached'),
-                    }}
-                  >
-                    <Icon name="cached" />
-                  </s.Cached>
+}, ({ state, t }, s) => {
+  const selectedLicenses = selectedLicenseCount(state)
+  const totalLicenses = state.licenses.length
+  const hasActiveFilter = state.draft.trim() !== '' || state.collectionFilter !== 'all'
+
+  return (
+    <s.Root>
+      <s.Shell>
+        <s.Header>
+          <s.PageTitle>{t('settings.title')}</s.PageTitle>
+          <s.PageSubtitle>{t('settings.subtitle')}</s.PageSubtitle>
+        </s.Header>
+
+        <s.Layout>
+          <s.Nav label={t('settings.nav')}>
+            {SETTINGS_TABS.map(tab => (
+              <s.NavTab key={tab} value={tab}>
+                <Icon name={TAB_ICONS[tab]} />
+                <s.NavLabel>{t(`settings.tab.${tab}`)}</s.NavLabel>
+                {tab === 'collections' && (
+                  <s.NavBadge>{String(state.collectionCounts.all)}</s.NavBadge>
                 )}
-                {!collection.excluded && (
-                  <s.Favorite value={collection.id} pressed={collection.favorite} label={t('settings.favorite', { name: collection.name })}>
-                    <Icon name={collection.favorite ? 'starred' : 'star'} />
-                  </s.Favorite>
+                {tab === 'licenses' && totalLicenses > 0 && (
+                  <s.NavBadge data={{ filtered: selectedLicenses < totalLicenses }}>
+                    {t('settings.tab.licensesBadge', {
+                      selected: selectedLicenses,
+                      total: totalLicenses,
+                    })}
+                  </s.NavBadge>
                 )}
-                {!category.hidden && (
-                  <s.Visible value={collection.id} pressed={!collection.excluded} label={t('settings.show', { name: collection.name })}>
-                    <Icon name={collection.excluded ? 'hidden' : 'visible'} />
-                  </s.Visible>
-                )}
-              </s.Row>
+              </s.NavTab>
             ))}
-          </s.Collections>
-        </s.Category>
-      ))}
-    </s.Categories>
-    <s.Intro>
-      <s.Title>{t('settings.advanced.title')}</s.Title>
-      <s.Hint>{t('settings.advanced.hint')}</s.Hint>
-    </s.Intro>
-    <s.Matchers>
-      {state.sketchAlgorithms.map(algorithm => (
-        <s.Matcher key={algorithm} value={algorithm}>
-          <s.MatcherName>{t(`settings.matcher.${algorithm}`)}</s.MatcherName>
-          <s.MatcherAbout>{t(`settings.matcher.${algorithm}.about`)}</s.MatcherAbout>
-        </s.Matcher>
-      ))}
-    </s.Matchers>
-  </s.Root>
-))
+          </s.Nav>
+
+          <s.Content>
+            {state.tab === 'general' && (
+              <s.Panel data={{ tab: 'general' }}>
+                <s.Section>
+                  <s.SectionHead>
+                    <s.Title>
+                      {t(state.themes.length > 1
+                        ? 'settings.theme.title'
+                        : 'settings.appearance.title')}
+                    </s.Title>
+                    <s.Hint>
+                      {t(state.themes.length > 1
+                        ? 'settings.theme.hint'
+                        : 'settings.appearance.hint')}
+                    </s.Hint>
+                  </s.SectionHead>
+
+                  {state.themes.length > 1 && (
+                    <s.Themes>
+                      {state.themes.map(theme => (
+                        <s.Theme key={theme.name} value={theme.name} data={{ theme: theme.name }}>
+                          <s.Swatches>
+                            {theme.swatches.map(color => (
+                              <s.Swatch key={color} vars={{ swatch: color }} />
+                            ))}
+                          </s.Swatches>
+                          <s.ThemeName>{t(`theme.${theme.name}`)}</s.ThemeName>
+                          <s.ThemeAbout>{t(`theme.${theme.name}.about`)}</s.ThemeAbout>
+                        </s.Theme>
+                      ))}
+                    </s.Themes>
+                  )}
+
+                  <s.Group>
+                    <s.ControlRow>
+                      <s.OptionBody>
+                        <s.OptionName>{t('settings.iconSize.title')}</s.OptionName>
+                        <s.OptionAbout>{t('settings.iconSize.hint')}</s.OptionAbout>
+                      </s.OptionBody>
+                      <s.SizeControl>
+                        <s.IconSize
+                          label={t('settings.iconSize.title')}
+                          text={t('collection.sizeValue', { size: state.iconSize })}
+                        />
+                        <s.IconSizeValue>
+                          {t('collection.sizeValue', { size: state.iconSize })}
+                        </s.IconSizeValue>
+                      </s.SizeControl>
+                    </s.ControlRow>
+
+                    <s.ControlRow>
+                      <s.OptionBody>
+                        <s.OptionName>{t('settings.listType.title')}</s.OptionName>
+                        <s.OptionAbout>{t('settings.listType.hint')}</s.OptionAbout>
+                      </s.OptionBody>
+                      <s.Segmented>
+                        {LIST_TYPES.map(type => (
+                          <s.ListType key={type} value={type}>
+                            <Icon name={type} />
+                            {t(`menu.${type}`)}
+                          </s.ListType>
+                        ))}
+                      </s.Segmented>
+                    </s.ControlRow>
+
+                    <s.ControlRow>
+                      <s.OptionBody>
+                        <s.OptionName>{t('settings.detailMode.title')}</s.OptionName>
+                        <s.OptionAbout>{t('settings.detailMode.hint')}</s.OptionAbout>
+                      </s.OptionBody>
+                      <s.Segmented>
+                        {DETAIL_MODES.map(mode => (
+                          <s.DetailMode key={mode} value={mode}>
+                            <Icon name={`panel-${mode}`} />
+                            {t(`detail.mode.${mode}`)}
+                          </s.DetailMode>
+                        ))}
+                      </s.Segmented>
+                    </s.ControlRow>
+
+                    <s.ControlRow>
+                      <s.OptionBody>
+                        <s.OptionName>{t('settings.detailDirection.title')}</s.OptionName>
+                        <s.OptionAbout>{t('settings.detailDirection.hint')}</s.OptionAbout>
+                      </s.OptionBody>
+                      <s.Segmented>
+                        {DETAIL_DIRECTIONS.map(direction => (
+                          <s.DetailDirection key={direction} value={direction}>
+                            <Icon name={`panel-${direction}`} />
+                            {t(`detail.direction.${direction}`)}
+                          </s.DetailDirection>
+                        ))}
+                      </s.Segmented>
+                    </s.ControlRow>
+
+                    <s.CollectionIcons>
+                      <s.OptionBody>
+                        <s.OptionName>{t('settings.collectionIcons.title')}</s.OptionName>
+                        <s.OptionAbout>{t('settings.collectionIcons.hint')}</s.OptionAbout>
+                      </s.OptionBody>
+                      <s.Switch>
+                        <s.SwitchThumb />
+                      </s.Switch>
+                    </s.CollectionIcons>
+                  </s.Group>
+                </s.Section>
+
+                <s.Section>
+                  <s.SectionHead>
+                    <s.Title>{t('settings.cache.title')}</s.Title>
+                    <s.Hint>{t('settings.cache.hint')}</s.Hint>
+                  </s.SectionHead>
+
+                  <s.Group>
+                    <s.AutoCacheFavorites>
+                      <s.OptionBody>
+                        <s.OptionName>{t('settings.autoCacheFavorites.title')}</s.OptionName>
+                        <s.OptionAbout>{t('settings.autoCacheFavorites.hint')}</s.OptionAbout>
+                      </s.OptionBody>
+                      <s.Switch>
+                        <s.SwitchThumb />
+                      </s.Switch>
+                    </s.AutoCacheFavorites>
+
+                    <s.PreferFullCache>
+                      <s.OptionBody>
+                        <s.OptionName>{t('settings.preferFullCache.title')}</s.OptionName>
+                        <s.OptionAbout>{t('settings.preferFullCache.hint')}</s.OptionAbout>
+                      </s.OptionBody>
+                      <s.Switch>
+                        <s.SwitchThumb />
+                      </s.Switch>
+                    </s.PreferFullCache>
+
+                    <s.CacheFooter>
+                      <s.CacheStatus>
+                        <Icon name="cached" />
+                        {state.cachedCount > 0
+                          ? t('settings.cache.status', { count: state.cachedCount })
+                          : t('settings.cache.empty')}
+                      </s.CacheStatus>
+                      <s.CacheActions>
+                        <s.ManageCollections>
+                          {t('settings.cache.manage')}
+                        </s.ManageCollections>
+                        <s.ClearCache>
+                          {t('settings.cache.clear')}
+                        </s.ClearCache>
+                      </s.CacheActions>
+                    </s.CacheFooter>
+                  </s.Group>
+                </s.Section>
+
+                <s.Section>
+                  <s.SectionHead>
+                    <s.Title>{t('settings.advanced.title')}</s.Title>
+                    <s.Hint>{t('settings.advanced.hint')}</s.Hint>
+                  </s.SectionHead>
+
+                  <s.Matchers>
+                    {state.sketchAlgorithms.map(algorithm => (
+                      <s.Matcher key={algorithm} value={algorithm}>
+                        <s.MatcherHead>
+                          <s.MatcherRadio />
+                          <s.MatcherName>{t(`settings.matcher.${algorithm}`)}</s.MatcherName>
+                        </s.MatcherHead>
+                        <s.MatcherAbout>{t(`settings.matcher.${algorithm}.about`)}</s.MatcherAbout>
+                      </s.Matcher>
+                    ))}
+                  </s.Matchers>
+                </s.Section>
+
+                <s.Section>
+                  <s.SectionHead>
+                    <s.Title>{t('settings.reset.sectionTitle')}</s.Title>
+                    <s.Hint>{t('settings.reset.sectionHint')}</s.Hint>
+                  </s.SectionHead>
+
+                  <s.Group>
+                    <s.ResetRow>
+                      <s.OptionBody>
+                        <s.OptionName>{t('settings.reset.title')}</s.OptionName>
+                        <s.OptionAbout>{t('settings.reset.hint')}</s.OptionAbout>
+                      </s.OptionBody>
+                      <s.ResetActions>
+                        <s.Reset>
+                          {t('settings.reset.action')}
+                        </s.Reset>
+                        <s.ResetCancel>
+                          {t('settings.reset.cancel')}
+                        </s.ResetCancel>
+                        <s.ResetConfirm>
+                          {t('settings.reset.confirm')}
+                        </s.ResetConfirm>
+                      </s.ResetActions>
+                    </s.ResetRow>
+                  </s.Group>
+                </s.Section>
+              </s.Panel>
+            )}
+
+            {state.tab === 'collections' && (
+              <s.Panel data={{ tab: 'collections' }}>
+                <s.SectionHead>
+                  <s.Title>{t('settings.collections.title')}</s.Title>
+                  <s.Hint>{t('settings.collections.hint')}</s.Hint>
+                </s.SectionHead>
+
+                <s.Toolbar>
+                  <s.Search>
+                    <Icon name="search" />
+                    <s.SearchInput label={t('settings.collections.search')} />
+                    <s.SearchClear label={t('search.clear')}>
+                      <Icon name="clear" />
+                    </s.SearchClear>
+                  </s.Search>
+
+                  <s.Filters>
+                    {COLLECTION_FILTERS.map(filter => (
+                      <s.Filter key={filter} value={filter}>
+                        {t(`settings.filter.${filter}`)}
+                        <s.FilterCount>{String(state.collectionCounts[filter])}</s.FilterCount>
+                      </s.Filter>
+                    ))}
+                  </s.Filters>
+                </s.Toolbar>
+
+                {!state.categories.length && (
+                  <s.EmptyCollections>
+                    <Icon name="empty" />
+                    <s.EmptyText>
+                      {t(hasActiveFilter
+                        ? 'settings.collections.empty'
+                        : 'settings.licenses.empty')}
+                    </s.EmptyText>
+                  </s.EmptyCollections>
+                )}
+
+                <s.Categories>
+                  {state.categories.map(category => (
+                    <s.Category key={category.name} data={{ hidden: category.hidden }}>
+                      <s.CategoryHeader>
+                        <s.CategoryName>{category.name}</s.CategoryName>
+                        <s.CategoryCount>{String(category.collections.length)}</s.CategoryCount>
+                        <s.CategoryToggle value={category.name} label={t('settings.showCategory', { name: category.name })}>
+                          <Icon name={category.hidden ? 'hidden' : 'visible'} />
+                        </s.CategoryToggle>
+                      </s.CategoryHeader>
+
+                      <s.Collections>
+                        {category.collections.map((collection) => {
+                          const downloadLabel = collection.downloading
+                            ? t('settings.downloading', { name: collection.name })
+                            : collection.cached
+                              ? state.canManageCache
+                                ? collection.size
+                                  ? t('settings.cachedRemoveSize', { name: collection.name, size: collection.size })
+                                  : t('settings.cachedRemove', { name: collection.name })
+                                : t('settings.cached')
+                              : collection.size
+                                ? t('settings.downloadSize', { name: collection.name, size: collection.size })
+                                : t('settings.download', { name: collection.name })
+
+                          return (
+                            <s.Row key={collection.id} data={{ excluded: collection.excluded, cached: collection.cached }}>
+                              <s.CollectionInfo>
+                                <s.Collection value={collection.id}>
+                                  {collection.name}
+                                </s.Collection>
+                                {(collection.total !== undefined || collection.size) && (
+                                  <s.CollectionMeta>
+                                    {collection.total !== undefined && collection.size
+                                      ? t('settings.collectionMeta', {
+                                          count: collection.total.toLocaleString('en-US'),
+                                          size: collection.size,
+                                        })
+                                      : collection.total !== undefined
+                                        ? t('settings.collectionMetaCount', {
+                                            count: collection.total.toLocaleString('en-US'),
+                                          })
+                                        : collection.size}
+                                  </s.CollectionMeta>
+                                )}
+                              </s.CollectionInfo>
+
+                              <s.RowActions>
+                                <s.Download
+                                  value={collection.id}
+                                  cached={collection.cached}
+                                  downloading={collection.downloading}
+                                  label={downloadLabel}
+                                >
+                                  <Icon
+                                    name={collection.downloading
+                                      ? 'busy'
+                                      : collection.cached
+                                        ? 'cached'
+                                        : 'download'}
+                                  />
+                                </s.Download>
+
+                                {!collection.excluded && (
+                                  <s.Favorite
+                                    value={collection.id}
+                                    pressed={collection.favorite}
+                                    label={t('settings.favorite', { name: collection.name })}
+                                  >
+                                    <Icon name={collection.favorite ? 'starred' : 'star'} />
+                                  </s.Favorite>
+                                )}
+
+                                {!category.hidden && (
+                                  <s.Visible
+                                    value={collection.id}
+                                    pressed={!collection.excluded}
+                                    label={t('settings.show', { name: collection.name })}
+                                  >
+                                    <Icon name={collection.excluded ? 'hidden' : 'visible'} />
+                                  </s.Visible>
+                                )}
+                              </s.RowActions>
+                            </s.Row>
+                          )
+                        })}
+                      </s.Collections>
+                    </s.Category>
+                  ))}
+                </s.Categories>
+              </s.Panel>
+            )}
+
+            {state.tab === 'licenses' && (
+              <s.Panel data={{ tab: 'licenses' }}>
+                <s.SectionHead>
+                  <s.Title>{t('settings.licenses.title')}</s.Title>
+                  <s.Hint>{t('settings.licenses.hint')}</s.Hint>
+                </s.SectionHead>
+
+                <s.LicensesSummary>
+                  <s.AllLicenses label={t('settings.licenses.all')}>
+                    <s.LicenseMark />
+                    <s.LicenseName>{t('settings.licenses.all')}</s.LicenseName>
+                    <s.LicenseCount>
+                      {t('settings.licenses.count', {
+                        selected: selectedLicenses,
+                        total: totalLicenses,
+                      })}
+                    </s.LicenseCount>
+                  </s.AllLicenses>
+                </s.LicensesSummary>
+
+                <s.LicenseGroups>
+                  {state.licenseGroups.map((group) => {
+                    const groupSelected = selectedLicenseCount({
+                      licenses: group.licenses,
+                      selectedLicenses: state.selectedLicenses,
+                    })
+                    return (
+                      <s.LicenseGroupCard key={group.id} data={{ tier: group.id }}>
+                        <s.LicenseGroup value={group.id} label={t(`settings.licenses.group.${group.id}`)}>
+                          <s.LicenseMark />
+                          <s.LicenseGroupBody>
+                            <s.LicenseGroupName>{t(`settings.licenses.group.${group.id}`)}</s.LicenseGroupName>
+                            <s.LicenseGroupHint>{t(`settings.licenses.group.${group.id}.hint`)}</s.LicenseGroupHint>
+                          </s.LicenseGroupBody>
+                          <s.LicenseGroupCount>
+                            {t('settings.tab.licensesBadge', {
+                              selected: groupSelected,
+                              total: group.licenses.length,
+                            })}
+                          </s.LicenseGroupCount>
+                        </s.LicenseGroup>
+
+                        <s.LicenseOptions>
+                          {group.licenses.map(id => (
+                            <s.License key={id} value={id}>
+                              <s.LicenseMark />
+                              <s.LicenseName>
+                                {id === UNKNOWN_LICENSE
+                                  ? t('settings.licenses.unknown')
+                                  : id}
+                              </s.LicenseName>
+                              {state.licenseCounts[id] !== undefined && (
+                                <s.LicenseCount>{String(state.licenseCounts[id])}</s.LicenseCount>
+                              )}
+                            </s.License>
+                          ))}
+                        </s.LicenseOptions>
+                      </s.LicenseGroupCard>
+                    )
+                  })}
+                </s.LicenseGroups>
+              </s.Panel>
+            )}
+          </s.Content>
+        </s.Layout>
+      </s.Shell>
+    </s.Root>
+  )
+})

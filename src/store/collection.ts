@@ -8,12 +8,21 @@ import {
   getFullMeta,
   isInstalled,
   isMetaLoaded,
+  restoreFavoritedCollectionsFromLocal,
   tryInstallFromLocal,
 } from '../data'
 import { buildAllIconsCollection, buildFavoritedCollection } from '../data/all-filters'
 import { isLocalMode } from '../env'
 import { useSearch } from '../hooks'
-import { favoritedCollectionIds, isExcludedByLicense, isExcludedCollection, recentIconIds, savedLicenseIds } from './localstorage'
+import {
+  autoCacheFavorites,
+  favoritedCollectionIds,
+  isExcludedByLicense,
+  isExcludedCollection,
+  preferFullCollectionCache,
+  recentIconIds,
+  savedLicenseIds,
+} from './localstorage'
 
 const currentCollectionId = ref('')
 const loaded = ref(false)
@@ -113,10 +122,14 @@ export async function setCurrentCollection(id: string) {
   installed.value = isInstalled(id)
 
   if (!installed.value) {
-    if (isLocalMode)
+    if (isLocalMode) {
       installed.value = await downloadAndInstall(id)
-    else
+    }
+    else {
       installed.value = await tryInstallFromLocal(id)
+      if (!installed.value && preferFullCollectionCache.value)
+        installed.value = await downloadAndInstall(id)
+    }
   }
 
   if (currentCollectionId.value !== id)
@@ -130,7 +143,10 @@ export async function setCurrentCollection(id: string) {
     loaded.value = true
   }
   else if (id === 'favorited') {
-    void cacheFavoritedCollections()
+    if (autoCacheFavorites.value)
+      void cacheFavoritedCollections()
+    else
+      void restoreFavoritedCollectionsFromLocal()
     await refreshFavoritedCollection()
   }
   else if (id === 'recent') {

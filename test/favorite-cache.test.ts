@@ -68,11 +68,21 @@ const loadCollectionMock = vi.fn(async (id: string) => idbStore.get(id))
 const saveCollectionMock = vi.fn(async (id: string, data: any) => {
   idbStore.set(id, { id, data })
 })
+const listCachedCollectionIdsMock = vi.fn(async () => Array.from(idbStore.keys()))
+const deleteCollectionMock = vi.fn(async (id: string) => {
+  idbStore.delete(id)
+})
+const clearCollectionsMock = vi.fn(async () => {
+  idbStore.clear()
+})
 const addCollectionMock = vi.fn()
 
 vi.mock('../src/store/indexedDB', () => ({
   loadCollection: loadCollectionMock,
   saveCollection: saveCollectionMock,
+  listCachedCollectionIds: listCachedCollectionIdsMock,
+  deleteCollection: deleteCollectionMock,
+  clearCollections: clearCollectionsMock,
   loadSketchIndex: vi.fn(async () => null),
   saveSketchIndex: vi.fn(async () => {}),
 }))
@@ -140,6 +150,9 @@ describe('automatic caching of favorited collections', () => {
     idbStore.clear()
     loadCollectionMock.mockClear()
     saveCollectionMock.mockClear()
+    listCachedCollectionIdsMock.mockClear()
+    deleteCollectionMock.mockClear()
+    clearCollectionsMock.mockClear()
     addCollectionMock.mockClear()
     setupBrowser()
   })
@@ -377,5 +390,209 @@ describe('automatic caching of favorited collections', () => {
       'lucide:home',
       'lucide:search',
     ])
+  })
+
+  it('respects autoCacheFavorites = false and caches when re-enabled', async () => {
+    const lucideData = createIconSet('lucide', ['home', 'star'])
+    setupBrowser({
+      'icones-auto-cache-favorites': 'false',
+    })
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/collections/lucide.json') {
+        return {
+          ok: true,
+          json: async () => lucideData,
+        }
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const storage = await import('../src/store/localstorage')
+    const data = await import('../src/data')
+    expect(storage.autoCacheFavorites.value).toBe(false)
+
+    const stop = data.setupFavoriteCollectionAutoCache()
+    storage.toggleFavoriteCollection('lucide')
+    emitWindowEvent('online')
+    await flushAsync()
+
+    expect(data.isInstalled('lucide')).toBe(false)
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    // Re-enabling triggers auto-caching of existing favorites
+    storage.autoCacheFavorites.value = true
+    await flushAsync()
+
+    expect(data.isInstalled('lucide')).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith('/collections/lucide.json')
+
+    stop()
+  })
+
+  it('restores already-cached favorites on /collection/favorited without downloading missing ones when autoCacheFavorites is false', async () => {
+    const carbonData = createIconSet('carbon', ['add'])
+    idbStore.set('carbon', { id: 'carbon', data: carbonData })
+
+    setupBrowser({
+      'icones-auto-cache-favorites': 'false',
+      'icones-fav-collections': JSON.stringify(['carbon', 'lucide']),
+    })
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/collections/lucide-meta.json') {
+        return {
+          ok: true,
+          json: async () => ({
+            id: 'lucide',
+            name: 'Lucide',
+            icons: ['home'],
+          }),
+        }
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const data = await import('../src/data')
+    const collectionStore = await import('../src/store/collection')
+
+    await collectionStore.setCurrentCollection('favorited')
+    await flushAsync()
+
+    expect(data.isInstalled('carbon')).toBe(true)
+    expect(data.isInstalled('lucide')).toBe(false)
+    expect(fetchMock).toHaveBeenCalledWith('/collections/lucide-meta.json')
+    expect(fetchMock).not.toHaveBeenCalledWith('/collections/lucide.json')
+  })
+
+  it('downloads and caches the full collection on open when preferFullCollectionCache is true', async () => {
+    const lucideData = createIconSet('lucide', ['home', 'star'])
+    setupBrowser({
+      'icones-prefer-full-cache': 'true',
+    })
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/collections/lucide.json') {
+        return {
+          ok: true,
+          json: async () => lucideData,
+        }
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const storage = await import('../src/store/localstorage')
+    const data = await import('../src/data')
+    const collectionStore = await import('../src/store/collection')
+
+    expect(storage.preferFullCollectionCache.value).toBe(true)
+
+    await collectionStore.setCurrentCollection('lucide')
+    await flushAsync()
+
+    expect(data.isInstalled('lucide')).toBe(true)
+    expect(data.isCached('lucide')).toBe(true)
+    expect(saveCollectionMock).toHaveBeenCalledWith('lucide', lucideData)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith('/collections/lucide.json')
+    expect(collectionStore.useCurrentCollection().value?.icons).toEqual(['home', 'star'])
+  })
+
+  it('loads metadata on-demand by default when preferFullCollectionCache is false', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/collections/lucide-meta.json') {
+        return {
+          ok: true,
+          json: async () => ({
+            id: 'lucide',
+            name: 'Lucide',
+            icons: ['home'],
+          }),
+        }
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const storage = await import('../src/store/localstorage')
+    const data = await import('../src/data')
+    const collectionStore = await import('../src/store/collection')
+
+    expect(storage.autoCacheFavorites.value).toBe(true)
+    expect(storage.preferFullCollectionCache.value).toBe(false)
+
+    await collectionStore.setCurrentCollection('lucide')
+    await flushAsync()
+
+    expect(data.isInstalled('lucide')).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith('/collections/lucide-meta.json')
+  })
+
+  it('syncs, removes, and clears cached collections from IndexedDB', async () => {
+    idbStore.set('lucide', {
+      id: 'lucide',
+      data: createIconSet('lucide', ['home']),
+    })
+    idbStore.set('carbon', {
+      id: 'carbon',
+      data: createIconSet('carbon', ['add']),
+    })
+
+    const data = await import('../src/data')
+    expect(data.isCached('lucide')).toBe(false)
+
+    await data.syncCachedCollections()
+    expect(data.isCached('lucide')).toBe(true)
+    expect(data.isCached('carbon')).toBe(true)
+
+    await data.removeCachedCollection('lucide')
+    expect(data.isCached('lucide')).toBe(false)
+    expect(data.isCached('carbon')).toBe(true)
+    expect(deleteCollectionMock).toHaveBeenCalledWith('lucide')
+
+    await data.clearCachedCollections()
+    expect(data.isCached('carbon')).toBe(false)
+    expect(clearCollectionsMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('resets preferences to defaults while keeping favorites and bag intact', async () => {
+    const storage = await import('../src/store/localstorage')
+
+    storage.iconSize.value = 64
+    storage.listType.value = 'list'
+    storage.detailMode.value = 'dock'
+    storage.detailDirection.value = 'right'
+    storage.useCollectionIcons.value = false
+    storage.autoCacheFavorites.value = false
+    storage.preferFullCollectionCache.value = true
+    storage.sketchAlgorithm.value = 'hog'
+    storage.savedLicenseIds.value = ['MIT']
+    storage.excludedCollectionIds.value = ['lucide']
+    storage.showDeprecated.value = true
+    storage.favoritedCollectionIds.value = ['lucide']
+    storage.bags.value = ['lucide:home']
+
+    storage.resetSettings()
+
+    expect(storage.iconSize.value).toBe(storage.ICON_SIZE_DEFAULT)
+    expect(storage.listType.value).toBe('grid')
+    expect(storage.detailMode.value).toBe('modal')
+    expect(storage.detailDirection.value).toBe('bottom')
+    expect(storage.useCollectionIcons.value).toBe(true)
+    expect(storage.autoCacheFavorites.value).toBe(true)
+    expect(storage.preferFullCollectionCache.value).toBe(false)
+    expect(storage.sketchAlgorithm.value).toBe('hybrid')
+    expect(storage.savedLicenseIds.value).toBeNull()
+    expect(storage.excludedCollectionIds.value).toEqual([])
+    expect(storage.showDeprecated.value).toBe(false)
+    expect(storage.excludedCategories.value).toEqual([...storage.DEFAULT_EXCLUDED_CATEGORIES])
+    // Favorites and bag are preserved
+    expect(storage.favoritedCollectionIds.value).toEqual(['lucide'])
+    expect(storage.bags.value).toEqual(['lucide:home'])
   })
 })

@@ -33,6 +33,34 @@ export async function saveCollection(id: string, data: any) {
   }
 }
 
+export async function listCachedCollectionIds(): Promise<string[]> {
+  try {
+    const keys = await collections.toCollection().primaryKeys()
+    return keys.filter((key): key is string => typeof key === 'string')
+  }
+  catch {
+    return []
+  }
+}
+
+export async function deleteCollection(id: string): Promise<void> {
+  try {
+    await collections.delete(id)
+  }
+  catch {
+    // Ignore storage quota or private-mode IndexedDB errors
+  }
+}
+
+export async function clearCollections(): Promise<void> {
+  try {
+    await collections.clear()
+  }
+  catch {
+    // Ignore storage quota or private-mode IndexedDB errors
+  }
+}
+
 export async function loadSketchIndex(id: string): Promise<ArrayBuffer | null> {
   try {
     const row = await sketchIndexes.get(id)

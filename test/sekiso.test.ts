@@ -547,6 +547,178 @@ describe('settings behavior (headless)', () => {
     })
     expect(disabled.get().collectionIcons).toBe(false)
   })
+
+  it('toggles offline caching switches and exposes switch semantics', () => {
+    const toggleAutoCacheFavorites = vi.fn()
+    const togglePreferFullCache = vi.fn()
+    const instance = settings({
+      id: 'settings-cache',
+      autoCacheFavorites: true,
+      preferFullCache: false,
+      toggleAutoCacheFavorites,
+      togglePreferFullCache,
+    })
+
+    const autoPart = instance.part('auto-cache-favorites')
+    expect(settings.slots['auto-cache-favorites'].attrs?.(instance.get(), autoPart)).toMatchObject({
+      'role': 'switch',
+      'aria-checked': 'true',
+      'aria-pressed': 'true',
+    })
+    const preferPart = instance.part('prefer-full-cache')
+    expect(settings.slots['prefer-full-cache'].attrs?.(instance.get(), preferPart)).toMatchObject({
+      'role': 'switch',
+      'aria-checked': 'false',
+      'aria-pressed': 'false',
+    })
+
+    instance.api.toggleAutoCacheFavorites()
+    instance.api.togglePreferFullCache()
+    expect(toggleAutoCacheFavorites).toHaveBeenCalledTimes(1)
+    expect(togglePreferFullCache).toHaveBeenCalledTimes(1)
+  })
+
+  it('routes collection download, removal, tab switching, and cache clear actions', () => {
+    const setTab = vi.fn()
+    const setCollectionFilter = vi.fn()
+    const downloadCollection = vi.fn()
+    const removeCachedCollection = vi.fn()
+    const clearCache = vi.fn()
+
+    const instance = settings({
+      id: 'settings-actions',
+      tab: 'collections',
+      collectionFilter: 'all',
+      cachedCount: 2,
+      canManageCache: true,
+      setTab,
+      setCollectionFilter,
+      downloadCollection,
+      removeCachedCollection,
+      clearCache,
+    })
+
+    instance.api.setTab('licenses')
+    expect(setTab).toHaveBeenCalledWith('licenses')
+
+    instance.api.setCollectionFilter('cached')
+    expect(setCollectionFilter).toHaveBeenCalledWith('cached')
+
+    const downloadSlot = settings.slots.download
+    if (typeof downloadSlot.press !== 'function')
+      throw new TypeError('Expected download slot to handle presses')
+
+    const uncachedPart = instance.part('download', {
+      value: 'lucide',
+      label: 'Download Lucide',
+      cached: false,
+      downloading: false,
+    })
+    downloadSlot.press(uncachedPart)
+    expect(downloadCollection).toHaveBeenCalledWith('lucide')
+
+    const cachedPart = instance.part('download', {
+      value: 'carbon',
+      label: 'Remove Carbon',
+      cached: true,
+      downloading: false,
+    })
+    downloadSlot.press(cachedPart)
+    expect(removeCachedCollection).toHaveBeenCalledWith('carbon')
+
+    const busyPart = instance.part('download', {
+      value: 'mdi',
+      label: 'Downloading MDI',
+      cached: false,
+      downloading: true,
+    })
+    expect(downloadSlot.attrs?.(instance.get(), busyPart)).toMatchObject({
+      'aria-busy': 'true',
+      'disabled': '',
+    })
+    downloadSlot.press(busyPart)
+    expect(downloadCollection).toHaveBeenCalledTimes(1)
+
+    expect(settings.slots['clear-cache'].present?.(instance.get(), instance.part('clear-cache'))).toBe(true)
+    instance.api.clearCache()
+    expect(clearCache).toHaveBeenCalledTimes(1)
+  })
+
+  it('updates appearance controls, license groups, and two-step settings reset', () => {
+    const setIconSize = vi.fn()
+    const setListType = vi.fn()
+    const setDetailMode = vi.fn()
+    const setDetailDirection = vi.fn()
+    const toggleLicenseGroup = vi.fn()
+    const resetAllSettings = vi.fn()
+
+    const instance = settings({
+      id: 'settings-appearance',
+      iconSize: 32,
+      listType: 'list',
+      detailMode: 'dock',
+      detailDirection: 'right',
+      licenseGroups: [
+        {
+          id: 'permissive',
+          licenses: ['MIT', 'ISC'],
+        },
+        {
+          id: 'copyleft',
+          licenses: ['GPL-3.0', 'MPL-2.0'],
+        },
+      ],
+      selectedLicenses: ['MIT'],
+      setIconSize,
+      setListType,
+      setDetailMode,
+      setDetailDirection,
+      toggleLicenseGroup,
+      resetAllSettings,
+    })
+
+    expect(settings.slots['list-type'].attrs?.(instance.get(), instance.part('list-type', { value: 'list' }))).toEqual({ 'aria-pressed': 'true' })
+    expect(settings.slots['detail-mode'].attrs?.(instance.get(), instance.part('detail-mode', { value: 'dock' }))).toEqual({ 'aria-pressed': 'true' })
+    expect(settings.slots['detail-direction'].attrs?.(instance.get(), instance.part('detail-direction', { value: 'right' }))).toEqual({ 'aria-pressed': 'true' })
+    expect(settings.slots['license-group'].attrs?.(instance.get(), instance.part('license-group', { value: 'permissive' }))).toEqual({
+      'role': 'checkbox',
+      'aria-checked': 'mixed',
+    })
+    expect(settings.slots['license-group'].attrs?.(instance.get(), instance.part('license-group', { value: 'copyleft' }))).toEqual({
+      'role': 'checkbox',
+      'aria-checked': 'false',
+    })
+
+    instance.api.setIconSize(48)
+    instance.api.setListType('grid')
+    instance.api.setDetailMode('modal')
+    instance.api.setDetailDirection('left')
+    instance.api.toggleLicenseGroup('permissive')
+
+    expect(setIconSize).toHaveBeenCalledWith(48)
+    expect(setListType).toHaveBeenCalledWith('grid')
+    expect(setDetailMode).toHaveBeenCalledWith('modal')
+    expect(setDetailDirection).toHaveBeenCalledWith('left')
+    expect(toggleLicenseGroup).toHaveBeenCalledWith('permissive')
+
+    // Two-step reset confirmation
+    expect(settings.slots.reset.present?.(instance.get(), instance.part('reset'))).toBe(true)
+    expect(settings.slots['reset-confirm'].present?.(instance.get(), instance.part('reset-confirm'))).toBe(false)
+
+    instance.api.requestReset()
+    expect(instance.get().confirmReset).toBe(true)
+    expect(settings.slots['reset-confirm'].present?.(instance.get(), instance.part('reset-confirm'))).toBe(true)
+    expect(resetAllSettings).not.toHaveBeenCalled()
+
+    instance.api.cancelReset()
+    expect(instance.get().confirmReset).toBe(false)
+    expect(resetAllSettings).not.toHaveBeenCalled()
+
+    instance.api.requestReset()
+    instance.api.confirmResetSettings()
+    expect(instance.get().confirmReset).toBe(false)
+    expect(resetAllSettings).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('theme registry', () => {
