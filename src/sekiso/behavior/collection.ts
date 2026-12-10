@@ -362,7 +362,7 @@ export const collection = defineBehavior({
       props: { label: 'string' },
       present: state => state.isHome,
       attrs: (_state, part) => ({
-        ...external('https://github.com/antfu/icones'),
+        ...external('https://github.com/antfu-collective/icones'),
         'data-tooltip': part.props.label,
       }),
     }),

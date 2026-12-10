@@ -6,13 +6,13 @@
   "packageManager": "pnpm@12.28.0",
   "author": "Anthony Fu <https://github.com/antfu>",
   "license": "MIT",
-  "homepage": "https://github.com/antfu/icones#readme",
+  "homepage": "https://github.com/antfu-collective/icones#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/antfu/icones.git"
+    "url": "git+https://github.com/antfu-collective/icones.git"
   },
   "bugs": {
-    "url": "https://github.com/antfu/icones/issues"
+    "url": "https://github.com/antfu-collective/icones/issues"
   },
   "scripts": {
     "postinstall": "tsx scripts/prepare.ts",

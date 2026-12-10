@@ -4,10 +4,10 @@ import { bindDialog, bindPopover } from './dialog'
 /** Where the help links go, by key. */
 const LINKS: Record<string, string> = {
   'iconify': 'https://iconify.design/',
-  'unocss': 'https://github.com/antfu/unocss',
-  'preset-icons': 'https://github.com/unocss/unocss/tree/main/packages-presets/preset-icons',
+  'unocss': 'https://unocss.dev/',
+  'preset-icons': 'https://unocss.dev/presets/icons',
   'css-post': 'https://antfu.me/posts/icons-in-pure-css',
-  'unplugin-icons': 'https://github.com/antfu/unplugin-icons',
+  'unplugin-icons': 'https://github.com/unplugin/unplugin-icons',
   'components-post': 'https://antfu.me/posts/journey-with-icons-continues',
 }
 

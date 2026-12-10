@@ -204,7 +204,7 @@ const options = computed(() => {
     links: set && icon
       ? [
           { name: 'Iconify', href: `https://icon-sets.iconify.design/${set.id}/?icon-filter=${icon.split(':')[1]}` },
-          { name: 'UnoCSS', href: `https://uno.antfu.me/?s=i-${icon.replace(':', '-')}` },
+          { name: 'UnoCSS', href: `https://unocss.dev/interactive/?s=i-${icon.replace(':', '-')}` },
         ]
       : [],
     managers: ['pnpm', 'npm', 'yarn', 'bun'],
