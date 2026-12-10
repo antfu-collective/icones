@@ -99,6 +99,28 @@ describe('pickCenterMatches', () => {
 
     // Explicit focus collapses back to a single centered icon
     expect(pickCenterMatches(pool, { focus: 'move', search: 'arrow', searchDriven: true })).toEqual(['move'])
+
+    // Clicking a related icon outside search results works when fallbackPool is provided
+    expect(pickCenterMatches(['arrow-right', 'arrow-left'], {
+      focus: 'chevron-right',
+      search: 'arrow',
+      searchDriven: false,
+      fallbackPool: pool,
+    })).toEqual(['chevron-right'])
+
+    // Without fallbackPool (search-only mode), focus outside search results falls back to top search matches
+    expect(pickCenterMatches(['arrow-right', 'arrow-left'], {
+      focus: 'chevron-right',
+      search: 'arrow',
+      searchDriven: false,
+    })).toEqual(['arrow-right', 'arrow-left'])
+
+    // Empty search results always produce an empty root list even with a fallbackPool
+    expect(pickCenterMatches([], {
+      focus: 'home',
+      search: 'zzz',
+      fallbackPool: pool,
+    })).toEqual([])
   })
 })
 
@@ -157,6 +179,95 @@ describe('buildIconRelationGraph', () => {
 
     const l1Ids = graph.nodes.filter(n => n.depth === 1).map(n => n.id)
     expect(l1Ids).toEqual(expect.arrayContaining(['arrow-left', 'chevron-right']))
+  })
+
+  it('shows search results with higher priority alongside related icons by default, and restricts strictly when searchOnly is true', () => {
+    const searchMatches = ['home', 'home-outline']
+
+    const mixedGraph = buildIconRelationGraph({
+      rootId: 'home',
+      rootIds: ['home'],
+      pool,
+      sketchIndex,
+      aliasIndex: realAliasIndex,
+      searchMatches,
+      searchOnly: false,
+      maxDepth: 3,
+    })
+
+    const mixedById = new Map(mixedGraph.nodes.map(n => [n.id, n]))
+    expect(mixedById.get('home')?.isSearchMatch).toBe(true)
+    expect(mixedById.get('home-outline')?.isSearchMatch).toBe(true)
+    expect(mixedById.get('home-outline')?.depth).toBe(1)
+
+    // Related non-matching icons (like `house`) are also shown with lower priority
+    const relatedNodes = mixedGraph.nodes.filter(n => !n.isSearchMatch)
+    expect(relatedNodes.length).toBeGreaterThan(0)
+    expect(mixedById.get('house')?.isSearchMatch).toBe(false)
+
+    // Search match at depth 1 sits closer to center than non-matching related icons at depth 1
+    const matchL1 = mixedById.get('home-outline')!
+    const relatedL1 = mixedGraph.nodes.filter(n => n.depth === 1 && !n.isSearchMatch)
+    expect(relatedL1.length).toBeGreaterThan(0)
+    const matchDist = Math.hypot(matchL1.worldX, matchL1.worldY)
+    const avgRelatedDist = relatedL1.reduce((sum, n) => sum + Math.hypot(n.worldX, n.worldY), 0) / relatedL1.length
+    expect(matchDist).toBeLessThan(avgRelatedDist)
+
+    // In searchOnly mode, only search matches may appear in the initial graph and during expansion
+    const searchOnlyGraph = buildIconRelationGraph({
+      rootId: 'home',
+      rootIds: ['home'],
+      pool,
+      sketchIndex,
+      aliasIndex: realAliasIndex,
+      searchMatches,
+      searchOnly: true,
+      maxDepth: 3,
+    })
+
+    expect(searchOnlyGraph.nodes.map(n => n.id).sort()).toEqual(['home', 'home-outline'])
+    expect(searchOnlyGraph.nodes.every(n => n.isSearchMatch)).toBe(true)
+
+    const expanded = expandIconGraphFromNodes({
+      graph: searchOnlyGraph,
+      frontierIds: ['home-outline'],
+      expandedIds: new Set(['home']),
+      pool,
+      sketchIndex,
+      aliasIndex: realAliasIndex,
+      searchMatches,
+      searchOnly: true,
+    })
+    expect(expanded).toBeNull()
+  })
+
+  it('includes visually related icons when searching in visual mode unless searchOnly is enabled', () => {
+    const visualMixed = buildIconRelationGraph({
+      rootId: 'tent',
+      pool,
+      sketchIndex,
+      aliasIndex: realAliasIndex,
+      searchMatches: ['tent'],
+      searchOnly: false,
+      relationMode: 'visual',
+      maxDepth: 2,
+    })
+    const visualIds = new Set(visualMixed.nodes.map(n => n.id))
+    expect(visualIds.has('tent')).toBe(true)
+    expect(visualIds.has('triangle')).toBe(true)
+    expect(visualMixed.nodes.find(n => n.id === 'triangle')?.isSearchMatch).toBe(false)
+
+    const visualSearchOnly = buildIconRelationGraph({
+      rootId: 'tent',
+      pool,
+      sketchIndex,
+      aliasIndex: realAliasIndex,
+      searchMatches: ['tent'],
+      searchOnly: true,
+      relationMode: 'visual',
+      maxDepth: 2,
+    })
+    expect(visualSearchOnly.nodes.map(n => n.id)).toEqual(['tent'])
   })
 
   it('places multiple confident center icons at depth 0 when rootIds are provided', () => {
