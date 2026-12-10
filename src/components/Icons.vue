@@ -83,7 +83,7 @@ const props = defineProps({
     default: '',
   },
   /**
-   * Icon names (without namespace) visually related to the currently hovered or selected icon.
+   * Icon names (without namespace) related (by name, meaning, or shape) to the currently hovered or selected icon.
    */
   related: {
     type: Array as PropType<string[]>,
