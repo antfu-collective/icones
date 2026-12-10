@@ -34,6 +34,7 @@ import {
   isDark,
   isFavoritedCollection,
   listType,
+  preferGraphView,
   progressMessage,
   recentIconCount,
   setCurrentCollection,
@@ -138,6 +139,21 @@ const sketchQuery = computed({
 const max = ref(isLocalMode ? 500 : 200)
 const maxMap = new Map<string, number>()
 const id = computed(() => isHome.value ? 'all' : collection.value?.id)
+const routeCollectionId = computed(() => {
+  if (isHome.value)
+    return 'all'
+  const param = Array.isArray(route.params.id)
+    ? route.params.id[0]
+    : route.params.id
+  return typeof param === 'string' && param
+    ? param
+    : collection.value?.id
+})
+const routeCollectionCategory = computed(() => {
+  if (collection.value?.id === routeCollectionId.value)
+    return collection.value?.category
+  return sortedCollectionsInfo.value.find(c => c.id === routeCollectionId.value)?.category
+})
 const isSpecial = computed(() => isHome.value || (id.value != null && specialTabs.includes(id.value)))
 const namespace = computed(() => (id.value != null && !isSpecial.value)
   ? `${id.value}:`
@@ -148,19 +164,46 @@ const hasSketch = computed(() => sketchMatches.value !== null || hasEncodedSketc
 const hasSearchQuery = computed(() => search.value.trim() !== '')
 const graphEnabled = computed(() => isGraphViewSupported({
   isHome: isHome.value,
-  collectionId: id.value,
-  collectionCategory: collection.value?.category,
+  collectionId: routeCollectionId.value,
+  collectionCategory: routeCollectionCategory.value,
 }))
-const viewMode = computed<CollectionListType>(() => {
+const rawViewQuery = computed(() => {
   const raw = Array.isArray(route.query.view)
     ? route.query.view[0]
     : route.query.view
-  if (raw === 'graph' && graphEnabled.value)
+  return typeof raw === 'string'
+    ? raw
+    : ''
+})
+
+// Sync explicit `?view=` URL param into session graph preference
+watch(rawViewQuery, (raw) => {
+  if (raw === 'graph')
+    preferGraphView.value = true
+  else if (raw === 'grid' || raw === 'list')
+    preferGraphView.value = false
+}, { immediate: true })
+
+const viewMode = computed<CollectionListType>(() => {
+  if (graphEnabled.value && (rawViewQuery.value === 'graph' || (!rawViewQuery.value && preferGraphView.value)))
     return 'graph'
   return listType.value === 'list'
     ? 'list'
     : 'grid'
 })
+
+// Keep `?view=graph` in the URL when returning to a supported collection while graph mode is preferred
+watch([graphEnabled, preferGraphView, rawViewQuery], ([enabled, preferred, raw]) => {
+  if (enabled && preferred && !raw) {
+    router.replace({
+      query: cleanupQuery({
+        ...route.query,
+        view: 'graph',
+      }),
+    })
+  }
+}, { immediate: true })
+
 const graphFocus = computed({
   get() {
     const raw = Array.isArray(route.query.focus)
@@ -186,6 +229,7 @@ function setList(next: CollectionListType) {
   if (next === 'graph') {
     if (!graphEnabled.value)
       return
+    preferGraphView.value = true
     if (route.query.view !== 'graph') {
       router.replace({
         query: cleanupQuery({
@@ -196,6 +240,7 @@ function setList(next: CollectionListType) {
     }
     return
   }
+  preferGraphView.value = false
   listType.value = next
   if (route.query.view || route.query.focus) {
     router.replace({
@@ -689,7 +734,7 @@ const drawerOptions = computed(() => ({
   draw: drawOpen.value
     ? (sketchQuery.value || true)
     : false,
-  view: viewMode.value === 'graph'
+  view: (viewMode.value === 'graph' || preferGraphView.value)
     ? 'graph'
     : '',
   home: () => router.replace('/'),

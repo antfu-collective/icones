@@ -331,7 +331,21 @@ const relationStats = computed(() => {
   return { semantic, visual, both }
 })
 
-const baseIconPx = computed(() => Math.max(18, Math.min(28, Math.round(iconSize.value * 0.84))))
+const baseIconPx = computed(() => iconSize.value)
+
+function depthSizeRatio(depth: number): number {
+  if (depth === 0)
+    return 1.3
+  if (depth === 1)
+    return 1.1
+  if (depth === 2)
+    return 1.0
+  if (depth === 3)
+    return 0.8
+  if (depth === 4)
+    return 0.68
+  return 0.6
+}
 
 const canGoBack = computed(() => historyIndex.value > 0)
 const canGoForward = computed(() => historyIndex.value >= 0 && historyIndex.value < historyStack.value.length - 1)
@@ -687,37 +701,21 @@ function renderFrame(now = performance.now()): boolean {
     }
     anim.wasHidden = false
 
-    const isPrimary = node.id === primaryRootId
-    const depthScaleBoost = node.depth === 0
-      ? (isPrimary ? 1.08 : 1.02)
-      : node.depth === 1
-        ? 1.04
-        : node.depth === 2
-          ? 0.86
-          : node.depth === 3
-            ? 0.78
-            : 0.72
-    const finalScale = Math.max(0.42, Math.min(1.48, proj.scale * depthScaleBoost))
+    const finalScale = Math.max(0.45, Math.min(1.45, proj.scale))
 
-    const glyphH = isPrimary
-      ? iconPx * 1.24
-      : node.depth === 0
-        ? iconPx * 1.14
-        : node.depth === 1
-          ? iconPx * 1.12
-          : iconPx
+    const glyphH = iconPx * depthSizeRatio(node.depth)
     const padX = node.depth === 0
-      ? 10
+      ? 9
       : node.depth === 1
         ? 8
         : 6
     const padY = node.depth === 0
-      ? 9
+      ? 8
       : node.depth === 1
         ? 7
         : 5
-    const halfW = ((glyphH * anim.visualRatio) * 0.5 + padX) * finalScale
-    const halfH = (glyphH * 0.5 + padY) * finalScale
+    const halfW = ((glyphH * anim.visualRatio) * 0.5 + padX + 1) * finalScale
+    const halfH = (glyphH * 0.5 + padY + 1) * finalScale
 
     const box: ScreenNodeBox = {
       id: node.id,
@@ -1242,6 +1240,7 @@ watch(hoveredId, () => {
 
 watch([
   distortion,
+  iconSize,
   viewport,
   topInset,
 ], () => {
@@ -1875,6 +1874,8 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   --graph-both-active: var(--k-accent);
 
   position: relative;
+  z-index: 0;
+  isolation: isolate;
   flex: 1 1 0;
   width: 100%;
   min-height: max(540px, calc(100dvh - 180px));
@@ -2045,7 +2046,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   align-items: center;
   justify-content: center;
   padding: 6px 7px;
-  border: 0;
+  border: 1px solid color-mix(in srgb, var(--k-line) 72%, transparent);
   border-radius: calc(var(--k-radius) * 0.9);
   background: color-mix(in srgb, var(--k-fg) 3.5%, var(--k-surface));
   color: var(--k-icon);
@@ -2053,6 +2054,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   pointer-events: auto;
   will-change: transform, opacity;
   transition:
+    border-color 0.14s ease,
     color 0.14s ease,
     background-color 0.14s ease,
     box-shadow 0.14s ease;
@@ -2061,6 +2063,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 .graph-node:hover,
 .graph-node[data-hovered],
 .graph-node:focus-visible {
+  border-color: color-mix(in srgb, var(--k-accent) 65%, var(--k-line));
   background: color-mix(in srgb, var(--k-accent) 12%, var(--k-surface));
   color: var(--k-accent);
   box-shadow: 0 2px 14px color-mix(in srgb, var(--k-accent) 16%, transparent);
@@ -2068,11 +2071,13 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 }
 
 .graph-node[data-connected] {
+  border-color: color-mix(in srgb, var(--k-accent) 35%, var(--k-line));
   color: var(--k-fg);
 }
 
 .graph-node.is-root {
-  padding: 9px 10px;
+  padding: 8px 9px;
+  border-color: color-mix(in srgb, var(--k-accent) 44%, var(--k-line));
   border-radius: calc(var(--k-radius) * 1.15);
   background: color-mix(in srgb, var(--k-accent) 11%, var(--k-surface));
   color: var(--k-accent);
@@ -2080,7 +2085,8 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 }
 
 .graph-node.is-center-peer {
-  padding: 7px 8px;
+  padding: 8px 9px;
+  border-color: color-mix(in srgb, var(--k-accent) 32%, var(--k-line));
   border-radius: calc(var(--k-radius) * 1.05);
   background: color-mix(in srgb, var(--k-accent) 8%, var(--k-surface));
   color: color-mix(in srgb, var(--k-accent) 82%, var(--k-fg));
@@ -2088,11 +2094,13 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 }
 
 .graph-node.is-bag {
+  border-color: color-mix(in srgb, var(--k-accent) 55%, var(--k-line));
   background: color-mix(in srgb, var(--k-accent) 15%, var(--k-surface));
   color: var(--k-accent);
 }
 
 .graph-node.is-current:not(.is-root) {
+  border-color: color-mix(in srgb, var(--k-accent) 48%, var(--k-line));
   color: var(--k-accent);
 }
 
@@ -2119,7 +2127,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--graph-icon-px, 22px);
+  font-size: var(--graph-icon-px, 24px);
   line-height: 1;
   min-width: 1em;
   min-height: 1em;
@@ -2132,17 +2140,32 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   transform: scale(1.14);
 }
 
+.graph-node.depth-0 .node-icon {
+  font-size: calc(var(--graph-icon-px, 24px) * 1.3);
+}
+
 .graph-node.is-primary-root .node-icon {
-  font-size: calc(var(--graph-icon-px, 22px) * 1.24);
   color: var(--k-accent);
 }
 
-.graph-node.is-center-peer .node-icon {
-  font-size: calc(var(--graph-icon-px, 22px) * 1.14);
+.graph-node.depth-1 .node-icon {
+  font-size: calc(var(--graph-icon-px, 24px) * 1.1);
 }
 
-.graph-node.depth-1 .node-icon {
-  font-size: calc(var(--graph-icon-px, 22px) * 1.12);
+.graph-node.depth-2 .node-icon {
+  font-size: var(--graph-icon-px, 24px);
+}
+
+.graph-node.depth-3 .node-icon {
+  font-size: calc(var(--graph-icon-px, 24px) * 0.8);
+}
+
+.graph-node.depth-4 .node-icon {
+  font-size: calc(var(--graph-icon-px, 24px) * 0.68);
+}
+
+.graph-node.depth-5 .node-icon {
+  font-size: calc(var(--graph-icon-px, 24px) * 0.6);
 }
 
 .node-icon :deep(svg) {
@@ -2212,7 +2235,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   border: 1px solid var(--k-line);
   border-radius: 999px;
   background: color-mix(in srgb, var(--k-surface) 84%, transparent);
-  backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(8px) saturate(135%);
   color: var(--k-fg);
   font-size: 0.7rem;
   line-height: 1.2;

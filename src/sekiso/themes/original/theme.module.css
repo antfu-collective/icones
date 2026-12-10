@@ -1724,6 +1724,8 @@
 
 .collection[data-view='graph'] {
   & .collection-scroller {
+    position: relative;
+    z-index: 0;
     display: flex;
     flex-direction: column;
     padding-bottom: 0;
@@ -1732,6 +1734,7 @@
 
   & .collection-grid {
     position: relative;
+    z-index: 0;
     display: flex;
     flex: 1 1 0;
     min-height: 0;
@@ -1761,7 +1764,7 @@
       padding-bottom: 10px;
       border-bottom: 1px solid var(--k-line);
       background: color-mix(in srgb, var(--k-surface) 78%, transparent);
-      backdrop-filter: blur(16px) saturate(160%);
+      backdrop-filter: blur(8px) saturate(140%);
       pointer-events: auto;
     }
 

@@ -28,6 +28,8 @@ export const iconSize = useStorage<number>('icones-icon-size', ICON_SIZE_DEFAULT
 export const previewColor = useStorage('icones-preview-color', '#888888')
 export const copyPreviewColor = useStorage('icones-copy-preview-color', false)
 export const listType = useStorage('icones-list-type', 'grid')
+/** Remembers whether the user enabled the experimental fisheye graph view across collection navigations. */
+export const preferGraphView = ref(false)
 export const favoritedCollectionIds = useStorage<string[]>('icones-fav-collections', [])
 export const recentCollectionIds = useStorage<string[]>('icones-recent-collections', [])
 export const recentIconIds = useStorage<string[]>('icones-recent-icons', [])
