@@ -9,6 +9,7 @@ import {
   computeViewportEdgeFade,
   expandIconGraphFromNodes,
   isGraphViewSupported,
+  pickCenterMatches,
   pickDefaultGraphRoot,
   projectFisheye,
   resolveScreenOverlaps,
@@ -75,6 +76,31 @@ describe('pickDefaultGraphRoot', () => {
   })
 })
 
+describe('pickCenterMatches', () => {
+  const pool = [
+    'arrow-right',
+    'arrow-left',
+    'arrow-up',
+    'arrow-down',
+    'chevron-right',
+    'move',
+    'home',
+  ]
+
+  it('selects multiple top confident matches for active search or sketch drawing', () => {
+    const searchCenters = pickCenterMatches(pool, { search: 'arrow', searchDriven: true })
+    expect(searchCenters.length).toBeGreaterThan(1)
+    expect(searchCenters.length).toBeLessThanOrEqual(6)
+    expect(searchCenters[0]).toBe('arrow-right')
+
+    const sketchCenters = pickCenterMatches(pool, { isSketch: true, searchDriven: true })
+    expect(sketchCenters).toEqual(pool.slice(0, 6))
+
+    // Explicit focus collapses back to a single centered icon
+    expect(pickCenterMatches(pool, { focus: 'move', search: 'arrow', searchDriven: true })).toEqual(['move'])
+  })
+})
+
 describe('buildIconRelationGraph', () => {
   const pool = Object.keys(SAMPLE_SET.icons)
   const sketchIndex = createIndex(SAMPLE_SET, { algorithm: 'hybrid', includePrefix: false })
@@ -130,6 +156,39 @@ describe('buildIconRelationGraph', () => {
 
     const l1Ids = graph.nodes.filter(n => n.depth === 1).map(n => n.id)
     expect(l1Ids).toEqual(expect.arrayContaining(['arrow-left', 'chevron-right']))
+  })
+
+  it('places multiple confident center icons at depth 0 when rootIds are provided', () => {
+    const graph = buildIconRelationGraph({
+      rootId: 'arrow-right',
+      rootIds: [
+        'arrow-right',
+        'arrow-left',
+        'arrow-up',
+        'arrow-down',
+      ],
+      pool,
+      sketchIndex,
+      aliasIndex: realAliasIndex,
+      maxDepth: 2,
+    })
+
+    expect(graph.rootIds).toEqual([
+      'arrow-right',
+      'arrow-left',
+      'arrow-up',
+      'arrow-down',
+    ])
+    const roots = graph.nodes.filter(n => n.depth === 0)
+    expect(roots.map(r => r.id)).toEqual(graph.rootIds)
+    // Primary root sits at origin while peer center matches form a compact ring around it
+    expect(roots[0].worldX).toBe(0)
+    expect(roots[0].worldY).toBe(0)
+    for (const peer of roots.slice(1)) {
+      const dist = Math.hypot(peer.worldX, peer.worldY)
+      expect(dist).toBeGreaterThan(40)
+      expect(dist).toBeLessThan(120)
+    }
   })
 
   it('supports semantic-only and visual-only relation modes', () => {

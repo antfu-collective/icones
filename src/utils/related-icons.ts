@@ -279,6 +279,8 @@ export interface RelatedMatchOptions {
   extraQueryNames?: readonly string[]
   /** Optional relation filter mode for detailed matching. Defaults to `'all'`. */
   relationMode?: RelationMode
+  /** Skip the secondary visual rescore pass over name-only matches for faster graph expansion. */
+  skipVisualRescore?: boolean
 }
 
 const NAME_WEIGHT = 0.68
@@ -293,6 +295,7 @@ let aliasLoadPromise: Promise<AliasIndex | null> | undefined
 
 const sketchNameIndexCache = new WeakMap<SketchIndex, NameIndex>()
 const arrayNameIndexCache = new WeakMap<readonly string[], NameIndex>()
+const synonymStemsCache = new WeakMap<AliasIndex, Map<string, Map<string, number>>>()
 
 /**
  * Normalize common English icon token inflections and prefixes into a stable stem.
@@ -435,10 +438,24 @@ function getNameIndexForIds(ids: readonly string[]): NameIndex {
 }
 
 function getSynonymStems(rawWord: string, stem: string, aliasIndex: AliasIndex | null): Map<string, number> {
+  if (!aliasIndex) {
+    const map = new Map<string, number>()
+    map.set(stem, 1)
+    return map
+  }
+
+  let cache = synonymStemsCache.get(aliasIndex)
+  if (!cache) {
+    cache = new Map()
+    synonymStemsCache.set(aliasIndex, cache)
+  }
+  const cacheKey = `${rawWord}\0${stem}`
+  const hit = cache.get(cacheKey)
+  if (hit)
+    return hit
+
   const map = new Map<string, number>()
   map.set(stem, 1)
-  if (!aliasIndex)
-    return map
 
   const { table, reverse } = aliasIndex
   const pluralForm = `${stem}s`
@@ -509,6 +526,7 @@ function getSynonymStems(rawWord: string, stem: string, aliasIndex: AliasIndex |
     }
   }
 
+  cache.set(cacheKey, map)
   return map
 }
 
@@ -689,7 +707,7 @@ function classifyRelationKind(semanticScore: number, visualScore: number): Relat
 function fuseVisualAndNameDetailed(
   nameScores: Map<string, number>,
   visualTop: SketchMatch[],
-  scoreMissingVisual: (missingIds: ReadonlySet<string>) => SketchMatch[],
+  scoreMissingVisual: ((missingIds: ReadonlySet<string>) => SketchMatch[]) | null,
   limit: number,
 ): RelatedIconDetail[] {
   const topName = Array.from(nameScores.entries())
@@ -700,16 +718,18 @@ function fuseVisualAndNameDetailed(
   for (let i = 0; i < visualTop.length; i++)
     visualMap.set(visualTop[i].id, visualTop[i].score)
 
-  const missingVisual = new Set<string>()
-  for (let i = 0; i < topName.length; i++) {
-    const id = topName[i][0]
-    if (!visualMap.has(id))
-      missingVisual.add(id)
-  }
-  if (missingVisual.size > 0) {
-    const extra = scoreMissingVisual(missingVisual)
-    for (let i = 0; i < extra.length; i++)
-      visualMap.set(extra[i].id, extra[i].score)
+  if (scoreMissingVisual) {
+    const missingVisual = new Set<string>()
+    for (let i = 0; i < topName.length; i++) {
+      const id = topName[i][0]
+      if (!visualMap.has(id))
+        missingVisual.add(id)
+    }
+    if (missingVisual.size > 0) {
+      const extra = scoreMissingVisual(missingVisual)
+      for (let i = 0; i < extra.length; i++)
+        visualMap.set(extra[i].id, extra[i].score)
+    }
   }
 
   const allIds = new Set<string>()
@@ -791,11 +811,13 @@ export function findRelatedIconsDetailed(
   return fuseVisualAndNameDetailed(
     nameScores,
     visualTop,
-    missingIds => matchById(index, iconId, {
-      filterIds: missingIds,
-      excludeIds: options.excludeIds,
-      limit: missingIds.size,
-    }),
+    options.skipVisualRescore
+      ? null
+      : missingIds => matchById(index, iconId, {
+        filterIds: missingIds,
+        excludeIds: options.excludeIds,
+        limit: missingIds.size,
+      }),
     limit,
   )
 }

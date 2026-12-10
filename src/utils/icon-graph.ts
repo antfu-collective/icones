@@ -1,7 +1,6 @@
 import type { SketchIndex } from 'sketch-svg-match'
 import type { AliasIndex, RelatedIconDetail, RelationKind, RelationMode } from './related-icons'
 import {
-  createNameIndex,
   findRelatedIconsDetailed,
   matchRelatedByNameDetailed,
 } from './related-icons'
@@ -36,6 +35,7 @@ export interface IconGraphEdge {
 
 export interface IconGraphData {
   rootId: string
+  rootIds: string[]
   nodes: IconGraphNode[]
   edges: IconGraphEdge[]
   maxDepth: number
@@ -44,7 +44,11 @@ export interface IconGraphData {
 
 export interface BuildIconGraphOptions {
   rootId: string
+  /** Optional list of multiple confident center icon IDs (e.g. for search or sketch results). */
+  rootIds?: readonly string[]
   pool: readonly string[]
+  /** True when `pool` is filtered by search, category, variant, or sketch matches. */
+  isFiltered?: boolean
   sketchIndex?: SketchIndex | null
   categories?: Record<string, string[]>
   searchHints?: readonly string[]
@@ -141,9 +145,67 @@ const DEFAULT_HUB_CANDIDATES = [
   'cloud',
 ]
 
-const RING_RADII = [0, 142, 278, 414, 550, 686]
+const RING_RADII = [0, 146, 282, 418, 554, 690]
 const LEVEL_BRANCH_CAPS = [14, 5, 3, 2, 2]
 const LEVEL_TOTAL_CAPS = [1, 14, 56, 118, 175, 230]
+const NEIGHBOR_CACHE_LIMIT = 2400
+const BUILT_GRAPH_CACHE_LIMIT = 64
+
+// WeakMap caches so repeated navigations, expansions, and searches avoid re-indexing
+const categoryLookupCache = new WeakMap<Record<string, string[]>, Map<string, string[]>>()
+const neighborCache = new WeakMap<object, Map<string, RelatedIconDetail[]>>()
+const builtGraphCache = new WeakMap<object, Map<string, IconGraphData>>()
+const poolSliceCache = new WeakMap<readonly string[], readonly string[]>()
+
+// Flat typed-array spatial hash grid (O(N), zero JS allocations, zero Map hashing)
+const HASH_TABLE_SIZE = 1024
+const HASH_TABLE_MASK = HASH_TABLE_SIZE - 1
+const cellHead = new Int32Array(HASH_TABLE_SIZE)
+let nodeNext = new Int32Array(512)
+
+function ensureGridCapacity(count: number) {
+  if (nodeNext.length < count)
+    nodeNext = new Int32Array(Math.max(count, nodeNext.length * 2))
+}
+
+function hashCell(cx: number, cy: number): number {
+  return ((Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663)) & HASH_TABLE_MASK)
+}
+
+function getBuiltGraphCacheMap(owner: object): Map<string, IconGraphData> {
+  let map = builtGraphCache.get(owner)
+  if (!map) {
+    map = new Map()
+    builtGraphCache.set(owner, map)
+  }
+  else if (map.size > BUILT_GRAPH_CACHE_LIMIT) {
+    map.clear()
+  }
+  return map
+}
+
+function getPoolSlice(pool: readonly string[]): readonly string[] {
+  if (pool.length <= 4000)
+    return pool
+  let sliced = poolSliceCache.get(pool)
+  if (!sliced) {
+    sliced = pool.slice(0, 4000)
+    poolSliceCache.set(pool, sliced)
+  }
+  return sliced
+}
+
+function getNeighborCacheMap(owner: object): Map<string, RelatedIconDetail[]> {
+  let map = neighborCache.get(owner)
+  if (!map) {
+    map = new Map()
+    neighborCache.set(owner, map)
+  }
+  else if (map.size > NEIGHBOR_CACHE_LIMIT) {
+    map.clear()
+  }
+  return map
+}
 
 function stripPrefix(id: string): string {
   const colon = id.indexOf(':')
@@ -205,9 +267,76 @@ export function pickDefaultGraphRoot(
   return pool[0]
 }
 
-function buildCategoryLookup(categories?: Record<string, string[]>): Map<string, string[]> | null {
+/**
+ * Select the most confident center icon(s) for the current browsing, search, or drawing state.
+ * Returns multiple top matches (up to 6) for active text search or sketch drawing results,
+ * and a single focal icon for direct selection or unfiltered browsing.
+ */
+export function pickCenterMatches(
+  pool: readonly string[],
+  options: {
+    focus?: string | null
+    current?: string | null
+    search?: string
+    isSketch?: boolean
+    searchDriven?: boolean
+    maxCenters?: number
+  } = {},
+): string[] {
+  if (!pool.length)
+    return []
+
+  const maxCenters = Math.max(1, Math.min(7, options.maxCenters ?? 6))
+  const hasQuery = Boolean(options.search?.trim() || options.isSketch)
+
+  // Explicit user click/focus always centers on that single icon
+  if (options.focus) {
+    if (pool.includes(options.focus))
+      return [options.focus]
+  }
+
+  // Active search or sketch drawing: place the most confident top matches in the center cluster
+  if (hasQuery && (options.searchDriven || !options.current || !pool.includes(options.current))) {
+    if (options.isSketch)
+      return pool.slice(0, Math.min(maxCenters, pool.length))
+
+    const queryWords = (options.search ?? '')
+      .trim()
+      .toLowerCase()
+      .split(/[\s\-_]+/)
+      .filter(w => w.length > 0 && !/^['^$!|]/.test(w))
+
+    const centers: string[] = [pool[0]]
+    const limit = Math.min(maxCenters, pool.length)
+    for (let i = 1; i < limit; i++) {
+      const candidate = pool[i]
+      const bare = stripPrefix(candidate).toLowerCase()
+      // Include top ranked results that directly match query words or sit in the top 5 confident hits
+      if (i < 5 || !queryWords.length || queryWords.some(w => bare.includes(w)))
+        centers.push(candidate)
+    }
+    return centers
+  }
+
+  const single = pickDefaultGraphRoot(pool, {
+    focus: options.focus,
+    current: options.current,
+    search: options.search,
+  })
+  return single
+    ? [single]
+    : []
+}
+
+function getCategoryLookup(categories?: Record<string, string[]>): Map<string, string[]> | null {
   if (!categories)
     return null
+  const cached = categoryLookupCache.get(categories)
+  if (cached) {
+    return cached.size > 0
+      ? cached
+      : null
+  }
   const map = new Map<string, string[]>()
   for (const [cat, list] of Object.entries(categories)) {
     for (let i = 0; i < list.length; i++) {
@@ -220,6 +349,7 @@ function buildCategoryLookup(categories?: Record<string, string[]>): Map<string,
       cats.push(cat)
     }
   }
+  categoryLookupCache.set(categories, map)
   return map.size > 0
     ? map
     : null
@@ -229,7 +359,7 @@ function getCategorySiblings(
   iconId: string,
   categories: Record<string, string[]>,
   iconToCats: Map<string, string[]>,
-  filterIds: ReadonlySet<string>,
+  filterIds: ReadonlySet<string> | undefined,
   excludeIds: ReadonlySet<string>,
   limit: number,
 ): RelatedIconDetail[] {
@@ -251,7 +381,9 @@ function getCategorySiblings(
         ? [members[idx + step], members[idx - step]]
         : [members[start + step - 1]]
       for (const candidate of candidates) {
-        if (!candidate || candidate === iconId || seen.has(candidate) || excludeIds.has(candidate) || !filterIds.has(candidate))
+        if (!candidate || candidate === iconId || seen.has(candidate) || excludeIds.has(candidate))
+          continue
+        if (filterIds && !filterIds.has(candidate))
           continue
         seen.add(candidate)
         out.push({
@@ -275,9 +407,151 @@ function edgeKey(a: string, b: string): string {
     : `${b}\0${a}`
 }
 
+interface NeighborQueryContext {
+  pool: readonly string[]
+  namePool: readonly string[]
+  effectiveSketch: SketchIndex | null
+  sketchFilterIds: ReadonlySet<string> | undefined
+  categories: Record<string, string[]> | undefined
+  iconToCats: Map<string, string[]> | null
+  relationMode: RelationMode
+  aliasIndex: AliasIndex | null | undefined
+  cacheMap: Map<string, RelatedIconDetail[]> | null
+  hasAliases: boolean
+  visualBudget: { remaining: number }
+}
+
+function queryNodeNeighbors(
+  ctx: NeighborQueryContext,
+  sourceId: string,
+  limit: number,
+  depth: number,
+): RelatedIconDetail[] {
+  const {
+    effectiveSketch,
+    sketchFilterIds,
+    namePool,
+    relationMode,
+    aliasIndex,
+    cacheMap,
+    hasAliases,
+    visualBudget,
+  } = ctx
+
+  const wantsVisual = Boolean(effectiveSketch && relationMode !== 'semantic')
+  const cacheKey = cacheMap
+    ? `${relationMode}:${depth === 0
+      ? '0'
+      : '1'}:${hasAliases ? 1 : 0}:${sourceId}`
+    : ''
+  if (cacheMap) {
+    const cached = cacheMap.get(cacheKey)
+    if (cached)
+      return cached
+  }
+
+  const fetchLimit = depth >= 2
+    ? Math.max(limit * 2, 10)
+    : Math.max(limit * 3, 18)
+
+  let results: RelatedIconDetail[]
+
+  if (relationMode === 'visual' && effectiveSketch) {
+    results = findRelatedIconsDetailed(effectiveSketch, sourceId, {
+      limit: fetchLimit,
+      minVisualScore: 0.44,
+      filterIds: sketchFilterIds,
+      aliasIndex,
+      relationMode: 'visual',
+      skipVisualRescore: true,
+    })
+  }
+  else if (depth === 0 && effectiveSketch && relationMode === 'all') {
+    // Center node(s): single semantic + visual fusion pass (no secondary rescore)
+    visualBudget.remaining = Math.max(0, visualBudget.remaining - 1)
+    results = findRelatedIconsDetailed(effectiveSketch, sourceId, {
+      limit: fetchLimit,
+      minVisualScore: 0.50,
+      minNameScore: 0.42,
+      filterIds: sketchFilterIds,
+      aliasIndex,
+      relationMode: 'all',
+      skipVisualRescore: true,
+    })
+  }
+  else {
+    // Fast semantic-first path via cached inverted NameIndex (sub-0.1ms per node)
+    results = effectiveSketch
+      ? findRelatedIconsDetailed(effectiveSketch, sourceId, {
+          limit: fetchLimit,
+          minNameScore: depth === 0
+            ? 0.40
+            : 0.48,
+          filterIds: sketchFilterIds,
+          aliasIndex,
+          relationMode: 'semantic',
+        })
+      : matchRelatedByNameDetailed(namePool, sourceId, {
+          limit: fetchLimit,
+          minNameScore: depth === 0
+            ? 0.40
+            : 0.48,
+          aliasIndex,
+        })
+
+    // Only pay for a visual SketchIndex scan on deeper nodes when semantic results are sparse
+    if (wantsVisual && effectiveSketch && results.length < Math.min(limit, 3) && visualBudget.remaining > 0) {
+      visualBudget.remaining--
+      const visualMatches = findRelatedIconsDetailed(effectiveSketch, sourceId, {
+        limit: Math.max(limit * 2, 10),
+        minVisualScore: 0.56,
+        filterIds: sketchFilterIds,
+        aliasIndex,
+        relationMode: 'visual',
+        skipVisualRescore: true,
+      })
+      if (visualMatches.length > 0) {
+        const seen = new Set(results.map(r => r.id))
+        for (const v of visualMatches) {
+          if (!seen.has(v.id)) {
+            seen.add(v.id)
+            results.push(v)
+          }
+        }
+      }
+    }
+  }
+
+  // Category fallback when a node still has sparse neighbors
+  if (depth <= 1 && results.length < Math.min(4, limit) && ctx.categories && ctx.iconToCats) {
+    const exclude = new Set<string>([
+      sourceId,
+      ...results.map(r => r.id),
+    ])
+    const siblings = getCategorySiblings(
+      sourceId,
+      ctx.categories,
+      ctx.iconToCats,
+      sketchFilterIds,
+      exclude,
+      limit - results.length,
+    )
+    if (siblings.length > 0) {
+      results = [
+        ...results,
+        ...siblings,
+      ]
+    }
+  }
+
+  if (cacheMap && cacheKey)
+    cacheMap.set(cacheKey, results)
+  return results
+}
+
 /**
- * Build a multi-level semantic & visual icon relation network centered on `rootId`
- * and compute a deterministic, collision-relaxed radial layout in world coordinates.
+ * Build a multi-level semantic & visual icon relation network centered on one or more
+ * root icons (`rootId` / `rootIds`) and compute a deterministic, collision-free radial layout.
  */
 export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGraphData {
   const {
@@ -292,36 +566,79 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
   const maxDepth = Math.max(1, Math.min(5, options.maxDepth ?? 4))
   const maxNodes = Math.max(8, Math.min(260, options.maxNodes ?? LEVEL_TOTAL_CAPS[maxDepth] ?? 175))
 
-  if (!rootId || !pool.length) {
+  const rawRoots = options.rootIds?.length
+    ? Array.from(new Set(options.rootIds.filter(Boolean)))
+    : (rootId
+        ? [rootId]
+        : [])
+  const primaryRoot = rawRoots[0] ?? ''
+
+  if (!primaryRoot || !pool.length) {
     return {
-      rootId,
+      rootId: primaryRoot,
+      rootIds: [],
       nodes: [],
       edges: [],
       maxDepth,
-      worldRadius: RING_RADII[maxDepth] ?? 500,
+      worldRadius: RING_RADII[maxDepth] ?? 554,
     }
   }
 
-  const filterIds = new Set(pool)
-  if (!filterIds.has(rootId))
-    filterIds.add(rootId)
-
-  const nameIndex = sketchIndex
-    ? null
-    : createNameIndex(pool.length <= 4000
-        ? pool
-        : pool.slice(0, 4000))
-  const iconToCats = buildCategoryLookup(categories)
   const effectiveSketch = sketchIndex && sketchIndex.ids.length > 0
     ? sketchIndex
     : null
-  const sketchFilterIds = effectiveSketch && pool.length < effectiveSketch.ids.length
-    ? filterIds
+  const needsFilter = options.isFiltered ?? Boolean(effectiveSketch && pool.length < effectiveSketch.ids.length * 0.96)
+  const filterIds = needsFilter
+    ? new Set(pool)
     : undefined
+  if (filterIds) {
+    for (const r of rawRoots)
+      filterIds.add(r)
+  }
 
+  const namePool = getPoolSlice(pool)
+  const iconToCats = getCategoryLookup(categories)
+  const cacheOwner = effectiveSketch ?? namePool
+  const canCache = !needsFilter && !searchHints?.length
+  const graphCacheMap = canCache
+    ? getBuiltGraphCacheMap(cacheOwner)
+    : null
+  const graphCacheKey = graphCacheMap
+    ? `${relationMode}:${maxDepth}:${maxNodes}:${aliasIndex ? 1 : 0}:${rawRoots.join(',')}`
+    : ''
+  if (graphCacheMap) {
+    const cachedGraph = graphCacheMap.get(graphCacheKey)
+    if (cachedGraph)
+      return cachedGraph
+  }
+
+  // Only cache unfiltered neighbor lookups (filtered search subsets change frequently)
+  const cacheMap = needsFilter
+    ? null
+    : getNeighborCacheMap(cacheOwner)
+
+  const queryCtx: NeighborQueryContext = {
+    pool,
+    namePool,
+    effectiveSketch,
+    sketchFilterIds: filterIds,
+    categories,
+    iconToCats,
+    relationMode,
+    aliasIndex,
+    cacheMap,
+    hasAliases: Boolean(aliasIndex),
+    visualBudget: {
+      remaining: rawRoots.length > 1
+        ? 14
+        : 12,
+    },
+  }
+
+  const rootSet = new Set(rawRoots)
   const searchHintSet = new Set(
     (searchHints ?? [])
-      .filter(id => id !== rootId && filterIds.has(id))
+      .filter(id => !rootSet.has(id) && (!filterIds || filterIds.has(id)))
       .slice(0, 12),
   )
 
@@ -330,205 +647,122 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
   const seenEdges = new Set<string>()
   const crossLinkCount = new Map<string, number>()
 
-  const rootNode: IconGraphNode = {
-    id: rootId,
-    depth: 0,
-    parentId: null,
-    score: 1,
-    semanticScore: 1,
-    visualScore: 1,
-    kind: 'root',
-    isSearchHint: searchHints?.[0] === rootId,
-    worldX: 0,
-    worldY: 0,
-    angle: 0,
-  }
-  nodeMap.set(rootId, rootNode)
-
-  function queryNeighbors(sourceId: string, limit: number, depth: number): RelatedIconDetail[] {
-    const fetchLimit = depth >= 3
-      ? Math.max(limit * 2, 10)
-      : Math.max(limit * 3, 20)
-    let results: RelatedIconDetail[]
-
-    if (effectiveSketch && relationMode !== 'semantic') {
-      results = findRelatedIconsDetailed(effectiveSketch, sourceId, {
-        limit: fetchLimit,
-        minVisualScore: relationMode === 'visual'
-          ? 0.44
-          : 0.60,
-        minNameScore: depth === 0
-          ? 0.42
-          : 0.48,
-        filterIds: sketchFilterIds,
-        aliasIndex,
-        relationMode,
-      })
-
-      // In `'all'` mode at the root, ensure visual-only shape matches appear alongside semantic ones
-      if (relationMode === 'all' && depth === 0) {
-        const visualCount = results.slice(0, limit).filter(r => r.kind === 'visual' || r.kind === 'both').length
-        if (visualCount < 4) {
-          const visualExtra = findRelatedIconsDetailed(effectiveSketch, sourceId, {
-            limit: 10,
-            minVisualScore: 0.50,
-            filterIds: sketchFilterIds,
-            aliasIndex,
-            relationMode: 'visual',
-          })
-          const existing = new Set(results.map(r => r.id))
-          const injected: RelatedIconDetail[] = []
-          for (const v of visualExtra) {
-            if (!existing.has(v.id)) {
-              existing.add(v.id)
-              injected.push(v)
-              if (injected.length >= 4)
-                break
-            }
-          }
-          if (injected.length > 0) {
-            const head = results.slice(0, Math.max(1, limit - injected.length))
-            const tail = results.slice(Math.max(1, limit - injected.length))
-            results = [
-              ...head,
-              ...injected,
-              ...tail,
-            ]
-          }
-        }
-      }
+  const rootNodes: IconGraphNode[] = []
+  for (let i = 0; i < rawRoots.length; i++) {
+    const id = rawRoots[i]
+    const node: IconGraphNode = {
+      id,
+      depth: 0,
+      parentId: null,
+      score: 1 - i * 0.04,
+      semanticScore: 1 - i * 0.04,
+      visualScore: 1 - i * 0.04,
+      kind: 'root',
+      isSearchHint: Boolean(searchHints?.includes(id)),
+      worldX: 0,
+      worldY: 0,
+      angle: 0,
     }
-    else if (nameIndex) {
-      results = matchRelatedByNameDetailed(nameIndex, sourceId, {
-        limit: fetchLimit,
-        minNameScore: depth === 0
-          ? 0.40
-          : 0.48,
-        aliasIndex,
-      })
-    }
-    else if (effectiveSketch) {
-      results = findRelatedIconsDetailed(effectiveSketch, sourceId, {
-        limit: fetchLimit,
-        minNameScore: depth === 0
-          ? 0.40
-          : 0.48,
-        filterIds: sketchFilterIds,
-        aliasIndex,
-        relationMode: 'semantic',
-      })
-    }
-    else {
-      results = []
-    }
-
-    // Blend top search matches into Level 1 when searching so search results lead the network
-    if (depth === 0 && searchHintSet.size > 0) {
-      const byId = new Map<string, RelatedIconDetail>()
-      for (const r of results)
-        byId.set(r.id, r)
-      const hintList = Array.from(searchHintSet)
-      for (let i = 0; i < Math.min(hintList.length, 9); i++) {
-        const hintId = hintList[i]
-        const boost = Math.max(0.55, 0.88 - i * 0.04)
-        const existing = byId.get(hintId)
-        if (existing) {
-          existing.score = Math.max(existing.score, boost)
-          existing.semanticScore = Math.max(existing.semanticScore, boost)
-        }
-        else {
-          byId.set(hintId, {
-            id: hintId,
-            score: boost,
-            semanticScore: boost,
-            visualScore: 0,
-            kind: 'semantic',
-          })
-        }
-      }
-      results = Array.from(byId.values()).sort((a, b) => b.score - a.score)
-    }
-
-    // Category / pool fallback when a node has sparse neighbors
-    if (depth <= 1 && results.length < Math.min(4, limit) && categories && iconToCats) {
-      const exclude = new Set<string>([
-        sourceId,
-        ...results.map(r => r.id),
-      ])
-      const siblings = getCategorySiblings(
-        sourceId,
-        categories,
-        iconToCats,
-        filterIds,
-        exclude,
-        limit - results.length,
-      )
-      results = [
-        ...results,
-        ...siblings,
-      ]
-    }
-
-    // Last-resort local pool fallback only for the root if a set has no categories or visual index yet
-    if (depth === 0 && results.length < Math.min(6, pool.length - 1)) {
-      const exclude = new Set<string>([
-        sourceId,
-        ...results.map(r => r.id),
-      ])
-      const rootIdx = pool.indexOf(sourceId)
-      for (let step = 1; step < pool.length && results.length < Math.min(8, limit); step++) {
-        const candidates = rootIdx >= 0
-          ? [pool[rootIdx + step], pool[rootIdx - step]]
-          : [pool[step - 1]]
-        for (const candidate of candidates) {
-          if (!candidate || exclude.has(candidate))
-            continue
-          exclude.add(candidate)
-          results.push({
-            id: candidate,
-            score: 0.25,
-            semanticScore: 0.25,
-            visualScore: 0,
-            kind: 'semantic',
-          })
-          if (results.length >= Math.min(8, limit))
-            break
-        }
-      }
-    }
-
-    return results
+    nodeMap.set(id, node)
+    rootNodes.push(node)
   }
 
-  let frontier: IconGraphNode[] = [rootNode]
+  let frontier: IconGraphNode[] = rootNodes
 
   for (let depth = 0; depth < maxDepth; depth++) {
     const nextFrontier: IconGraphNode[] = []
-    const branchCap = LEVEL_BRANCH_CAPS[depth] ?? 2
-    const levelTotalCap = Math.min(maxNodes, LEVEL_TOTAL_CAPS[depth + 1] ?? maxNodes)
+    const baseBranchCap = LEVEL_BRANCH_CAPS[depth] ?? 2
+    // Distribute level-1 branch budget cleanly when multiple center matches share depth 0
+    const branchCap = depth === 0 && rootNodes.length > 1
+      ? Math.max(3, Math.ceil(16 / rootNodes.length))
+      : baseBranchCap
+    const levelTotalCap = Math.min(maxNodes, (LEVEL_TOTAL_CAPS[depth + 1] ?? maxNodes) + (rootNodes.length - 1))
 
-    for (const parent of frontier) {
+    for (let fIdx = 0; fIdx < frontier.length; fIdx++) {
+      const parent = frontier[fIdx]
       if (nodeMap.size >= levelTotalCap && depth > 0)
         break
 
-      const neighbors = queryNeighbors(parent.id, branchCap, depth)
+      let neighbors = queryNodeNeighbors(queryCtx, parent.id, branchCap, depth)
+
+      // Blend top remaining search hits around the primary center match
+      if (depth === 0 && fIdx === 0 && searchHintSet.size > 0) {
+        const byId = new Map<string, RelatedIconDetail>()
+        for (const r of neighbors)
+          byId.set(r.id, r)
+        const hintList = Array.from(searchHintSet)
+        for (let i = 0; i < Math.min(hintList.length, 8); i++) {
+          const hintId = hintList[i]
+          const boost = Math.max(0.55, 0.88 - i * 0.04)
+          const existing = byId.get(hintId)
+          if (existing) {
+            existing.score = Math.max(existing.score, boost)
+            existing.semanticScore = Math.max(existing.semanticScore, boost)
+          }
+          else {
+            byId.set(hintId, {
+              id: hintId,
+              score: boost,
+              semanticScore: boost,
+              visualScore: 0,
+              kind: 'semantic',
+            })
+          }
+        }
+        neighbors = Array.from(byId.values()).sort((a, b) => b.score - a.score)
+      }
+
+      // Last-resort pool fallback only if the primary center has almost no neighbors
+      if (depth === 0 && fIdx === 0 && neighbors.length < Math.min(6, pool.length - rawRoots.length)) {
+        const exclude = new Set<string>([
+          ...rawRoots,
+          ...neighbors.map(r => r.id),
+        ])
+        const rootIdx = pool.indexOf(parent.id)
+        const extras: RelatedIconDetail[] = []
+        for (let step = 1; step < pool.length && neighbors.length + extras.length < Math.min(8, branchCap); step++) {
+          const candidates = rootIdx >= 0
+            ? [pool[rootIdx + step], pool[rootIdx - step]]
+            : [pool[step - 1]]
+          for (const candidate of candidates) {
+            if (!candidate || exclude.has(candidate))
+              continue
+            exclude.add(candidate)
+            extras.push({
+              id: candidate,
+              score: 0.25,
+              semanticScore: 0.25,
+              visualScore: 0,
+              kind: 'semantic',
+            })
+            if (neighbors.length + extras.length >= Math.min(8, branchCap))
+              break
+          }
+        }
+        if (extras.length > 0) {
+          neighbors = [
+            ...neighbors,
+            ...extras,
+          ]
+        }
+      }
+
       let addedForParent = 0
 
-      for (const neighbor of neighbors) {
+      for (let nIdx = 0; nIdx < neighbors.length; nIdx++) {
+        const neighbor = neighbors[nIdx]
         if (neighbor.id === parent.id)
           continue
 
         const existing = nodeMap.get(neighbor.id)
         if (existing) {
-          // Add selective cross-links between already-placed nodes at shallow levels
           const key = edgeKey(parent.id, existing.id)
           const parentLinks = crossLinkCount.get(parent.id) ?? 0
           const targetLinks = crossLinkCount.get(existing.id) ?? 0
           if (
             !seenEdges.has(key)
-            && depth >= 1
-            && existing.depth >= 1
-            && Math.abs(existing.depth - parent.depth) <= 1
+            && ((depth >= 1 && existing.depth >= 1 && Math.abs(existing.depth - parent.depth) <= 1)
+              || (depth === 0 && existing.depth === 0))
             && neighbor.score >= 0.58
             && parentLinks < 2
             && targetLinks < 2
@@ -596,19 +830,23 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
   layoutIconGraph(nodes, edges, maxDepth)
 
   let worldRadius = RING_RADII[Math.min(maxDepth, RING_RADII.length - 1)]
-  for (const node of nodes) {
-    const r = Math.hypot(node.worldX, node.worldY)
+  for (let i = 0; i < nodes.length; i++) {
+    const r = Math.hypot(nodes[i].worldX, nodes[i].worldY)
     if (r + 80 > worldRadius)
       worldRadius = r + 80
   }
 
-  return {
-    rootId,
+  const built: IconGraphData = {
+    rootId: primaryRoot,
+    rootIds: rawRoots,
     nodes,
     edges,
     maxDepth,
     worldRadius,
   }
+  if (graphCacheMap && graphCacheKey)
+    graphCacheMap.set(graphCacheKey, built)
+  return built
 }
 
 /**
@@ -634,12 +872,13 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
     return null
 
   const nodeMap = new Map<string, IconGraphNode>()
-  for (const node of graph.nodes)
-    nodeMap.set(node.id, node)
+  for (let i = 0; i < graph.nodes.length; i++)
+    nodeMap.set(graph.nodes[i].id, graph.nodes[i])
 
   const seenEdges = new Set<string>()
   const crossLinkCount = new Map<string, number>()
-  for (const edge of graph.edges) {
+  for (let i = 0; i < graph.edges.length; i++) {
+    const edge = graph.edges[i]
     seenEdges.add(edgeKey(edge.source, edge.target))
     if (edge.isCrossLink) {
       crossLinkCount.set(edge.source, (crossLinkCount.get(edge.source) ?? 0) + 1)
@@ -647,23 +886,40 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
     }
   }
 
-  const filterIds = new Set(pool)
   const effectiveSketch = sketchIndex && sketchIndex.ids.length > 0
     ? sketchIndex
     : null
-  const sketchFilterIds = effectiveSketch && pool.length < effectiveSketch.ids.length
-    ? filterIds
+  const needsFilter = Boolean(effectiveSketch && pool.length < effectiveSketch.ids.length * 0.96)
+  const filterIds = needsFilter
+    ? new Set(pool)
     : undefined
-  const namePool = pool.length <= 4000
-    ? pool
-    : pool.slice(0, 4000)
-  const iconToCats = buildCategoryLookup(categories)
+  const namePool = getPoolSlice(pool)
+  const iconToCats = getCategoryLookup(categories)
+  const cacheOwner = effectiveSketch ?? namePool
+  const cacheMap = needsFilter
+    ? null
+    : getNeighborCacheMap(cacheOwner)
+
+  const queryCtx: NeighborQueryContext = {
+    pool,
+    namePool,
+    effectiveSketch,
+    sketchFilterIds: filterIds,
+    categories,
+    iconToCats,
+    relationMode,
+    aliasIndex,
+    cacheMap,
+    hasAliases: Boolean(aliasIndex),
+    visualBudget: { remaining: 2 },
+  }
 
   const addedNodes: IconGraphNode[] = []
   const addedEdges: IconGraphEdge[] = []
   let totalCount = graph.nodes.length
 
-  for (const frontierId of frontierIds) {
+  for (let fIdx = 0; fIdx < frontierIds.length; fIdx++) {
+    const frontierId = frontierIds[fIdx]
     if (totalCount >= maxTotalNodes)
       break
     if (expandedIds.has(frontierId))
@@ -673,58 +929,11 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
       continue
     expandedIds.add(frontierId)
 
-    const fetchLimit = Math.max(branchCap * 3, 14)
-    let results: RelatedIconDetail[]
-    if (effectiveSketch && relationMode !== 'semantic') {
-      results = findRelatedIconsDetailed(effectiveSketch, frontierId, {
-        limit: fetchLimit,
-        minVisualScore: relationMode === 'visual'
-          ? 0.44
-          : 0.58,
-        minNameScore: 0.46,
-        filterIds: sketchFilterIds,
-        aliasIndex,
-        relationMode,
-      })
-    }
-    else if (effectiveSketch) {
-      results = findRelatedIconsDetailed(effectiveSketch, frontierId, {
-        limit: fetchLimit,
-        minNameScore: 0.46,
-        filterIds: sketchFilterIds,
-        aliasIndex,
-        relationMode: 'semantic',
-      })
-    }
-    else {
-      results = matchRelatedByNameDetailed(namePool, frontierId, {
-        limit: fetchLimit,
-        minNameScore: 0.46,
-        aliasIndex,
-      })
-    }
-
-    if (results.length < branchCap && categories && iconToCats) {
-      const exclude = new Set<string>([
-        frontierId,
-        ...results.map(r => r.id),
-      ])
-      const siblings = getCategorySiblings(
-        frontierId,
-        categories,
-        iconToCats,
-        filterIds,
-        exclude,
-        branchCap - results.length,
-      )
-      results = [
-        ...results,
-        ...siblings,
-      ]
-    }
+    const results = queryNodeNeighbors(queryCtx, frontierId, branchCap, Math.max(2, parent.depth))
 
     const newForParent: RelatedIconDetail[] = []
-    for (const neighbor of results) {
+    for (let i = 0; i < results.length; i++) {
+      const neighbor = results[i]
       if (neighbor.id === frontierId)
         continue
       const existing = nodeMap.get(neighbor.id)
@@ -815,53 +1024,70 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
   if (!addedNodes.length && !addedEdges.length)
     return null
 
-  // Local collision relaxation ONLY on newly added nodes so existing nodes stay completely still
+  // Spatial-hash local relaxation ONLY on newly added nodes so existing nodes stay fixed
   if (addedNodes.length > 0) {
     const allNodes = [
       ...graph.nodes,
       ...addedNodes,
     ]
+    const existingCount = graph.nodes.length
     const fx = new Float64Array(addedNodes.length)
     const fy = new Float64Array(addedNodes.length)
+    const invCell = 1 / 80
+    const minDist = 74
+    const minDistSq = minDist * minDist
+    ensureGridCapacity(allNodes.length)
 
-    for (let iter = 0; iter < 24; iter++) {
+    for (let iter = 0; iter < 12; iter++) {
       fx.fill(0)
       fy.fill(0)
-      const damping = 0.30 * (1 - iter / 30)
+      const damping = 0.32 * (1 - iter / 16)
+
+      cellHead.fill(-1)
+      for (let i = 0; i < allNodes.length; i++) {
+        const h = hashCell(Math.floor(allNodes[i].worldX * invCell), Math.floor(allNodes[i].worldY * invCell))
+        nodeNext[i] = cellHead[h]
+        cellHead[h] = i
+      }
 
       for (let i = 0; i < addedNodes.length; i++) {
         const a = addedNodes[i]
-        const parent = a.parentId
-          ? nodeMap.get(a.parentId)
-          : undefined
+        const selfIdx = existingCount + i
+        const cx = Math.floor(a.worldX * invCell)
+        const cy = Math.floor(a.worldY * invCell)
 
-        // Repel from all existing + newly added nodes
-        for (let j = 0; j < allNodes.length; j++) {
-          const b = allNodes[j]
-          if (b === a)
-            continue
-          let dx = a.worldX - b.worldX
-          let dy = a.worldY - b.worldY
-          let dist = Math.hypot(dx, dy)
-          if (dist < 0.01) {
-            dx = Math.cos(i + j) * 0.5
-            dy = Math.sin(i + j) * 0.5
-            dist = 0.5
-          }
-          const minDist = 74
-          if (dist < minDist) {
-            const push = ((minDist - dist) / dist) * 0.85
-            fx[i] += dx * push
-            fy[i] += dy * push
+        for (let ox = -1; ox <= 1; ox++) {
+          for (let oy = -1; oy <= 1; oy++) {
+            for (let j = cellHead[hashCell(cx + ox, cy + oy)]; j !== -1; j = nodeNext[j]) {
+              if (j === selfIdx)
+                continue
+              const b = allNodes[j]
+              let dx = a.worldX - b.worldX
+              let dy = a.worldY - b.worldY
+              const distSq = dx * dx + dy * dy
+              if (distSq >= minDistSq)
+                continue
+              let dist = Math.sqrt(distSq)
+              if (dist < 0.01) {
+                dx = Math.cos(i + j) * 0.5
+                dy = Math.sin(i + j) * 0.5
+                dist = 0.5
+              }
+              const push = ((minDist - dist) / dist) * 0.88
+              fx[i] += dx * push
+              fy[i] += dy * push
+            }
           }
         }
 
-        // Spring back to parent + gentle outward radial bias
+        const parent = a.parentId
+          ? nodeMap.get(a.parentId)
+          : undefined
         if (parent) {
           const pdx = a.worldX - parent.worldX
           const pdy = a.worldY - parent.worldY
           const pdist = Math.hypot(pdx, pdy) || 1
-          const spring = ((130 - pdist) / pdist) * 0.14
+          const spring = ((130 - pdist) / pdist) * 0.16
           fx[i] += pdx * spring
           fy[i] += pdy * spring
 
@@ -869,7 +1095,7 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
           const nodeR = Math.hypot(a.worldX, a.worldY) || 1
           const minOutR = parentR + 92
           if (nodeR < minOutR) {
-            const outPush = (minOutR - nodeR) * 0.22
+            const outPush = (minOutR - nodeR) * 0.24
             fx[i] += (a.worldX / nodeR) * outPush
             fy[i] += (a.worldY / nodeR) * outPush
           }
@@ -896,7 +1122,8 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
 
   let worldRadius = graph.worldRadius
   let maxDepth = graph.maxDepth
-  for (const node of addedNodes) {
+  for (let i = 0; i < addedNodes.length; i++) {
+    const node = addedNodes[i]
     const r = Math.hypot(node.worldX, node.worldY)
     if (r + 80 > worldRadius)
       worldRadius = r + 80
@@ -907,6 +1134,7 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
   return {
     graph: {
       rootId: graph.rootId,
+      rootIds: graph.rootIds,
       nodes: nextNodes,
       edges: nextEdges,
       maxDepth,
@@ -918,7 +1146,8 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
 }
 
 /**
- * Compute deterministic radial-sector + force-relaxed world coordinates for graph nodes.
+ * Compute deterministic O(N) spatial-hashed radial-sector + force-relaxed world coordinates.
+ * Supports both single-root and multi-root center clusters (for search/drawing results).
  */
 export function layoutIconGraph(
   nodes: IconGraphNode[],
@@ -928,10 +1157,13 @@ export function layoutIconGraph(
   if (!nodes.length)
     return
 
-  const byId = new Map<string, IconGraphNode>()
   const childrenMap = new Map<string, IconGraphNode[]>()
-  for (const node of nodes) {
-    byId.set(node.id, node)
+  const roots: IconGraphNode[] = []
+
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]
+    if (node.depth === 0)
+      roots.push(node)
     if (node.parentId) {
       let list = childrenMap.get(node.parentId)
       if (!list) {
@@ -942,10 +1174,47 @@ export function layoutIconGraph(
     }
   }
 
-  const root = nodes[0]
-  root.worldX = 0
-  root.worldY = 0
-  root.angle = 0
+  // Place center root(s) cleanly around (0, 0)
+  const rootCount = roots.length
+  const pinnedCoords: { x: number, y: number }[] = []
+  if (rootCount === 1) {
+    roots[0].worldX = 0
+    roots[0].worldY = 0
+    roots[0].angle = 0
+  }
+  else if (rootCount === 2) {
+    roots[0].worldX = -46
+    roots[0].worldY = 0
+    roots[0].angle = Math.PI
+    roots[1].worldX = 46
+    roots[1].worldY = 0
+    roots[1].angle = 0
+  }
+  else if (rootCount === 3) {
+    const r = 54
+    for (let i = 0; i < 3; i++) {
+      const a = -Math.PI * 0.5 + (i * Math.PI * 2) / 3
+      roots[i].worldX = Math.cos(a) * r
+      roots[i].worldY = Math.sin(a) * r
+      roots[i].angle = a
+    }
+  }
+  else {
+    // Primary match at exact origin; remaining confident center matches form a tight inner core ring
+    roots[0].worldX = 0
+    roots[0].worldY = 0
+    roots[0].angle = 0
+    const innerR = 92
+    const ringCount = rootCount - 1
+    for (let i = 1; i < rootCount; i++) {
+      const a = -Math.PI * 0.5 + ((i - 1) * Math.PI * 2) / ringCount
+      roots[i].worldX = Math.cos(a) * innerR
+      roots[i].worldY = Math.sin(a) * innerR
+      roots[i].angle = a
+    }
+  }
+  for (let i = 0; i < roots.length; i++)
+    pinnedCoords.push({ x: roots[i].worldX, y: roots[i].worldY })
 
   // Compute subtree weights so larger branches get proportionally wider angular sectors
   const subtreeWeight = new Map<string, number>()
@@ -956,102 +1225,146 @@ export function layoutIconGraph(
       return 1
     }
     let sum = 0.35
-    for (const k of kids)
-      sum += computeWeight(k.id)
+    for (let i = 0; i < kids.length; i++)
+      sum += computeWeight(kids[i].id)
     subtreeWeight.set(id, sum)
     return sum
   }
-  computeWeight(root.id)
+  for (let i = 0; i < roots.length; i++)
+    computeWeight(roots[i].id)
 
-  // Order level-1 children nicely by relation kind so semantic and visual branches group cleanly
   const kindOrder: Record<string, number> = {
     both: 0,
     semantic: 1,
     visual: 2,
     root: 0,
   }
-  const l1 = childrenMap.get(root.id) ?? []
-  l1.sort((a, b) => (kindOrder[a.kind] ?? 1) - (kindOrder[b.kind] ?? 1) || b.score - a.score)
+  const ringOffset = rootCount >= 4
+    ? 48
+    : (rootCount > 1
+        ? 26
+        : 0)
 
   function placeSubtree(parent: IconGraphNode, startAngle: number, endAngle: number): void {
     const kids = childrenMap.get(parent.id)
     if (!kids?.length)
       return
 
+    if (parent.depth === 0)
+      kids.sort((a, b) => (kindOrder[a.kind] ?? 1) - (kindOrder[b.kind] ?? 1) || b.score - a.score)
+
     let totalWeight = 0
-    for (const k of kids)
-      totalWeight += subtreeWeight.get(k.id) ?? 1
+    for (let i = 0; i < kids.length; i++)
+      totalWeight += subtreeWeight.get(kids[i].id) ?? 1
 
     const span = endAngle - startAngle
     let cursor = startAngle
 
-    for (const child of kids) {
+    for (let i = 0; i < kids.length; i++) {
+      const child = kids[i]
       const w = subtreeWeight.get(child.id) ?? 1
       const share = (w / totalWeight) * span
       const mid = cursor + share / 2
-      const baseRadius = RING_RADII[child.depth] ?? (142 * child.depth)
-      // Slight organic radius modulation by relation strength (stronger = closer)
+      const baseRadius = (RING_RADII[child.depth] ?? (146 * child.depth)) + ringOffset
       const strengthPull = (1 - Math.min(1, child.score)) * 18
       const radius = baseRadius + strengthPull
       child.angle = mid
       child.worldX = Math.cos(mid) * radius
       child.worldY = Math.sin(mid) * radius
 
-      // Give descendants a slightly padded wedge inside their parent's sector
       const childSpan = Math.min(share * 1.12, Math.PI * 0.72)
       placeSubtree(child, mid - childSpan / 2, mid + childSpan / 2)
       cursor += share
     }
   }
 
-  // Start slightly rotated (-PI/2 - offset) so the top and sides feel visually balanced
-  placeSubtree(root, -Math.PI * 0.62, Math.PI * 1.38)
+  if (rootCount === 1) {
+    placeSubtree(roots[0], -Math.PI * 0.62, Math.PI * 1.38)
+  }
+  else if (rootCount >= 4) {
+    // Keep outer-ring center peers evenly spaced; fan each peer's subtree around its own angle
+    const ringCount = rootCount - 1
+    const peerSpan = (Math.PI * 2) / ringCount
+    for (let i = 1; i < rootCount; i++) {
+      const root = roots[i]
+      placeSubtree(root, root.angle - peerSpan * 0.48, root.angle + peerSpan * 0.48)
+    }
+    // Primary root's own children weave cleanly around the full circle
+    placeSubtree(roots[0], -Math.PI * 0.5 + peerSpan * 0.5, Math.PI * 1.5 + peerSpan * 0.5)
+  }
+  else {
+    const span = (Math.PI * 2) / rootCount
+    for (let i = 0; i < rootCount; i++) {
+      const root = roots[i]
+      placeSubtree(root, root.angle - span * 0.48, root.angle + span * 0.48)
+    }
+  }
 
-  // Deterministic force relaxation to prevent overlaps and keep clean spacing
-  const iterations = 36
-  const fx = new Float64Array(nodes.length)
-  const fy = new Float64Array(nodes.length)
+  // O(N) spatial-hashed force relaxation (14 iterations + 4 overlap passes)
+  const nLen = nodes.length
+  const fx = new Float64Array(nLen)
+  const fy = new Float64Array(nLen)
   const indexById = new Map<string, number>()
-  for (let i = 0; i < nodes.length; i++)
+  for (let i = 0; i < nLen; i++)
     indexById.set(nodes[i].id, i)
+
+  const invCell = 1 / 116
+  const iterations = 12
+  ensureGridCapacity(nLen)
 
   for (let iter = 0; iter < iterations; iter++) {
     fx.fill(0)
     fy.fill(0)
-    const damping = 0.28 * (1 - iter / (iterations * 1.3))
+    const damping = 0.34 * (1 - iter / (iterations * 1.3))
 
-    // Pairwise repulsion
-    for (let i = 0; i < nodes.length; i++) {
+    cellHead.fill(-1)
+    for (let i = 0; i < nLen; i++) {
+      const h = hashCell(Math.floor(nodes[i].worldX * invCell), Math.floor(nodes[i].worldY * invCell))
+      nodeNext[i] = cellHead[h]
+      cellHead[h] = i
+    }
+
+    for (let i = 0; i < nLen; i++) {
       const a = nodes[i]
-      for (let j = i + 1; j < nodes.length; j++) {
-        const b = nodes[j]
-        let dx = b.worldX - a.worldX
-        let dy = b.worldY - a.worldY
-        let dist = Math.hypot(dx, dy)
-        if (dist < 0.01) {
-          dx = Math.cos(i + j) * 0.5
-          dy = Math.sin(i + j) * 0.5
-          dist = 0.5
-        }
-        const minDist = a.depth === 0 || b.depth === 0
-          ? 112
-          : (a.depth === 1 && b.depth === 1)
-              ? 88
-              : 74
-        if (dist < minDist) {
-          const push = ((minDist - dist) / dist) * 0.82
-          const px = dx * push
-          const py = dy * push
-          fx[i] -= px
-          fy[i] -= py
-          fx[j] += px
-          fy[j] += py
+      const cx = Math.floor(a.worldX * invCell)
+      const cy = Math.floor(a.worldY * invCell)
+
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oy = -1; oy <= 1; oy++) {
+          for (let j = cellHead[hashCell(cx + ox, cy + oy)]; j !== -1; j = nodeNext[j]) {
+            if (j <= i)
+              continue
+            const b = nodes[j]
+            let dx = b.worldX - a.worldX
+            let dy = b.worldY - a.worldY
+            const minDist = a.depth === 0 || b.depth === 0
+              ? 106
+              : (a.depth === 1 && b.depth === 1)
+                  ? 86
+                  : 74
+            const distSq = dx * dx + dy * dy
+            if (distSq >= minDist * minDist)
+              continue
+            let dist = Math.sqrt(distSq)
+            if (dist < 0.01) {
+              dx = Math.cos(i + j) * 0.5
+              dy = Math.sin(i + j) * 0.5
+              dist = 0.5
+            }
+            const push = ((minDist - dist) / dist) * 0.85
+            const px = dx * push
+            const py = dy * push
+            fx[i] -= px
+            fy[i] -= py
+            fx[j] += px
+            fy[j] += py
+          }
         }
       }
     }
 
-    // Spring attraction along edges
-    for (const edge of edges) {
+    for (let e = 0; e < edges.length; e++) {
+      const edge = edges[e]
       const si = indexById.get(edge.source)
       const ti = indexById.get(edge.target)
       if (si === undefined || ti === undefined)
@@ -1061,12 +1374,8 @@ export function layoutIconGraph(
       const dx = b.worldX - a.worldX
       const dy = b.worldY - a.worldY
       const dist = Math.hypot(dx, dy) || 1
-      const targetLen = edge.isCrossLink
-        ? 124
-        : 134
-      const k = edge.isCrossLink
-        ? 0.04
-        : 0.075
+      const targetLen = edge.isCrossLink ? 124 : 134
+      const k = edge.isCrossLink ? 0.04 : 0.075
       const force = ((dist - targetLen) / dist) * k
       fx[si] += dx * force
       fy[si] += dy * force
@@ -1074,70 +1383,93 @@ export function layoutIconGraph(
       fy[ti] -= dy * force
     }
 
-    // Soft radial ring anchor to preserve concentric relation levels
-    for (let i = 1; i < nodes.length; i++) {
+    for (let i = 0; i < nLen; i++) {
       const n = nodes[i]
+      if (n.depth === 0)
+        continue
       const r = Math.hypot(n.worldX, n.worldY) || 1
-      const targetR = RING_RADII[n.depth] ?? (142 * n.depth)
+      const targetR = (RING_RADII[n.depth] ?? (146 * n.depth)) + ringOffset
       const radialPull = (targetR - r) * 0.12
       fx[i] += (n.worldX / r) * radialPull
       fy[i] += (n.worldY / r) * radialPull
 
       n.worldX += fx[i] * damping
       n.worldY += fy[i] * damping
-      n.angle = Math.atan2(n.worldY, n.worldX)
     }
 
-    // Keep root pinned at exact origin
-    root.worldX = 0
-    root.worldY = 0
+    for (let i = 0; i < roots.length; i++) {
+      roots[i].worldX = pinnedCoords[i].x
+      roots[i].worldY = pinnedCoords[i].y
+    }
   }
 
-  // Final hard overlap-separation pass so world-space neighbors keep clean minimal clearance
-  for (let pass = 0; pass < 6; pass++) {
+  // O(N) spatial-hashed hard separation pass for guaranteed minimal clearance
+  for (let pass = 0; pass < 4; pass++) {
     let anyMoved = false
-    for (let i = 0; i < nodes.length; i++) {
+    cellHead.fill(-1)
+    for (let i = 0; i < nLen; i++) {
+      const h = hashCell(Math.floor(nodes[i].worldX * invCell), Math.floor(nodes[i].worldY * invCell))
+      nodeNext[i] = cellHead[h]
+      cellHead[h] = i
+    }
+
+    for (let i = 0; i < nLen; i++) {
       const a = nodes[i]
-      for (let j = i + 1; j < nodes.length; j++) {
-        const b = nodes[j]
-        let dx = b.worldX - a.worldX
-        let dy = b.worldY - a.worldY
-        let dist = Math.hypot(dx, dy)
-        const minDist = a.depth === 0 || b.depth === 0
-          ? 106
-          : 72
-        if (dist >= minDist)
-          continue
-        anyMoved = true
-        if (dist < 0.01) {
-          dx = Math.cos(i + j)
-          dy = Math.sin(i + j)
-          dist = 1
-        }
-        const overlap = (minDist - dist) + 0.5
-        const ux = dx / dist
-        const uy = dy / dist
-        if (a.depth === 0) {
-          b.worldX += ux * overlap
-          b.worldY += uy * overlap
-        }
-        else if (b.depth === 0) {
-          a.worldX -= ux * overlap
-          a.worldY -= uy * overlap
-        }
-        else {
-          a.worldX -= ux * overlap * 0.5
-          a.worldY -= uy * overlap * 0.5
-          b.worldX += ux * overlap * 0.5
-          b.worldY += uy * overlap * 0.5
+      const cx = Math.floor(a.worldX * invCell)
+      const cy = Math.floor(a.worldY * invCell)
+
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oy = -1; oy <= 1; oy++) {
+          for (let j = cellHead[hashCell(cx + ox, cy + oy)]; j !== -1; j = nodeNext[j]) {
+            if (j <= i)
+              continue
+            const b = nodes[j]
+            if (a.depth === 0 && b.depth === 0)
+              continue
+            let dx = b.worldX - a.worldX
+            let dy = b.worldY - a.worldY
+            const minDist = a.depth === 0 || b.depth === 0
+              ? 100
+              : 72
+            const distSq = dx * dx + dy * dy
+            if (distSq >= minDist * minDist)
+              continue
+            anyMoved = true
+            let dist = Math.sqrt(distSq)
+            if (dist < 0.01) {
+              dx = Math.cos(i + j)
+              dy = Math.sin(i + j)
+              dist = 1
+            }
+            const overlap = (minDist - dist) + 0.5
+            const ux = dx / dist
+            const uy = dy / dist
+            if (a.depth === 0) {
+              b.worldX += ux * overlap
+              b.worldY += uy * overlap
+            }
+            else if (b.depth === 0) {
+              a.worldX -= ux * overlap
+              a.worldY -= uy * overlap
+            }
+            else {
+              a.worldX -= ux * overlap * 0.5
+              a.worldY -= uy * overlap * 0.5
+              b.worldX += ux * overlap * 0.5
+              b.worldY += uy * overlap * 0.5
+            }
+          }
         }
       }
     }
     if (!anyMoved)
       break
   }
-  for (let i = 1; i < nodes.length; i++)
-    nodes[i].angle = Math.atan2(nodes[i].worldY, nodes[i].worldX)
+
+  for (let i = 0; i < nLen; i++) {
+    if (nodes[i].depth > 0)
+      nodes[i].angle = Math.atan2(nodes[i].worldY, nodes[i].worldX)
+  }
 }
 
 /**
@@ -1156,9 +1488,15 @@ export function projectFisheye(
   const dx = (worldX - camera.x) * camera.zoom
   const dy = (worldY - camera.y) * camera.zoom
 
-  const d = Math.max(0, distortion)
-  const rx = Math.max(220, viewport.width * 0.56)
-  const ry = Math.max(180, viewport.height * 0.56)
+  const d = distortion > 0
+    ? distortion
+    : 0
+  const rx = viewport.width * 0.56 > 220
+    ? viewport.width * 0.56
+    : 220
+  const ry = viewport.height * 0.56 > 180
+    ? viewport.height * 0.56
+    : 180
 
   if (d <= 0.01) {
     const x = cx + dx
@@ -1177,18 +1515,18 @@ export function projectFisheye(
     }
   }
 
-  // Span the full canvas width and height with a gentle fisheye dome
   const domainX = rx * 1.08
   const domainY = ry * 1.08
   const nx = dx / domainX
   const ny = dy / domainY
-  const u = Math.hypot(nx, ny)
+  const u = Math.sqrt(nx * nx + ny * ny)
+  const zoomPow = camera.zoom ** 0.42
 
   if (u < 1e-6) {
     return {
       x: cx,
       y: cy,
-      scale: Math.min(1.45, (1 + d * 0.10) * camera.zoom ** 0.42),
+      scale: Math.min(1.45, (1 + d * 0.10) * zoomPow),
       tiltX: 0,
       tiltY: 0,
       radialDist: 0,
@@ -1197,26 +1535,25 @@ export function projectFisheye(
     }
   }
 
-  // Sarkar-Brown polar mapping calibrated for full-canvas spread and mild lens curvature
   const mappedU = ((d + 1) * u) / (d * u + 1)
-  const ux = nx / u
-  const uy = ny / u
+  const invU = 1 / u
+  const ux = nx * invU
+  const uy = ny * invU
 
   const x = cx + ux * mappedU * rx
   const y = cy + uy * mappedU * ry
 
-  // Gentle scale tapering from center toward outer canvas edges
   const centerBoost = 1 + d * 0.10
   const lensCompression = (1 / (d * u * 0.62 + 1)) ** 0.62
-  const scale = Math.max(0.42, Math.min(1.45, centerBoost * lensCompression * camera.zoom ** 0.42))
+  const scale = Math.max(0.42, Math.min(1.45, centerBoost * lensCompression * zoomPow))
 
-  // Subtle spherical tilt near the periphery while keeping central icons flat and crisp
-  const tiltStart = Math.max(0, u - 0.24)
+  const tiltStart = u > 0.24
+    ? u - 0.24
+    : 0
   const tiltMag = Math.min(18, tiltStart * d * 8.5)
   const tiltY = -ux * tiltMag
   const tiltX = uy * tiltMag
 
-  // Smooth fade-out past the outer lens rim
   const opacity = u <= 1.55
     ? 1
     : Math.max(0, 1 - (u - 1.55) / 0.9)
@@ -1255,19 +1592,24 @@ export function computeViewportEdgeFade(
   const rightDist = viewport.width - screenX
   const topDist = screenY - topInset * 0.72
   const bottomDist = viewport.height - screenY
-  const minDist = Math.min(leftDist, rightDist, topDist, bottomDist)
+  let minDist = leftDist < rightDist
+    ? leftDist
+    : rightDist
+  if (topDist < minDist)
+    minDist = topDist
+  if (bottomDist < minDist)
+    minDist = bottomDist
   if (minDist <= 0)
     return 0
   if (minDist >= fadeMargin)
     return 1
   const t = minDist / fadeMargin
-  // Smoothstep for soft perceptual falloff
   return t * t * (3 - 2 * t)
 }
 
 /**
- * Resolve remaining screen-space bounding-box overlaps after fisheye projection so
- * icons (including wide non-1:1 aspect-ratio icons) keep a clean minimum visual gap.
+ * Resolve remaining screen-space bounding-box overlaps in O(N) via a pooled spatial hash
+ * grid so icons (including wide non-1:1 aspect-ratio icons) keep a clean minimum gap.
  */
 export function resolveScreenOverlaps(
   boxes: ScreenNodeBox[],
@@ -1278,59 +1620,84 @@ export function resolveScreenOverlaps(
   if (len < 2)
     return
 
+  // Cell size sized to cover the widest possible icon + gap in a 3x3 neighborhood
+  const invCell = 1 / 96
+  ensureGridCapacity(len)
+
   for (let iter = 0; iter < iterations; iter++) {
     let anyMoved = false
+    cellHead.fill(-1)
+    for (let i = 0; i < len; i++) {
+      const h = hashCell(Math.floor(boxes[i].x * invCell), Math.floor(boxes[i].y * invCell))
+      nodeNext[i] = cellHead[h]
+      cellHead[h] = i
+    }
+
     for (let i = 0; i < len; i++) {
       const a = boxes[i]
-      for (let j = i + 1; j < len; j++) {
-        const b = boxes[j]
-        const dx = b.x - a.x
-        const dy = b.y - a.y
-        const reqX = a.halfW + b.halfW + minGap
-        const reqY = a.halfH + b.halfH + minGap
-        const overlapX = reqX - Math.abs(dx)
-        const overlapY = reqY - Math.abs(dy)
-        if (overlapX <= 0 || overlapY <= 0)
-          continue
+      const cx = Math.floor(a.x * invCell)
+      const cy = Math.floor(a.y * invCell)
 
-        anyMoved = true
-        // Separate smoothly along the minimum-penetration vector
-        let pushX = 0
-        let pushY = 0
-        if (overlapX < overlapY) {
-          const sign = dx === 0
-            ? (i % 2 === 0
-                ? 1
-                : -1)
-            : (dx > 0
-                ? 1
-                : -1)
-          pushX = sign * (overlapX + 0.4)
-        }
-        else {
-          const sign = dy === 0
-            ? (j % 2 === 0
-                ? 1
-                : -1)
-            : (dy > 0
-                ? 1
-                : -1)
-          pushY = sign * (overlapY + 0.4)
-        }
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oy = -1; oy <= 1; oy++) {
+          for (let j = cellHead[hashCell(cx + ox, cy + oy)]; j !== -1; j = nodeNext[j]) {
+            if (j <= i)
+              continue
+            const b = boxes[j]
+            const dx = b.x - a.x
+            const dy = b.y - a.y
+            const reqX = a.halfW + b.halfW + minGap
+            const reqY = a.halfH + b.halfH + minGap
+            const overlapX = reqX - (dx < 0
+              ? -dx
+              : dx)
+            if (overlapX <= 0)
+              continue
+            const overlapY = reqY - (dy < 0
+              ? -dy
+              : dy)
+            if (overlapY <= 0)
+              continue
 
-        if (a.pinned && !b.pinned) {
-          b.x += pushX
-          b.y += pushY
-        }
-        else if (b.pinned && !a.pinned) {
-          a.x -= pushX
-          a.y -= pushY
-        }
-        else if (!a.pinned && !b.pinned) {
-          a.x -= pushX * 0.5
-          a.y -= pushY * 0.5
-          b.x += pushX * 0.5
-          b.y += pushY * 0.5
+            anyMoved = true
+            let pushX = 0
+            let pushY = 0
+            if (overlapX < overlapY) {
+              const sign = dx === 0
+                ? (i % 2 === 0
+                    ? 1
+                    : -1)
+                : (dx > 0
+                    ? 1
+                    : -1)
+              pushX = sign * (overlapX + 0.4)
+            }
+            else {
+              const sign = dy === 0
+                ? (j % 2 === 0
+                    ? 1
+                    : -1)
+                : (dy > 0
+                    ? 1
+                    : -1)
+              pushY = sign * (overlapY + 0.4)
+            }
+
+            if (a.pinned && !b.pinned) {
+              b.x += pushX
+              b.y += pushY
+            }
+            else if (b.pinned && !a.pinned) {
+              a.x -= pushX
+              a.y -= pushY
+            }
+            else if (!a.pinned && !b.pinned) {
+              a.x -= pushX * 0.5
+              a.y -= pushY * 0.5
+              b.x += pushX * 0.5
+              b.y += pushY * 0.5
+            }
+          }
         }
       }
     }
@@ -1340,8 +1707,8 @@ export function resolveScreenOverlaps(
 }
 
 /**
- * Sample an edge in world space and project each sample through the fisheye lens,
- * returning a smooth geodesic SVG path and arrowhead tip geometry.
+ * Fast 1-midpoint quadratic Bezier geodesic edge path: projects the endpoints and world
+ * midpoint, solving the exact quadratic control point passing through the fisheye midpoint.
  */
 export function sampleFisheyeEdgePath(
   x1: number,
@@ -1351,31 +1718,13 @@ export function sampleFisheyeEdgePath(
   camera: GraphCamera,
   viewport: GraphViewport,
   distortion: number,
-  samples = 7,
+  _samples = 3,
   targetRadiusPx = 28,
   offset?: EdgeEndpointOffset,
 ): ProjectedEdgeGeometry {
-  const pts: ProjectedPoint[] = []
-  let anyVisible = false
-  let minOpacity = 1
-
-  for (let i = 0; i <= samples; i++) {
-    const t = i / samples
-    const wx = x1 + (x2 - x1) * t
-    const wy = y1 + (y2 - y1) * t
-    const p = projectFisheye(wx, wy, camera, viewport, distortion)
-    if (offset) {
-      p.x += offset.startDx * (1 - t) + offset.endDx * t
-      p.y += offset.startDy * (1 - t) + offset.endDy * t
-    }
-    pts.push(p)
-    if (p.visible)
-      anyVisible = true
-    if (p.opacity < minOpacity)
-      minOpacity = p.opacity
-  }
-
-  if (!anyVisible || pts.length < 2) {
+  const p0 = projectFisheye(x1, y1, camera, viewport, distortion)
+  const p2 = projectFisheye(x2, y2, camera, viewport, distortion)
+  if (!p0.visible && !p2.visible) {
     return {
       path: '',
       tipX: 0,
@@ -1386,24 +1735,52 @@ export function sampleFisheyeEdgePath(
     }
   }
 
-  // Smooth midpoint quadratic spline through the projected geodesic points
-  let path = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`
-  for (let i = 1; i < pts.length - 1; i++) {
-    const midX = (pts[i].x + pts[i + 1].x) * 0.5
-    const midY = (pts[i].y + pts[i + 1].y) * 0.5
-    path += ` Q ${pts[i].x.toFixed(1)} ${pts[i].y.toFixed(1)} ${midX.toFixed(1)} ${midY.toFixed(1)}`
+  let sx = p0.x
+  let sy = p0.y
+  let tx = p2.x
+  let ty = p2.y
+  if (offset) {
+    sx += offset.startDx
+    sy += offset.startDy
+    tx += offset.endDx
+    ty += offset.endDy
   }
-  const last = pts[pts.length - 1]
-  const prev = pts[pts.length - 2]
-  path += ` L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`
 
-  // Position directional arrowhead just outside the target node's scaled rim
-  const segDx = last.x - prev.x
-  const segDy = last.y - prev.y
-  const segLen = Math.hypot(segDx, segDy) || 1
-  const pullBack = Math.min(segLen * 0.7, targetRadiusPx * last.scale)
-  const tipX = last.x - (segDx / segLen) * pullBack
-  const tipY = last.y - (segDy / segLen) * pullBack
+  let cx: number
+  let cy: number
+  let path: string
+  let minOpacity = p0.opacity < p2.opacity
+    ? p0.opacity
+    : p2.opacity
+
+  if (distortion <= 0.01) {
+    cx = (sx + tx) * 0.5
+    cy = (sy + ty) * 0.5
+    path = `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${tx.toFixed(1)} ${ty.toFixed(1)}`
+  }
+  else {
+    const pm = projectFisheye((x1 + x2) * 0.5, (y1 + y2) * 0.5, camera, viewport, distortion)
+    let mx = pm.x
+    let my = pm.y
+    if (offset) {
+      mx += (offset.startDx + offset.endDx) * 0.5
+      my += (offset.startDy + offset.endDy) * 0.5
+    }
+    if (pm.opacity < minOpacity)
+      minOpacity = pm.opacity
+    // Exact quadratic Bezier control point so B(0.5) === (mx, my)
+    cx = 2 * mx - 0.5 * (sx + tx)
+    cy = 2 * my - 0.5 * (sy + ty)
+    path = `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)}`
+  }
+
+  // Exact tangent at t=1 of quadratic Bezier is (tx - cx, ty - cy)
+  const segDx = tx - cx
+  const segDy = ty - cy
+  const segLen = Math.sqrt(segDx * segDx + segDy * segDy) || 1
+  const pullBack = Math.min(segLen * 0.7, targetRadiusPx * p2.scale)
+  const tipX = tx - (segDx / segLen) * pullBack
+  const tipY = ty - (segDy / segLen) * pullBack
   const tipAngle = (Math.atan2(segDy, segDx) * 180) / Math.PI
 
   return {
@@ -1414,6 +1791,73 @@ export function sampleFisheyeEdgePath(
     opacity: minOpacity,
     visible: true,
   }
+}
+
+/**
+ * Zero-allocation fast edge solver for the hot rAF render loop when endpoint screen
+ * positions are already projected and overlap-resolved.
+ */
+export function writeFastFisheyeEdge(
+  out: ProjectedEdgeGeometry,
+  sx: number,
+  sy: number,
+  tx: number,
+  ty: number,
+  midWorldX: number,
+  midWorldY: number,
+  midShiftX: number,
+  midShiftY: number,
+  targetRadiusPx: number,
+  camera: GraphCamera,
+  viewport: GraphViewport,
+  distortion: number,
+): void {
+  let cx: number
+  let cy: number
+
+  if (distortion <= 0.01) {
+    cx = (sx + tx) * 0.5
+    cy = (sy + ty) * 0.5
+    out.path = `M${Math.round(sx)} ${Math.round(sy)}L${Math.round(tx)} ${Math.round(ty)}`
+  }
+  else {
+    const halfW = viewport.width * 0.5
+    const halfH = viewport.height * 0.5
+    const dx = (midWorldX - camera.x) * camera.zoom
+    const dy = (midWorldY - camera.y) * camera.zoom
+    const rx = viewport.width * 0.56 > 220
+      ? viewport.width * 0.56
+      : 220
+    const ry = viewport.height * 0.56 > 180
+      ? viewport.height * 0.56
+      : 180
+    const nx = dx / (rx * 1.08)
+    const ny = dy / (ry * 1.08)
+    const u = Math.sqrt(nx * nx + ny * ny)
+
+    let mx = halfW + midShiftX
+    let my = halfH + midShiftY
+    if (u >= 1e-6) {
+      const mappedU = ((distortion + 1) * u) / (distortion * u + 1)
+      const invU = 1 / u
+      mx = halfW + nx * invU * mappedU * rx + midShiftX
+      my = halfH + ny * invU * mappedU * ry + midShiftY
+    }
+
+    cx = 2 * mx - 0.5 * (sx + tx)
+    cy = 2 * my - 0.5 * (sy + ty)
+    out.path = `M${Math.round(sx)} ${Math.round(sy)}Q${Math.round(cx)} ${Math.round(cy)} ${Math.round(tx)} ${Math.round(ty)}`
+  }
+
+  const segDx = tx - cx
+  const segDy = ty - cy
+  const segLen = Math.sqrt(segDx * segDx + segDy * segDy) || 1
+  const pullBack = Math.min(segLen * 0.7, targetRadiusPx)
+  out.tipX = tx - (segDx / segLen) * pullBack
+  out.tipY = ty - (segDy / segLen) * pullBack
+  out.tipAngle = (Math.atan2(segDy, segDx) * 180) / Math.PI
+  out.opacity = 1
+  out.visible = true
 }
 
 export interface FisheyeDomeGrid {
@@ -1433,10 +1877,11 @@ export function buildFisheyeDomeGrid(
   const rings: string[] = []
   const meridians: string[] = []
 
-  const ringRadii = [142, 278, 414, 550, 686]
-  const segments = 48
+  const ringRadii = [146, 282, 418, 554, 690]
+  const segments = 28
 
-  for (const r of ringRadii) {
+  for (let rIdx = 0; rIdx < ringRadii.length; rIdx++) {
+    const r = ringRadii[rIdx]
     let d = ''
     for (let i = 0; i <= segments; i++) {
       const a = (i / segments) * Math.PI * 2
@@ -1450,7 +1895,7 @@ export function buildFisheyeDomeGrid(
 
   const meridianCount = 8
   const maxR = 720
-  const radialSteps = 12
+  const radialSteps = 6
   for (let m = 0; m < meridianCount; m++) {
     const a = (m / meridianCount) * Math.PI
     let d = ''

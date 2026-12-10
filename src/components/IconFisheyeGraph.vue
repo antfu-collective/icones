@@ -6,6 +6,7 @@ import type {
   GraphViewport,
   IconGraphData,
   IconGraphNode,
+  ProjectedEdgeGeometry,
   ProjectedPoint,
   RelationMode,
   ScreenNodeBox,
@@ -17,13 +18,14 @@ import {
   buildIconRelationGraph,
   computeViewportEdgeFade,
   expandIconGraphFromNodes,
-  pickDefaultGraphRoot,
+  pickCenterMatches,
   projectFisheye,
   resolveScreenOverlaps,
-  sampleFisheyeEdgePath,
+  writeFastFisheyeEdge,
 } from '../utils/icon-graph'
 import {
   acquireIconSvg,
+  acquireIconSvgsBatch,
   getIconRatio,
   onIconRatioChange,
   releaseIconSvg,
@@ -38,6 +40,21 @@ interface AnimNode {
   tx: number
   ty: number
   alpha: number
+  fullId: string
+  visualRatio: number
+  wasHidden: boolean
+}
+
+interface NodeFrameLayout {
+  node: IconGraphNode
+  el: HTMLElement
+  anim: AnimNode
+  proj: ProjectedPoint
+  rawX: number
+  rawY: number
+  finalScale: number
+  box: ScreenNodeBox
+  edgeFade: number
 }
 
 const MAX_HISTORY = 30
@@ -88,11 +105,24 @@ const prefersReducedMotion = usePreferredReducedMotion()
 const viewport = ref<GraphViewport>({ width: 960, height: 640 })
 const topInset = ref(0)
 
-// Non-reactive animation state driven inside rAF for 60fps smooth transforms
+// Non-reactive animation state & pooled buffers driven inside rAF for 60fps smooth transforms
 const animNodes = new Map<string, AnimNode>()
 const nodeElMap = new Map<string, HTMLElement>()
 const edgePathMap = new Map<string, SVGPathElement>()
 const edgeArrowMap = new Map<string, SVGPathElement>()
+const pooledLayouts = new Map<string, NodeFrameLayout>()
+const pooledBoxes: ScreenNodeBox[] = []
+const pooledEdgeGeom: ProjectedEdgeGeometry = {
+  path: '',
+  tipX: 0,
+  tipY: 0,
+  tipAngle: 0,
+  opacity: 1,
+  visible: true,
+}
+
+let lastDomeKey = ''
+let geometrySettled = false
 
 const camera: GraphCamera = { x: 0, y: 0, zoom: 1 }
 const targetCamera: GraphCamera = { x: 0, y: 0, zoom: 1 }
@@ -143,16 +173,17 @@ const currentNodeName = computed(() => {
 
 const hasActiveQuery = computed(() => Boolean(search.value.trim() || sketchMatches.value !== null))
 
-const activeRoot = computed<string | null>(() => {
+const activeRoots = computed<string[]>(() => {
   const pool = icons.value
   if (!pool.length)
-    return null
-  if (searchDriven.value && hasActiveQuery.value && !focusNodeName.value)
-    return pool[0]
-  return pickDefaultGraphRoot(pool, {
+    return []
+  return pickCenterMatches(pool, {
     focus: focusNodeName.value,
     current: currentNodeName.value,
     search: search.value,
+    isSketch: sketchMatches.value !== null,
+    searchDriven: searchDriven.value,
+    maxCenters: 6,
   })
 })
 
@@ -167,11 +198,12 @@ const effectiveRelationMode = computed<RelationMode>(() => {
 const baseGraph = computed<IconGraphData>(() => {
   // Re-evaluate once aliases load
   void aliasReady.value
-  const root = activeRoot.value
+  const roots = activeRoots.value
   const pool = icons.value
-  if (!root || !pool.length) {
+  if (!roots.length || !pool.length) {
     return {
       rootId: '',
+      rootIds: [],
       nodes: [],
       edges: [],
       maxDepth: maxDepth.value,
@@ -180,9 +212,13 @@ const baseGraph = computed<IconGraphData>(() => {
   }
 
   return buildIconRelationGraph({
-    rootId: root,
+    rootId: roots[0],
+    rootIds: roots,
     pool,
-    sketchIndex: singleCollectionId.value ? collectionIndex.value : null,
+    isFiltered: hasActiveQuery.value,
+    sketchIndex: singleCollectionId.value
+      ? collectionIndex.value
+      : null,
     categories: collectionCategories.value,
     searchHints: hasActiveQuery.value
       ? pool.slice(0, 12)
@@ -194,6 +230,7 @@ const baseGraph = computed<IconGraphData>(() => {
 })
 
 const graph = shallowRef<IconGraphData>(baseGraph.value)
+const hasMultiCenter = computed(() => graph.value.rootIds.length > 1)
 
 watch(baseGraph, (nextBase) => {
   graph.value = nextBase
@@ -355,7 +392,7 @@ function onNodeClick(node: IconGraphNode, event: MouseEvent) {
     select(fullId, event)
     return
   }
-  if (node.depth === 0) {
+  if (node.id === graph.value.rootId) {
     inspectIcon(fullId)
     return
   }
@@ -364,7 +401,7 @@ function onNodeClick(node: IconGraphNode, event: MouseEvent) {
 
 function onNodeDoubleClick(node: IconGraphNode) {
   const fullId = toFullId(node.id)
-  if (node.depth > 0)
+  if (node.id !== graph.value.rootId)
     navigateToNode(node.id)
   inspectIcon(fullId)
 }
@@ -544,17 +581,21 @@ function renderFrame(): boolean {
     height: Math.max(260, vp.height - topInset.value * 0.35),
   }
 
-  // Update subtle fisheye dome latitude/meridian backdrop
-  const dome = buildFisheyeDomeGrid(camera, projectionViewport, currentDistortion)
-  if (domeRingsRef.value) {
-    const children = domeRingsRef.value.children
-    for (let i = 0; i < dome.rings.length && i < children.length; i++)
-      children[i].setAttribute('d', dome.rings[i])
-  }
-  if (domeMeridiansRef.value) {
-    const children = domeMeridiansRef.value.children
-    for (let i = 0; i < dome.meridians.length && i < children.length; i++)
-      children[i].setAttribute('d', dome.meridians[i])
+  // Only rebuild dome backdrop paths when camera, distortion, or viewport changed
+  const domeKey = `${Math.round(camera.x)}:${Math.round(camera.y)}:${Math.round(camera.zoom * 200)}:${Math.round(currentDistortion * 100)}:${projectionViewport.width}:${projectionViewport.height}`
+  if (domeKey !== lastDomeKey) {
+    lastDomeKey = domeKey
+    const dome = buildFisheyeDomeGrid(camera, projectionViewport, currentDistortion)
+    if (domeRingsRef.value) {
+      const children = domeRingsRef.value.children
+      for (let i = 0; i < dome.rings.length && i < children.length; i++)
+        children[i].setAttribute('d', dome.rings[i])
+    }
+    if (domeMeridiansRef.value) {
+      const children = domeMeridiansRef.value.children
+      for (let i = 0; i < dome.meridians.length && i < children.length; i++)
+        children[i].setAttribute('d', dome.meridians[i])
+    }
   }
 
   const activeHover = hoveredId.value
@@ -562,26 +603,15 @@ function renderFrame(): boolean {
     ? adjacency.value.get(activeHover)
     : undefined
 
-  // 1. Project every node and compute aspect-ratio-aware screen bounding boxes
-  interface NodeFrameLayout {
-    node: IconGraphNode
-    el: HTMLElement
-    anim: AnimNode
-    proj: ProjectedPoint
-    rawX: number
-    rawY: number
-    finalScale: number
-    isHover: boolean
-    isConnected: boolean
-    box: ScreenNodeBox
-    edgeFade: number
-  }
-
-  const nodeLayouts = new Map<string, NodeFrameLayout>()
-  const visibleBoxes: ScreenNodeBox[] = []
+  // 1. Project every node and compute aspect-ratio-aware screen bounding boxes (reusing pooled buffers)
+  pooledLayouts.clear()
+  pooledBoxes.length = 0
   const iconPx = baseIconPx.value
+  const nodes = graph.value.nodes
+  const primaryRootId = graph.value.rootId
 
-  for (const node of graph.value.nodes) {
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]
     const el = nodeElMap.get(node.id)
     const anim = animNodes.get(node.id)
     if (!el || !anim)
@@ -592,15 +622,18 @@ function renderFrame(): boolean {
     const rawY = proj.y + offsetY
 
     if (!proj.visible) {
-      el.style.opacity = '0'
-      el.style.pointerEvents = 'none'
+      if (!anim.wasHidden) {
+        anim.wasHidden = true
+        el.style.opacity = '0'
+        el.style.pointerEvents = 'none'
+      }
       continue
     }
+    anim.wasHidden = false
 
-    const isHover = activeHover === node.id
-    const isConnected = Boolean(activeHover && hoveredNeighbors?.has(node.id))
+    const isPrimary = node.id === primaryRootId
     const depthScaleBoost = node.depth === 0
-      ? 1.04
+      ? (isPrimary ? 1.04 : 0.98)
       : node.depth === 1
         ? 0.94
         : node.depth === 2
@@ -608,17 +641,13 @@ function renderFrame(): boolean {
           : node.depth === 3
             ? 0.82
             : 0.78
-    const hoverScale = isHover
-      ? 1.15
-      : 1
-    const finalScale = Math.max(0.42, Math.min(1.45, proj.scale * depthScaleBoost * hoverScale))
+    const finalScale = Math.max(0.42, Math.min(1.45, proj.scale * depthScaleBoost))
 
-    // Account for non-1:1 aspect-ratio icons when computing collision bounds
-    const rawRatio = getIconRatio(toFullId(node.id))
-    const visualRatio = Math.max(1, Math.min(2.2, rawRatio))
-    const glyphH = node.depth === 0
+    const glyphH = isPrimary
       ? iconPx * 1.22
-      : iconPx
+      : node.depth === 0
+        ? iconPx * 1.1
+        : iconPx
     const padX = node.depth === 0
       ? 10
       : node.depth >= 2
@@ -629,7 +658,7 @@ function renderFrame(): boolean {
       : node.depth >= 2
         ? 5
         : 6
-    const halfW = ((glyphH * visualRatio) * 0.5 + padX) * finalScale
+    const halfW = ((glyphH * anim.visualRatio) * 0.5 + padX) * finalScale
     const halfH = (glyphH * 0.5 + padY) * finalScale
 
     const box: ScreenNodeBox = {
@@ -640,8 +669,8 @@ function renderFrame(): boolean {
       halfH,
       pinned: node.depth === 0,
     }
-    visibleBoxes.push(box)
-    nodeLayouts.set(node.id, {
+    pooledBoxes.push(box)
+    pooledLayouts.set(node.id, {
       node,
       el,
       anim,
@@ -649,18 +678,16 @@ function renderFrame(): boolean {
       rawX,
       rawY,
       finalScale,
-      isHover,
-      isConnected,
       box,
       edgeFade: 1,
     })
   }
 
-  // 2. Enforce clean minimal spacing between rendered icons in screen space
-  resolveScreenOverlaps(visibleBoxes, SCREEN_NODE_GAP_PX, 5)
+  // 2. Enforce clean minimal spacing between rendered icons in O(N) via spatial hash grid
+  resolveScreenOverlaps(pooledBoxes, SCREEN_NODE_GAP_PX, 4)
 
   // Compute rectangular canvas edge fade from final resolved positions
-  for (const layout of nodeLayouts.values()) {
+  for (const layout of pooledLayouts.values()) {
     layout.edgeFade = computeViewportEdgeFade(
       layout.box.x,
       layout.box.y,
@@ -670,8 +697,10 @@ function renderFrame(): boolean {
     )
   }
 
-  // 3. Draw desaturated geodesic curved edges anchored to exact overlap-resolved node centers
-  for (const edge of graph.value.edges) {
+  // 3. Draw desaturated geodesic curved edges using zero-allocation 1-midpoint Bezier curves
+  const edges = graph.value.edges
+  for (let i = 0; i < edges.length; i++) {
+    const edge = edges[i]
     const pathEl = edgePathMap.get(edge.id)
     const arrowEl = edgeArrowMap.get(edge.id)
     const sAnim = animNodes.get(edge.source)
@@ -679,63 +708,68 @@ function renderFrame(): boolean {
     if (!pathEl || !sAnim || !tAnim)
       continue
 
-    const sLayout = nodeLayouts.get(edge.source)
-    const tLayout = nodeLayouts.get(edge.target)
+    const sLayout = pooledLayouts.get(edge.source)
+    const tLayout = pooledLayouts.get(edge.target)
     if (!sLayout && !tLayout) {
-      pathEl.setAttribute('d', '')
       pathEl.style.opacity = '0'
       if (arrowEl)
         arrowEl.style.opacity = '0'
       continue
     }
 
-    const endpointOffset = {
-      startDx: sLayout
-        ? sLayout.box.x - sLayout.rawX
-        : 0,
-      startDy: sLayout
-        ? sLayout.box.y - sLayout.rawY
-        : 0,
-      endDx: tLayout
-        ? tLayout.box.x - tLayout.rawX
-        : 0,
-      endDy: tLayout
-        ? tLayout.box.y - tLayout.rawY
-        : 0,
-    }
+    const sProj = sLayout
+      ? sLayout.proj
+      : projectFisheye(sAnim.x, sAnim.y, camera, projectionViewport, currentDistortion)
+    const tProj = tLayout
+      ? tLayout.proj
+      : projectFisheye(tAnim.x, tAnim.y, camera, projectionViewport, currentDistortion)
 
+    const sDx = sLayout
+      ? sLayout.box.x - sLayout.rawX
+      : 0
+    const sDy = sLayout
+      ? sLayout.box.y - sLayout.rawY
+      : 0
+    const tDx = tLayout
+      ? tLayout.box.x - tLayout.rawX
+      : 0
+    const tDy = tLayout
+      ? tLayout.box.y - tLayout.rawY
+      : 0
+
+    const sx = sProj.x + sDx
+    const sy = sProj.y + sDy
+    const tx = tProj.x + tDx
+    const ty = tProj.y + tDy
     const targetRadius = tLayout
-      ? Math.max(tLayout.box.halfW, tLayout.box.halfH) / Math.max(0.4, tLayout.proj.scale) + 3
-      : 18
+      ? Math.max(tLayout.box.halfW, tLayout.box.halfH) + 3
+      : 16
 
-    const geom = sampleFisheyeEdgePath(
-      sAnim.x,
-      sAnim.y,
-      tAnim.x,
-      tAnim.y,
+    writeFastFisheyeEdge(
+      pooledEdgeGeom,
+      sx,
+      sy,
+      tx,
+      ty,
+      (sAnim.x + tAnim.x) * 0.5,
+      (sAnim.y + tAnim.y) * 0.5,
+      (sDx + tDx) * 0.5,
+      (sDy + tDy) * 0.5,
+      targetRadius,
       camera,
       projectionViewport,
       currentDistortion,
-      7,
-      targetRadius,
-      endpointOffset,
     )
 
-    if (!geom.visible) {
-      pathEl.setAttribute('d', '')
-      pathEl.style.opacity = '0'
-      if (arrowEl)
-        arrowEl.style.opacity = '0'
-      continue
-    }
-
-    const sFade = sLayout
-      ? sLayout.edgeFade
-      : 0
-    const tFade = tLayout
-      ? tLayout.edgeFade
-      : 0
+    const sFade = sLayout ? sLayout.edgeFade : 0
+    const tFade = tLayout ? tLayout.edgeFade : 0
     const edgeFade = Math.min(sFade, tFade) * 0.65 + Math.max(sFade, tFade) * 0.35
+    const projOpacity = sProj.opacity < tProj.opacity
+      ? sProj.opacity
+      : tProj.opacity
+    const animAlpha = sAnim.alpha < tAnim.alpha
+      ? sAnim.alpha
+      : tAnim.alpha
 
     const isHighlighted = Boolean(activeHover && (edge.source === activeHover || edge.target === activeHover))
     const baseOpacity = edge.isCrossLink
@@ -750,10 +784,10 @@ function renderFrame(): boolean {
     const focusFactor = activeHover
       ? (isHighlighted ? 1.9 : 0.16)
       : 1
-    const edgeAlpha = Math.min(0.92, geom.opacity * edgeFade * Math.min(sAnim.alpha, tAnim.alpha) * baseOpacity * focusFactor)
+    const edgeAlpha = Math.min(0.92, projOpacity * edgeFade * animAlpha * baseOpacity * focusFactor)
 
-    pathEl.setAttribute('d', geom.path)
-    pathEl.style.opacity = edgeAlpha.toFixed(3)
+    pathEl.setAttribute('d', pooledEdgeGeom.path)
+    pathEl.style.opacity = edgeAlpha.toFixed(2)
     pathEl.toggleAttribute('data-highlighted', isHighlighted)
 
     if (arrowEl) {
@@ -763,17 +797,21 @@ function renderFrame(): boolean {
       else {
         arrowEl.setAttribute(
           'transform',
-          `translate(${geom.tipX.toFixed(1)} ${geom.tipY.toFixed(1)}) rotate(${geom.tipAngle.toFixed(1)})`,
+          `translate(${Math.round(pooledEdgeGeom.tipX)} ${Math.round(pooledEdgeGeom.tipY)}) rotate(${Math.round(pooledEdgeGeom.tipAngle)})`,
         )
-        arrowEl.style.opacity = Math.min(0.9, edgeAlpha * 1.1).toFixed(3)
+        arrowEl.style.opacity = Math.min(0.9, edgeAlpha * 1.1).toFixed(2)
         arrowEl.toggleAttribute('data-highlighted', isHighlighted)
       }
     }
   }
 
   // 4. Apply GPU-accelerated transforms & edge fade to every visible node
-  for (const layout of nodeLayouts.values()) {
-    const { node, el, anim, proj, finalScale, isHover, isConnected, box, edgeFade } = layout
+  for (const layout of pooledLayouts.values()) {
+    const { node, el, anim, proj, finalScale, box, edgeFade } = layout
+    const isHover = activeHover === node.id
+    const isConnected = Boolean(activeHover && hoveredNeighbors?.has(node.id))
+    const hoverScale = isHover ? 1.15 : 1
+    const renderScale = finalScale * hoverScale
     const dimFactor = activeHover && !isHover && !isConnected
       ? 0.34
       : 1
@@ -788,11 +826,18 @@ function renderFrame(): boolean {
     const zIndex = isHover
       ? 500
       : node.depth === 0
-        ? 300
+        ? (node.id === primaryRootId
+            ? 310
+            : 295)
         : Math.max(10, Math.round(200 - proj.radialDist * 120 - node.depth * 14))
 
-    el.style.transform = `translate3d(${box.x.toFixed(1)}px, ${box.y.toFixed(1)}px, 0) translate(-50%, -50%) perspective(1100px) rotateX(${tiltX.toFixed(1)}deg) rotateY(${tiltY.toFixed(1)}deg) scale(${finalScale.toFixed(3)})`
-    el.style.opacity = finalOpacity.toFixed(3)
+    const xRounded = Math.round(box.x * 2) * 0.5
+    const yRounded = Math.round(box.y * 2) * 0.5
+    const hasTilt = Math.abs(tiltX) > 0.35 || Math.abs(tiltY) > 0.35
+    el.style.transform = hasTilt
+      ? `translate3d(${xRounded}px,${yRounded}px,0) translate(-50%,-50%) perspective(1100px) rotateX(${tiltX.toFixed(1)}deg) rotateY(${tiltY.toFixed(1)}deg) scale(${renderScale.toFixed(3)})`
+      : `translate3d(${xRounded}px,${yRounded}px,0) translate(-50%,-50%) scale(${renderScale.toFixed(3)})`
+    el.style.opacity = finalOpacity.toFixed(2)
     el.style.zIndex = String(zIndex)
     el.style.pointerEvents = finalOpacity > 0.12
       ? 'auto'
@@ -801,7 +846,101 @@ function renderFrame(): boolean {
     el.toggleAttribute('data-hovered', isHover)
   }
 
+  geometrySettled = !moving
   return moving
+}
+
+/**
+ * Fast hover-only DOM pass when geometry is already settled: updates opacity,
+ * highlight attributes, and hovered scale without re-projecting or rewriting SVG paths.
+ */
+function applyHoverStyles() {
+  const activeHover = hoveredId.value
+  const hoveredNeighbors = activeHover
+    ? adjacency.value.get(activeHover)
+    : undefined
+  const primaryRootId = graph.value.rootId
+
+  const edges = graph.value.edges
+  for (let i = 0; i < edges.length; i++) {
+    const edge = edges[i]
+    const pathEl = edgePathMap.get(edge.id)
+    const arrowEl = edgeArrowMap.get(edge.id)
+    if (!pathEl)
+      continue
+    const sLayout = pooledLayouts.get(edge.source)
+    const tLayout = pooledLayouts.get(edge.target)
+    if (!sLayout && !tLayout)
+      continue
+
+    const sFade = sLayout ? sLayout.edgeFade : 0
+    const tFade = tLayout ? tLayout.edgeFade : 0
+    const edgeFade = Math.min(sFade, tFade) * 0.65 + Math.max(sFade, tFade) * 0.35
+    const sOp = sLayout ? sLayout.proj.opacity : 0.6
+    const tOp = tLayout ? tLayout.proj.opacity : 0.6
+    const projOpacity = sOp < tOp
+      ? sOp
+      : tOp
+
+    const isHighlighted = Boolean(activeHover && (edge.source === activeHover || edge.target === activeHover))
+    const baseOpacity = edge.isCrossLink
+      ? 0.14
+      : edge.depth === 1
+        ? 0.44
+        : edge.depth === 2
+          ? 0.30
+          : edge.depth === 3
+            ? 0.22
+            : 0.16
+    const focusFactor = activeHover
+      ? (isHighlighted ? 1.9 : 0.16)
+      : 1
+    const edgeAlpha = Math.min(0.92, projOpacity * edgeFade * baseOpacity * focusFactor)
+
+    pathEl.style.opacity = edgeAlpha.toFixed(2)
+    pathEl.toggleAttribute('data-highlighted', isHighlighted)
+    if (arrowEl && !edge.isCrossLink && edge.depth < 4) {
+      arrowEl.style.opacity = edgeAlpha < 0.04
+        ? '0'
+        : Math.min(0.9, edgeAlpha * 1.1).toFixed(2)
+      arrowEl.toggleAttribute('data-highlighted', isHighlighted)
+    }
+  }
+
+  for (const layout of pooledLayouts.values()) {
+    const { node, el, proj, finalScale, box, edgeFade } = layout
+    const isHover = activeHover === node.id
+    const isConnected = Boolean(activeHover && hoveredNeighbors?.has(node.id))
+    const renderScale = finalScale * (isHover ? 1.15 : 1)
+    const dimFactor = activeHover && !isHover && !isConnected
+      ? 0.34
+      : 1
+    const finalOpacity = Math.min(1, proj.opacity * edgeFade * dimFactor)
+    const tiltX = isHover
+      ? proj.tiltX * 0.15
+      : proj.tiltX
+    const tiltY = isHover
+      ? proj.tiltY * 0.15
+      : proj.tiltY
+    const zIndex = isHover
+      ? 500
+      : node.depth === 0
+        ? (node.id === primaryRootId
+            ? 310
+            : 295)
+        : Math.max(10, Math.round(200 - proj.radialDist * 120 - node.depth * 14))
+
+    const xRounded = Math.round(box.x * 2) * 0.5
+    const yRounded = Math.round(box.y * 2) * 0.5
+    const hasTilt = Math.abs(tiltX) > 0.35 || Math.abs(tiltY) > 0.35
+    el.style.transform = hasTilt
+      ? `translate3d(${xRounded}px,${yRounded}px,0) translate(-50%,-50%) perspective(1100px) rotateX(${tiltX.toFixed(1)}deg) rotateY(${tiltY.toFixed(1)}deg) scale(${renderScale.toFixed(3)})`
+      : `translate3d(${xRounded}px,${yRounded}px,0) translate(-50%,-50%) scale(${renderScale.toFixed(3)})`
+    el.style.opacity = finalOpacity.toFixed(2)
+    el.style.zIndex = String(zIndex)
+    el.toggleAttribute('data-connected', isConnected)
+    el.toggleAttribute('data-hovered', isHover)
+  }
 }
 
 function maybeExpandVisibleEdges(force = false) {
@@ -874,6 +1013,7 @@ function tick() {
 }
 
 function scheduleFrame() {
+  geometrySettled = false
   if (rafId === undefined)
     rafId = requestAnimationFrame(tick)
 }
@@ -901,13 +1041,18 @@ watch(graph, (nextGraph, prevGraph) => {
       animNodes.delete(id)
   }
 
-  for (const node of nextGraph.nodes) {
+  // Pre-parse all newly appearing SVGs in a single batch HTML pass (eliminating per-node innerHTML parses)
+  const batchIds: string[] = []
+  for (let i = 0; i < nextGraph.nodes.length; i++) {
+    const node = nextGraph.nodes[i]
+    const fullId = toFullId(node.id)
     const existing = animNodes.get(node.id)
     if (existing) {
       existing.tx = node.worldX
       existing.ty = node.worldY
     }
     else {
+      batchIds.push(fullId)
       const parentPos = node.parentId
         ? (prevPositions.get(node.parentId) ?? animNodes.get(node.parentId))
         : null
@@ -917,28 +1062,49 @@ watch(graph, (nextGraph, prevGraph) => {
       const spawnY = parentPos
         ? parentPos.y
         : node.worldY * 0.4
+      const rawRatio = getIconRatio(fullId)
       animNodes.set(node.id, {
         x: spawnX,
         y: spawnY,
         tx: node.worldX,
         ty: node.worldY,
         alpha: 0,
+        fullId,
+        visualRatio: Math.max(1, Math.min(2.2, rawRatio)),
+        wasHidden: false,
       })
     }
   }
+  if (batchIds.length > 0) {
+    const preAcquired = acquireIconSvgsBatch(batchIds)
+    for (let i = 0; i < preAcquired.length; i++) {
+      if (preAcquired[i])
+        releaseIconSvg(batchIds[i], preAcquired[i])
+    }
+  }
 
+  geometrySettled = false
   if (nextGraph.rootId && nextGraph.rootId !== prevGraph?.rootId)
     recordHistory(nextGraph.rootId)
 
   nextTick(scheduleFrame)
 }, { immediate: true })
 
+watch(hoveredId, () => {
+  if (geometrySettled && rafId === undefined && pooledLayouts.size > 0)
+    applyHoverStyles()
+  else
+    scheduleFrame()
+})
+
 watch([
-  hoveredId,
   distortion,
   viewport,
   topInset,
-], scheduleFrame)
+], () => {
+  geometrySettled = false
+  scheduleFrame()
+})
 
 // --- Pointer drag & wheel scroll/zoom navigation ---
 interface DragState {
@@ -1220,7 +1386,12 @@ onMounted(() => {
     resizeObserver = new ResizeObserver(measureStage)
     resizeObserver.observe(stageRef.value)
   }
-  unsubRatio = onIconRatioChange(scheduleFrame)
+  unsubRatio = onIconRatioChange(() => {
+    for (const anim of animNodes.values())
+      anim.visualRatio = Math.max(1, Math.min(2.2, getIconRatio(anim.fullId)))
+    geometrySettled = false
+    scheduleFrame()
+  })
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('resize', measureStage, { passive: true })
 })
@@ -1238,12 +1409,19 @@ function formatPercent(score: number): string {
   return `${Math.round(Math.max(0, Math.min(1, score)) * 100)}%`
 }
 
-function relationLabel(kind: IconGraphNode['kind']): string {
-  if (kind === 'root')
+function relationLabel(node: IconGraphNode): string {
+  if (node.depth === 0) {
+    if (hasMultiCenter.value) {
+      const idx = graph.value.rootIds.indexOf(node.id)
+      return idx >= 0
+        ? `Top match #${idx + 1}`
+        : 'Top match'
+    }
     return 'Center'
-  if (kind === 'both')
+  }
+  if (node.kind === 'both')
     return 'Semantic + Visual'
-  if (kind === 'visual')
+  if (node.kind === 'visual')
     return 'Visual'
   return 'Semantic'
 }
@@ -1330,12 +1508,14 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
           `kind-${node.kind}`,
           {
             'is-root': node.depth === 0,
+            'is-primary-root': node.id === graph.rootId,
+            'is-center-peer': node.depth === 0 && node.id !== graph.rootId,
             'is-bag': bagSet.has(toFullId(node.id)),
             'is-current': current === toFullId(node.id),
             'is-search': node.isSearchHint,
           },
         ]"
-        :aria-label="node.depth === 0 ? `${toFullId(node.id)} (centered, click for details)` : `${toFullId(node.id)} (${relationLabel(node.kind)}, click to focus)`"
+        :aria-label="node.id === graph.rootId ? `${toFullId(node.id)} (centered, click for details)` : `${toFullId(node.id)} (${relationLabel(node)}, click to focus)`"
         :aria-pressed="activeMode === 'select' ? bagSet.has(toFullId(node.id)) : undefined"
         @click="onNodeClick(node, $event)"
         @dblclick.stop="onNodeDoubleClick(node)"
@@ -1469,7 +1649,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
         <template v-if="hoveredNode">
           <code class="inspector-id">{{ toFullId(hoveredNode.id) }}</code>
           <span class="inspector-kind" :class="`kind-tag-${hoveredNode.kind}`">
-            {{ relationLabel(hoveredNode.kind) }}
+            {{ relationLabel(hoveredNode) }}
           </span>
           <span v-if="hoveredNode.depth > 0" class="inspector-scores">
             <template v-if="hoveredNode.semanticScore > 0">
@@ -1483,10 +1663,13 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
             </template>
           </span>
           <span class="inspector-hint">
-            {{ hoveredNode.depth === 0 ? 'Click to inspect' : 'Click to focus' }}
+            {{ hoveredNode.id === graph.rootId ? 'Click to inspect' : 'Click to focus' }}
           </span>
         </template>
         <template v-else-if="rootNode">
+          <span v-if="hasMultiCenter" class="inspector-kind kind-tag-root">
+            {{ graph.rootIds.length }} top matches
+          </span>
           <code class="inspector-id">{{ toFullId(rootNode.id) }}</code>
           <span class="inspector-scores">
             <template v-if="relationStats.both + relationStats.semantic > 0">
@@ -1749,6 +1932,14 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   box-shadow: 0 2px 20px color-mix(in srgb, var(--k-accent) 18%, transparent);
 }
 
+.graph-node.is-center-peer {
+  padding: 7px 8px;
+  border-radius: calc(var(--k-radius) * 1.05);
+  background: color-mix(in srgb, var(--k-accent) 8%, var(--k-surface));
+  color: color-mix(in srgb, var(--k-accent) 82%, var(--k-fg));
+  box-shadow: 0 2px 14px color-mix(in srgb, var(--k-accent) 12%, transparent);
+}
+
 .graph-node.is-bag {
   background: color-mix(in srgb, var(--k-accent) 15%, var(--k-surface));
   color: var(--k-accent);
@@ -1783,9 +1974,13 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   min-height: 1em;
 }
 
-.graph-node.is-root .node-icon {
+.graph-node.is-primary-root .node-icon {
   font-size: calc(var(--graph-icon-px, 22px) * 1.22);
   color: var(--k-accent);
+}
+
+.graph-node.is-center-peer .node-icon {
+  font-size: calc(var(--graph-icon-px, 22px) * 1.1);
 }
 
 .node-icon :deep(svg) {
