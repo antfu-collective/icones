@@ -4,8 +4,9 @@ import { notNullish } from '@antfu/utils'
 import { AsyncFzf } from 'fzf'
 import { addCollection } from 'iconify-icon'
 import { isLocalMode, staticPath } from '../env'
-import { loadCollection, saveCollection } from '../store/indexedDB'
+import { clearCollections, deleteCollection, listCachedCollectionIds, loadCollection, saveCollection } from '../store/indexedDB'
 import {
+  autoCacheFavorites,
   favoritedCollectionIds,
   isExcludedCollection,
   recentCollectionIds,
@@ -31,6 +32,7 @@ export interface CollectionInfo {
   tags?: string[]
   palette?: boolean | string
   total?: number
+  size?: string
   prepacked?: IconifyJSON
   /**
    * The icon set was deprecated and is no longer available
@@ -51,6 +53,10 @@ const loadedMetaMap = new Map<string, CollectionMeta>()
 const variantsComputed = new Set<string>()
 const installed = shallowRef<string[]>([])
 const installedSet = new Set<string>()
+const cachedInDB = shallowRef<string[]>([])
+const cachedInDBSet = new Set<string>()
+const downloading = shallowRef<string[]>([])
+const downloadingSet = new Set<string>()
 const localInstallInFlight = new Map<string, Promise<boolean>>()
 const downloadInFlight = new Map<string, Promise<boolean>>()
 
@@ -136,6 +142,15 @@ export function isInstalled(id: string) {
   void installed.value
   return installedSet.has(id)
 }
+export function isCached(id: string) {
+  void installed.value
+  void cachedInDB.value
+  return installedSet.has(id) || cachedInDBSet.has(id)
+}
+export function isDownloading(id: string) {
+  void downloading.value
+  return downloadingSet.has(id)
+}
 export function isMetaLoaded(id: string) {
   void loadedMeta.value
   return loadedMetaMap.has(id)
@@ -146,6 +161,62 @@ function markInstalled(id: string) {
     installedSet.add(id)
     installed.value = [...installed.value, id]
   }
+}
+
+function markCached(id: string) {
+  if (!cachedInDBSet.has(id)) {
+    cachedInDBSet.add(id)
+    cachedInDB.value = [...cachedInDB.value, id]
+  }
+}
+
+function setDownloading(id: string, active: boolean) {
+  if (active) {
+    if (!downloadingSet.has(id)) {
+      downloadingSet.add(id)
+      downloading.value = [...downloading.value, id]
+    }
+  }
+  else if (downloadingSet.delete(id)) {
+    downloading.value = downloading.value.filter(item => item !== id)
+  }
+}
+
+export async function syncCachedCollections() {
+  if (isLocalMode)
+    return
+  const ids = await listCachedCollectionIds()
+  let changed = false
+  for (const id of ids) {
+    if (!collectionMap.has(id))
+      continue
+    if (!cachedInDBSet.has(id)) {
+      cachedInDBSet.add(id)
+      changed = true
+    }
+  }
+  if (changed)
+    cachedInDB.value = Array.from(cachedInDBSet)
+}
+
+export async function removeCachedCollection(id: string) {
+  if (isLocalMode)
+    return
+  await deleteCollection(id)
+  if (cachedInDBSet.delete(id))
+    cachedInDB.value = cachedInDB.value.filter(item => item !== id)
+  if (installedSet.delete(id))
+    installed.value = installed.value.filter(item => item !== id)
+}
+
+export async function clearCachedCollections() {
+  if (isLocalMode)
+    return
+  await clearCollections()
+  cachedInDBSet.clear()
+  cachedInDB.value = []
+  installedSet.clear()
+  installed.value = []
 }
 
 // install any remaining preview icons (used only when eager preload is requested)
@@ -224,6 +295,7 @@ export async function tryInstallFromLocal(id: string) {
     if (!result || !result.data || typeof result.data.icons !== 'object' || !result.data.icons)
       return false
 
+    markCached(id)
     installCollectionData(id, result.data)
     return true
   })()
@@ -250,6 +322,7 @@ export async function downloadAndInstall(id: string) {
     return existing
 
   const task = (async () => {
+    setDownloading(id, true)
     try {
       const res = await fetch(`${staticPath}/collections/${id}.json`)
       if (res.ok === false)
@@ -261,13 +334,18 @@ export async function downloadAndInstall(id: string) {
 
       installCollectionData(id, data)
 
-      if (!isLocalMode)
+      if (!isLocalMode) {
+        markCached(id)
         void saveCollection(id, data)
+      }
 
       return true
     }
     catch {
       return false
+    }
+    finally {
+      setDownloading(id, false)
     }
   })()
 
@@ -329,6 +407,8 @@ export function cacheFavoritedCollections(): Promise<void> {
       for (const id of targets) {
         if (!toDownload.has(id))
           continue
+        if (!autoCacheFavorites.value)
+          break
         if (!favoritedCollectionIds.value.includes(id) || !isCacheableFavorite(id) || installed.value.includes(id))
           continue
         await downloadAndInstall(id)
@@ -342,12 +422,27 @@ export function cacheFavoritedCollections(): Promise<void> {
 }
 
 /**
- * Watch favorited collections and automatically cache them in the browser,
- * retrying when the browser regains network connectivity.
+ * Restore any already-cached favorited icon sets from IndexedDB without fetching from the network.
+ */
+export async function restoreFavoritedCollectionsFromLocal(): Promise<void> {
+  if (isLocalMode)
+    return
+  const targets = Array.from(new Set([...favoritedCollectionIds.value].reverse()))
+    .filter(id => isCacheableFavorite(id) && !installedSet.has(id))
+  if (!targets.length)
+    return
+  await Promise.all(targets.map(id => tryInstallFromLocal(id)))
+}
+
+/**
+ * Watch favorited collections and automatically cache them in the browser
+ * when enabled, retrying when the browser regains network connectivity.
  */
 export function setupFavoriteCollectionAutoCache() {
   const stopWatch = watch(
-    () => favoritedCollectionIds.value.filter(isCacheableFavorite),
+    () => autoCacheFavorites.value
+      ? favoritedCollectionIds.value.filter(isCacheableFavorite)
+      : [],
     (ids) => {
       if (ids.length > 0)
         void cacheFavoritedCollections()
@@ -356,7 +451,7 @@ export function setupFavoriteCollectionAutoCache() {
   )
 
   const onOnline = () => {
-    if (favoritedCollectionIds.value.some(isCacheableFavorite))
+    if (autoCacheFavorites.value && favoritedCollectionIds.value.some(isCacheableFavorite))
       void cacheFavoritedCollections()
   }
 
