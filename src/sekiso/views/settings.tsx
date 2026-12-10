@@ -55,6 +55,7 @@ export const settingsView = defineView(settings, {
     'collection-icons': 'button',
     'auto-cache-favorites': 'button',
     'prefer-full-cache': 'button',
+    'experimental-graph-mode': 'button',
     'option-body': 'span',
     'option-name': 'span.text',
     'option-about': 'span.caption',
@@ -319,6 +320,25 @@ export const settingsView = defineView(settings, {
                       </s.Matcher>
                     ))}
                   </s.Matchers>
+                </s.Section>
+
+                <s.Section>
+                  <s.SectionHead>
+                    <s.Title>{t('settings.experimental.title')}</s.Title>
+                    <s.Hint>{t('settings.experimental.hint')}</s.Hint>
+                  </s.SectionHead>
+
+                  <s.Group>
+                    <s.ExperimentalGraphMode>
+                      <s.OptionBody>
+                        <s.OptionName>{t('settings.experimentalGraphMode.title')}</s.OptionName>
+                        <s.OptionAbout>{t('settings.experimentalGraphMode.hint')}</s.OptionAbout>
+                      </s.OptionBody>
+                      <s.Switch>
+                        <s.SwitchThumb />
+                      </s.Switch>
+                    </s.ExperimentalGraphMode>
+                  </s.Group>
                 </s.Section>
 
                 <s.Section>

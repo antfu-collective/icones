@@ -201,6 +201,19 @@ describe('collection behavior (headless)', () => {
     inGrid.api.toggleGraph()
     expect(toggleGraph).toHaveBeenCalledTimes(1)
 
+    const armedInGrid = collection({
+      id: 'col-grid-armed',
+      showIcons: true,
+      total: 500,
+      shown: 200,
+      list: 'grid',
+      graphActive: true,
+    })
+    expect(collection.slots['graph-toggle'].attrs?.(armedInGrid.get(), armedInGrid.part('graph-toggle', { label: 'Fisheye graph' }))).toMatchObject({
+      'aria-pressed': 'true',
+    })
+    expect(collection.slots['load-more'].present?.(armedInGrid.get(), armedInGrid.part('load-more'))).toBe(true)
+
     const inGraph = collection({
       id: 'col-graph',
       showIcons: true,
@@ -480,6 +493,29 @@ describe('detail behavior (headless)', () => {
     docked.api.toggleMode()
     expect(setMode).toHaveBeenLastCalledWith('modal')
   })
+
+  it('exposes the explore-graph action only when enabled', () => {
+    const exploreGraph = vi.fn()
+    const hidden = detail({
+      id: 'detail-no-graph',
+      open: true,
+      icon: 'lucide:home',
+      canExploreGraph: false,
+      exploreGraph,
+    })
+    expect(detail.slots['explore-graph'].present?.(hidden.get(), hidden.part('explore-graph'))).toBe(false)
+
+    const visible = detail({
+      id: 'detail-with-graph',
+      open: true,
+      icon: 'lucide:home',
+      canExploreGraph: true,
+      exploreGraph,
+    })
+    expect(detail.slots['explore-graph'].present?.(visible.get(), visible.part('explore-graph'))).toBe(true)
+    visible.api.exploreGraph()
+    expect(exploreGraph).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('bag behavior (headless)', () => {
@@ -527,6 +563,26 @@ describe('settings behavior (headless)', () => {
     const setSketchAlgorithm = vi.fn()
     settings({ id: 'settings', sketchAlgorithm: 'hybrid', setSketchAlgorithm }).api.setSketchAlgorithm('hog')
     expect(setSketchAlgorithm).toHaveBeenCalledWith('hog')
+  })
+
+  it('toggles experimental graph mode and exposes switch semantics', () => {
+    const toggleExperimentalGraphMode = vi.fn()
+    const instance = settings({
+      id: 'settings-graph',
+      experimentalGraphMode: false,
+      toggleExperimentalGraphMode,
+    })
+    const slot = settings.slots['experimental-graph-mode']
+    const part = instance.part('experimental-graph-mode')
+    expect(slot.attrs?.(instance.get(), part)).toMatchObject({
+      'role': 'switch',
+      'aria-checked': 'false',
+      'aria-pressed': 'false',
+    })
+    if (typeof slot.press !== 'function')
+      throw new TypeError('Expected experimental-graph-mode switch to handle presses')
+    slot.press(part)
+    expect(toggleExperimentalGraphMode).toHaveBeenCalledTimes(1)
   })
 
   it('toggles collection UI icons and reflects the state', () => {

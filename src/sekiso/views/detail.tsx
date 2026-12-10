@@ -54,6 +54,7 @@ export const detailView = defineView(detail, {
     'bag': 'button.chip',
     'selecting': 'button.chip',
     'copy-color': 'button.chip',
+    'explore-graph': 'button.chip',
     'action-tabs': 'div',
     'action-tab': 'button.tab',
     'snippet': 'button.button',
@@ -198,6 +199,13 @@ export const detailView = defineView(detail, {
                   <s.Swatch vars={{ swatch: state.color }} />
                   <s.ColorText>{state.color}</s.ColorText>
                 </s.CopyColor>
+                <s.ExploreGraph data={{
+                  tooltip: t('detail.exploreGraphTip'),
+                }}
+                >
+                  <Icon name="graph" />
+                  {t('detail.exploreGraph')}
+                </s.ExploreGraph>
               </s.Chips>
             </s.IdRow>
             <s.MetaRow>

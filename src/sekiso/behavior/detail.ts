@@ -70,6 +70,8 @@ export const detail = defineBehavior({
     similarScope: 'collection' as SimilarScope,
     /** Whether the user has any favorited collections. */
     hasFavorites: false,
+    /** Whether the icon can be explored in the experimental fisheye relation graph. */
+    canExploreGraph: false,
   },
   ports: {
     close: port(),
@@ -85,6 +87,7 @@ export const detail = defineBehavior({
     setCase: port<(key: string) => void>(),
     setManager: port<(manager: string) => void>(),
     setSimilarScope: port<(scope: SimilarScope) => void>(),
+    exploreGraph: port(),
     showHelp: port(),
   },
   state: () => ({
@@ -313,6 +316,10 @@ export const detail = defineBehavior({
       }),
       press: ({ api }) => api.toggleCopyColor(),
     }),
+    'explore-graph': slot({
+      present: state => state.canExploreGraph,
+      press: ({ api }) => api.exploreGraph(),
+    }),
     'snippet': slot<{ value: string }>({
       props: { value: 'key' },
       press: ({ api, key }) => api.copy(key),
@@ -397,6 +404,7 @@ export const detail = defineBehavior({
       'setManager',
       'setTab',
       'setSimilarScope',
+      'exploreGraph',
     ],
   },
 })

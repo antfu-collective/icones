@@ -106,6 +106,8 @@ export const collection = defineBehavior({
     list: 'grid' as CollectionListType,
     /** Whether the experimental fisheye graph view is available on this page/collection. */
     graphEnabled: true,
+    /** Whether graph mode is currently toggled on (armed in grid or active in graph canvas). */
+    graphActive: false,
     mode: 'normal' as ActiveMode,
     drawerCollapsed: false,
     /** The width of the sidebar, in px. */
@@ -483,7 +485,7 @@ export const collection = defineBehavior({
       present: state => state.graphEnabled && hasRenderedIcons(state),
       attrs: (state, part) => ({
         'data-tooltip': part.props.label,
-        'aria-pressed': String(state.list === 'graph'),
+        'aria-pressed': String(state.graphActive || state.list === 'graph'),
       }),
       press: ({ api }) => api.toggleGraph(),
     }),

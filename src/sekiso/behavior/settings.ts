@@ -98,6 +98,7 @@ export const settings = defineBehavior({
     collectionIcons: true,
     autoCacheFavorites: true,
     preferFullCache: false,
+    experimentalGraphMode: false,
     licenses: [] as readonly string[],
     licenseGroups: [] as readonly SettingsLicenseGroup[],
     licenseCounts: {} as Readonly<Record<string, number>>,
@@ -122,6 +123,7 @@ export const settings = defineBehavior({
     toggleCollectionIcons: port<() => void>(),
     toggleAutoCacheFavorites: port<() => void>(),
     togglePreferFullCache: port<() => void>(),
+    toggleExperimentalGraphMode: port<() => void>(),
     downloadCollection: port<(id: string) => void>(),
     removeCachedCollection: port<(id: string) => void>(),
     clearCache: port<() => void>(),
@@ -240,6 +242,14 @@ export const settings = defineBehavior({
         'aria-pressed': String(state.preferFullCache),
       }),
       press: ({ api }) => api.togglePreferFullCache(),
+    }),
+    'experimental-graph-mode': slot({
+      attrs: state => ({
+        'role': 'switch',
+        'aria-checked': String(state.experimentalGraphMode),
+        'aria-pressed': String(state.experimentalGraphMode),
+      }),
+      press: ({ api }) => api.toggleExperimentalGraphMode(),
     }),
     'manage-collections': slot({
       press: ({ api }) => {
@@ -399,6 +409,7 @@ export const settings = defineBehavior({
       'toggleCollectionIcons',
       'toggleAutoCacheFavorites',
       'togglePreferFullCache',
+      'toggleExperimentalGraphMode',
       'downloadCollection',
       'removeCachedCollection',
       'clearCache',
