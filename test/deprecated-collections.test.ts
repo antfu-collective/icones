@@ -202,12 +202,17 @@ describe('deprecated icon sets', () => {
     expect(searchedWithDeprecated.icons).toContain('feather:home')
   })
 
-  it('excludes deprecated sets from sketch search lists and filtered indexes', async () => {
+  it('excludes deprecated and archived sets from sketch search lists and filtered indexes', async () => {
     const data = await import('../src/data')
+    const storage = await import('../src/store/localstorage')
     const { filterSketchIndexByCollections, POPULAR_SKETCH_COLLECTIONS } = await import('../src/utils/sketch-search')
-    const deprecatedIds = new Set(data.collections.filter(c => c.hidden).map(c => c.id))
-    for (const id of POPULAR_SKETCH_COLLECTIONS)
-      expect(deprecatedIds.has(id)).toBe(false)
+    const byId = new Map(data.collections.map(c => [c.id, c]))
+    for (const id of POPULAR_SKETCH_COLLECTIONS) {
+      const info = byId.get(id)
+      expect(info, `unknown sketch collection ${id}`).toBeDefined()
+      expect(info?.hidden, `deprecated sketch collection ${id}`).not.toBe(true)
+      expect(storage.isExcludedCollection(info!), `excluded sketch collection ${id}`).toBe(false)
+    }
 
     const index = buildIndexFromIcons([
       {

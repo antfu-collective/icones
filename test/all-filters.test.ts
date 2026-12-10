@@ -323,6 +323,109 @@ describe('getAllCollectionVariants', () => {
     ])
     expect(Object.keys(variants)).toEqual(['Line'])
   })
+
+  it('classifies size-variant sets, duotone sets, -o outline sets, and animated sets accurately', () => {
+    const variants = getAllCollectionVariants([
+      {
+        id: 'octicon',
+        name: 'Octicons',
+        category: 'UI Other / Mixed Grid',
+        palette: false,
+        suffixes: { 16: '16', 24: '24' },
+        icons: ['heart-16', 'heart-fill-16', 'alert-fill-24'],
+      },
+      {
+        id: 'garden',
+        name: 'Garden SVG Icons',
+        category: 'UI Other / Mixed Grid',
+        palette: false,
+        suffixes: { 16: '16', 20: '20' },
+        icons: ['123-stroke-16', 'bookmark-fill-20'],
+      },
+      {
+        id: 'kubai-duotone',
+        name: 'Kubai Two-tone',
+        category: 'UI 24px',
+        palette: false,
+        icons: ['home'],
+      },
+      {
+        id: 'uiw',
+        name: 'uiw icons',
+        category: 'UI Other / Mixed Grid',
+        palette: false,
+        icons: ['android', 'android-o'],
+      },
+      {
+        id: 'eos-icons',
+        name: 'EOS Icons',
+        category: 'UI 24px',
+        palette: false,
+        icons: ['arrow-rotate', 'atom-electron', 'home'],
+      },
+      {
+        id: 'struq',
+        name: 'Struq Icons',
+        category: 'UI 24px',
+        palette: false,
+        tags: ['Contains Animations'],
+        icons: ['home', 'home-draw', 'loader-spin'],
+      },
+      {
+        id: 'coolicons',
+        name: 'coolicons',
+        category: 'UI 24px',
+        palette: false,
+        suffixes: {
+          '': 'Line Regular',
+          'bulk-round': 'Bulk Round',
+          'duocolor-sharp': 'Duocolor Sharp',
+        },
+        icons: ['home', 'home-bulk-round', 'home-duocolor-sharp'],
+      },
+    ])
+
+    expect(variants.Line).toContain('octicon:heart-16')
+    expect(variants.Filled).toContain('octicon:heart-fill-16')
+    expect(variants.Filled).toContain('octicon:alert-fill-24')
+    expect(variants.Line).toContain('garden:123-stroke-16')
+    expect(variants.Filled).toContain('garden:bookmark-fill-20')
+    expect(variants.Duotone).toContain('kubai-duotone:home')
+    expect(variants.Filled).toContain('uiw:android')
+    expect(variants.Line).toContain('uiw:android-o')
+    expect(variants.Animated).toContain('eos-icons:arrow-rotate')
+    expect(variants.Animated).toContain('eos-icons:atom-electron')
+    expect(variants.Animated).not.toContain('eos-icons:home')
+    expect(variants.Animated).toContain('struq:home-draw')
+    expect(variants.Animated).toContain('struq:loader-spin')
+    expect(variants.Animated).not.toContain('struq:home')
+    expect(variants.Line).toContain('coolicons:home')
+    expect(variants.Filled).toContain('coolicons:home-bulk-round')
+    expect(variants.Duotone).toContain('coolicons:home-duocolor-sharp')
+  })
+
+  it('resolves shared variant preview icons from Iconify suffixes', () => {
+    const icons = pickVariantPreviewIcons(
+      {
+        id: 'coolicons',
+        suffixes: {
+          '': 'Line Regular',
+          'fill': 'Fill Regular',
+          'duotone': 'Duotone Regular',
+        },
+      },
+      {
+        'Line Regular': ['acorn', 'heart'],
+        'Fill Regular': ['acorn-fill', 'heart-fill'],
+        'Duotone Regular': ['acorn-duotone', 'heart-duotone'],
+      },
+    )
+    expect(icons).toEqual({
+      'Line Regular': 'coolicons:heart',
+      'Fill Regular': 'coolicons:heart-fill',
+      'Duotone Regular': 'coolicons:heart-duotone',
+    })
+  })
 })
 
 describe('preview icon pickers', () => {

@@ -362,7 +362,7 @@ export function createAgentTools(router: Router): AgentTool[] {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Words to match, for example "material" or "brand"' },
-          category: { type: 'string', description: 'Exact category name, for example "Material" or "Brands / Social"' },
+          category: { type: 'string', description: 'Exact category name, for example "Material" or "Logos"' },
           limit: { type: 'number', description: 'Maximum number of collections, 300 by default' },
           includeDeprecated: { type: 'boolean', description: 'Include deprecated icon sets (false by default)' },
         },
