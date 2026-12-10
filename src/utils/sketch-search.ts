@@ -20,6 +20,7 @@ import { collections } from '../data'
 import { staticPath } from '../env'
 import { loadCollection, loadSketchIndex, saveSketchIndex } from '../store/indexedDB'
 import { favoritedCollectionIds, isExcludedByLicense, isExcludedCollection } from '../store/localstorage'
+import { flushLoadedSubscribers } from './icon-render'
 import { resolveIconifyIcon } from './iconify-alias'
 import {
   ensureAliasIndex,
@@ -81,6 +82,7 @@ async function fetchCollectionIconifyJSON(id: string): Promise<IconifyJSONLike> 
   const cached = await loadCollection(id).catch(() => null)
   if (cached?.data?.icons) {
     addCollection(cached.data)
+    flushLoadedSubscribers()
     const data = cached.data as IconifyJSONLike
     jsonCache.set(id, data)
     return data
@@ -91,6 +93,7 @@ async function fetchCollectionIconifyJSON(id: string): Promise<IconifyJSONLike> 
     throw new Error(`Failed to fetch collection ${id}: ${res.status}`)
   const data = await res.json() as IconifyJSONLike
   addCollection(data as any)
+  flushLoadedSubscribers()
   jsonCache.set(id, data)
   return data
 }
