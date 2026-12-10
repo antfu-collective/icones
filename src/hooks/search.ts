@@ -1,16 +1,25 @@
 import type { Prediction } from 'gpu-icons-search'
 import type { Ref } from 'vue'
 import type { CollectionMeta } from '../data'
-import type { RankTerm } from '../utils/rank'
+import type { RankedIconMatch, RankTerm } from '../utils/rank'
+import type { GroupedSearchResults, SearchMatchDetail, SearchResultGroup } from '../utils/search-groups'
+import type { SketchSearchResult } from '../utils/sketch-groups'
 import { asyncExtendedMatch, AsyncFzf } from 'fzf'
 import { computed, markRaw, shallowRef, watch } from 'vue'
 import { specialTabs } from '../data'
 import { arrayIntersection, arrayUnion, filterCollectionIcons } from '../utils/filters'
 import { predictWords } from '../utils/predict'
 import { cleanupQuery, parseQueryList, serializeQueryList } from '../utils/query'
-import { rankIcons } from '../utils/rank'
+import { rankIconsDetailed, scoreExtendedQuery } from '../utils/rank'
+import {
+  combineSearchAndSketchScores,
+  extractHighlightTerms,
+  groupScoredMatches,
+  splitHighlightSegments,
+} from '../utils/search-groups'
 
 export { arrayIntersection, arrayUnion, filterCollectionIcons }
+export type { GroupedSearchResults, SearchMatchDetail, SearchResultGroup, SketchSearchResult }
 
 export function useSearch(collection: Ref<CollectionMeta | null>) {
   const route = useRoute()
@@ -83,18 +92,100 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
     }))
   })
 
-  const textIcons = shallowRef<string[]>([])
-  const sketchMatches = shallowRef<string[] | null>(null)
+  const textResults = shallowRef<RankedIconMatch[] | null>(null)
+  const sketchMatches = shallowRef<SketchSearchResult | null>(null)
   let controller: AbortController | undefined
 
-  const icons = computed(() => {
+  const hasFilterScope = computed(() => Boolean(
+    categories.value.length
+    || variants.value.length
+    || collection.value?.id === 'recent',
+  ))
+
+  const sketchFilterIds = computed<ReadonlySet<string> | undefined>(() => {
+    if (textResults.value !== null)
+      return new Set(textResults.value.map(m => m.id))
+    if (hasFilterScope.value)
+      return new Set(iconSource.value)
+    return undefined
+  })
+
+  const groupedResults = computed<GroupedSearchResults | null>(() => {
+    const text = textResults.value
     const sketch = sketchMatches.value
-    if (!sketch)
-      return textIcons.value
-    if (!search.value && !categories.value.length && !variants.value.length && collection.value?.id !== 'recent')
-      return sketch
-    const allowed = new Set(textIcons.value)
-    return sketch.filter(id => allowed.has(id))
+    if (!text && !sketch)
+      return null
+
+    if (text && !sketch) {
+      return groupScoredMatches(
+        text.map((m): [string, SearchMatchDetail] => [
+          m.id,
+          {
+            score: m.score,
+            textScore: m.score,
+            matchedTerms: m.matchedTerms,
+            predictedFrom: m.predictedFrom,
+          },
+        ]),
+        { presorted: true },
+      )
+    }
+
+    if (!text && sketch) {
+      const allowed = hasFilterScope.value
+        ? new Set(iconSource.value)
+        : null
+      const filtered = allowed
+        ? sketch.matches.filter(m => allowed.has(m.id))
+        : sketch.matches
+      return groupScoredMatches(
+        filtered.map((m): [string, SearchMatchDetail] => [
+          m.id,
+          {
+            score: m.score,
+            sketchScore: m.score,
+          },
+        ]),
+        {
+          groupTotals: allowed ? undefined : sketch.groupTotals,
+          presorted: true,
+        },
+      )
+    }
+
+    // Both text search and drawing search are active: intersect and combine scores
+    const textById = new Map<string, RankedIconMatch>()
+    for (let i = 0; i < text!.length; i++)
+      textById.set(text![i].id, text![i])
+
+    const combined: [string, SearchMatchDetail][] = []
+    for (let i = 0; i < sketch!.matches.length; i++) {
+      const s = sketch!.matches[i]
+      const t = textById.get(s.id)
+      if (!t)
+        continue
+      combined.push([
+        s.id,
+        {
+          score: combineSearchAndSketchScores(t.score, s.score),
+          textScore: t.score,
+          sketchScore: s.score,
+          matchedTerms: t.matchedTerms,
+          predictedFrom: t.predictedFrom,
+        },
+      ])
+    }
+
+    return groupScoredMatches(combined, { presorted: false })
+  })
+
+  const searchGroups = computed<readonly SearchResultGroup[] | null>(() => groupedResults.value?.groups ?? null)
+  const searchScores = computed<ReadonlyMap<string, SearchMatchDetail> | null>(() => groupedResults.value?.scores ?? null)
+
+  const icons = computed(() => {
+    if (groupedResults.value)
+      return groupedResults.value.icons
+    return iconSource.value
   })
 
   function filterAll(pattern: string) {
@@ -121,7 +212,7 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
 
     const parts = searchParts.value
     if (!parts.length) {
-      textIcons.value = iconSource.value
+      textResults.value = null
       return
     }
 
@@ -136,9 +227,14 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
       if (signal.aborted)
         return
 
-      // The user writes fzf syntax, keep the query as typed
+      // The user writes fzf syntax, keep the query as typed while scoring matches cleanly
       if (/['^$!|]/.test(typed)) {
-        textIcons.value = results
+        const scored: RankedIconMatch[] = results.map((id) => {
+          const { score, matchedTerms } = scoreExtendedQuery(id, typed)
+          return { id, score, matchedTerms }
+        })
+        scored.sort((a, b) => b.score - a.score)
+        textResults.value = scored
         return
       }
 
@@ -148,7 +244,7 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
           results,
         ],
       ]
-      textIcons.value = rankIcons(matches)
+      textResults.value = rankIconsDetailed(matches)
 
       // Rank the matches of the predicted words together with the matches of the typed text.
       // A close match of a predicted word comes before a loose match of the typed text.
@@ -175,12 +271,17 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
           {
             parts: predictedParts,
             weight: predictionWeight(prediction),
+            predictedFrom: {
+              from: prediction.from,
+              word: prediction.word,
+              kind: prediction.kind,
+            },
           },
           found,
         ])
       }
       if (predictions.length)
-        textIcons.value = rankIcons(matches)
+        textResults.value = rankIconsDetailed(matches)
     }
     catch {
       // The search is canceled
@@ -214,17 +315,17 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
   })
 
   watch(search, (value) => {
-    if (!value) {
+    if (!value || !searchParts.value.length) {
       cancelDebouncedSearch()
       controller?.abort()
-      textIcons.value = iconSource.value
+      textResults.value = null
       return
     }
 
     // Show the plain matches at once, the predictions follow after the debounce
     if (isAll.value && !useExtendedMatch.value) {
       const parts = searchParts.value
-      textIcons.value = rankIcons([
+      textResults.value = rankIconsDetailed([
         [
           { parts, weight: 1 },
           filterAll(parts.join(' ')),
@@ -242,7 +343,11 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
     variants,
     iconSource,
     icons,
+    searchGroups,
+    searchScores,
     sketchMatches,
+    sketchFilterIds,
+    hasTextSearch: computed(() => searchParts.value.length > 0),
   }
 }
 
@@ -255,18 +360,30 @@ function predictionWeight(prediction: Prediction) {
     : 0.7) + prediction.score * 0.3
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+}
+
 // @unocss-include
 export function getSearchHighlightHTML(
   text: string,
   search: string,
   baseClass = 'color-fade',
   activeClass = 'text-primary',
+  terms?: readonly string[],
 ) {
-  const start = text.indexOf(search || '')
-
-  if (!search || start < 0)
-    return `<span class="${baseClass}">${text}</span>`
-
-  const end = start + search.length
-  return `<span class="${baseClass}">${text.slice(0, start)}<b class="${activeClass}">${text.slice(start, end)}</b>${text.slice(end)}</span>`
+  const effectiveTerms = terms?.length
+    ? terms
+    : extractHighlightTerms(search)
+  const segments = splitHighlightSegments(text, effectiveTerms)
+  const inner = segments
+    .map(seg => seg.match
+      ? `<b class="${activeClass}">${escapeHtml(seg.text)}</b>`
+      : escapeHtml(seg.text))
+    .join('')
+  return `<span class="${baseClass}">${inner}</span>`
 }

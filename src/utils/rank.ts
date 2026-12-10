@@ -7,6 +7,24 @@ const DASH = 45 // '-'
 export interface RankTerm {
   parts: string[]
   weight: number
+  /** Present when this term came from a predicted synonym or spelling correction. */
+  predictedFrom?: {
+    from: string
+    word: string
+    kind: 'related' | 'correction' | 'completion'
+  }
+}
+
+export interface RankedIconMatch {
+  id: string
+  score: number
+  /** Normalized query words that produced the winning score for this icon. */
+  matchedTerms: readonly string[]
+  predictedFrom?: {
+    from: string
+    word: string
+    kind: 'related' | 'correction' | 'completion'
+  }
 }
 
 /**
@@ -76,12 +94,16 @@ export function scoreName(name: string, parts: string[]): number {
 }
 
 /**
- * Sort the icons by their best score over the terms, highest first.
+ * Sort the icons by their best score over the terms, highest first, preserving
+ * per-icon score and winning term metadata.
  * `matches` holds, for each term, the icons that the term found.
  * The first term is the typed text, it can find many icons, the others should find fewer.
  * An icon that has the same score as another keeps its order.
  */
-export function rankIcons(matches: [RankTerm, string[]][]): string[] {
+export function rankIconsDetailed(matches: [RankTerm, string[]][]): RankedIconMatch[] {
+  if (!matches.length)
+    return []
+
   const [[term, icons], ...others] = matches.map(([term, icons]): [RankTerm, string[]] => [
     {
       ...term,
@@ -89,43 +111,151 @@ export function rankIcons(matches: [RankTerm, string[]][]): string[] {
     },
     icons,
   ])
+
+  interface BestEntry {
+    score: number
+    matchedTerms: readonly string[]
+    predictedFrom?: RankTerm['predictedFrom']
+  }
+
   // Score the icons of the other terms first, to look them up quickly in a small map
-  const otherScores = new Map<string, number>()
+  const otherScores = new Map<string, BestEntry>()
   for (const [other, found] of others) {
+    if (!other.parts.length)
+      continue
     for (const icon of found) {
       const score = other.weight * scoreName(icon, other.parts)
-      if (score > (otherScores.get(icon) ?? -1))
-        otherScores.set(icon, score)
+      const prev = otherScores.get(icon)
+      if (!prev || score > prev.score) {
+        otherScores.set(icon, {
+          score,
+          matchedTerms: other.parts,
+          predictedFrom: other.predictedFrom,
+        })
+      }
     }
   }
 
   // The scores have few distinct values, group the icons by score instead of sorting them all
-  const groups = new Map<number, string[]>()
-  function add(icon: string, score: number) {
-    const group = groups.get(score)
+  const groups = new Map<number, RankedIconMatch[]>()
+  function add(entry: RankedIconMatch) {
+    const group = groups.get(entry.score)
     if (group)
-      group.push(icon)
+      group.push(entry)
     else
-      groups.set(score, [icon])
+      groups.set(entry.score, [entry])
   }
   for (const icon of icons) {
-    let score = term.weight * scoreName(icon, term.parts)
+    let score = term.parts.length
+      ? term.weight * scoreName(icon, term.parts)
+      : term.weight
+    let matchedTerms: readonly string[] = term.parts
+    let predictedFrom = term.predictedFrom
     const other = otherScores.get(icon)
     if (other !== undefined) {
-      score = Math.max(score, other)
+      if (other.score > score) {
+        score = other.score
+        matchedTerms = other.matchedTerms
+        predictedFrom = other.predictedFrom
+      }
       otherScores.delete(icon)
     }
-    add(icon, score)
+    add({
+      id: icon,
+      score,
+      matchedTerms,
+      predictedFrom,
+    })
   }
-  for (const [icon, score] of otherScores)
-    add(icon, score)
+  for (const [icon, other] of otherScores) {
+    add({
+      id: icon,
+      score: other.score,
+      matchedTerms: other.matchedTerms,
+      predictedFrom: other.predictedFrom,
+    })
+  }
 
   const scores = Array.from(groups.keys()).sort((a, b) => b - a)
-  const result: string[] = []
+  const result: RankedIconMatch[] = []
   for (let i = 0; i < scores.length; i++) {
     const bucket = groups.get(scores[i])!
     for (let j = 0; j < bucket.length; j++)
       result.push(bucket[j])
   }
   return result
+}
+
+/**
+ * Score an icon name against an fzf extended-syntax query (e.g. `^mdi: arrow`, `'home`, `!outline`, `home | star`).
+ * Strips syntax operators and ignores negated terms; pure prefix/negation filters score 1.
+ */
+export function scoreExtendedQuery(icon: string, query: string): { score: number, matchedTerms: string[] } {
+  const alternatives = query
+    .toLowerCase()
+    .split('|')
+    .map(alt => alt.trim())
+    .filter(Boolean)
+
+  if (!alternatives.length)
+    return { score: 1, matchedTerms: [] }
+
+  let bestScore = -1
+  let bestTerms: string[] = []
+  let hadFilterOnlyAlt = false
+
+  for (const alt of alternatives) {
+    const tokens = alt.split(/\s+/).filter(Boolean)
+    const positiveParts: string[] = []
+    let hasPrefixOrNegation = false
+
+    for (const raw of tokens) {
+      if (raw.startsWith('!')) {
+        hasPrefixOrNegation = true
+        continue
+      }
+      let cleaned = raw.replace(/^['^]+/, '').replace(/\$+$/, '')
+      if (!cleaned)
+        continue
+      const colon = cleaned.indexOf(':')
+      if (colon >= 0) {
+        hasPrefixOrNegation = true
+        cleaned = cleaned.slice(colon + 1)
+      }
+      if (!cleaned)
+        continue
+      for (const piece of cleaned.split('-')) {
+        if (piece)
+          positiveParts.push(piece)
+      }
+    }
+
+    if (!positiveParts.length) {
+      if (hasPrefixOrNegation)
+        hadFilterOnlyAlt = true
+      continue
+    }
+
+    const score = scoreName(icon, positiveParts)
+    if (score > bestScore) {
+      bestScore = score
+      bestTerms = positiveParts
+    }
+  }
+
+  if (bestScore >= 0)
+    return { score: bestScore, matchedTerms: bestTerms }
+  if (hadFilterOnlyAlt)
+    return { score: 1, matchedTerms: [] }
+  return { score: 0, matchedTerms: [] }
+}
+
+/**
+ * Sort the icons by their best score over the terms, highest first.
+ * `matches` holds, for each term, the icons that the term found.
+ * The first term is the typed text, it can find many icons, the others should find fewer.
+ * An icon that has the same score as another keeps its order.
+ */
+export function rankIcons(matches: [RankTerm, string[]][]): string[] {
+  return rankIconsDetailed(matches).map(m => m.id)
 }

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { Stroke, StrokePoint } from 'sketch-svg-match'
 import type { SketchIndexSource, SketchLoadProgress } from '../utils/sketch-search'
-import { match } from 'sketch-svg-match'
 import { enabledCollections } from '../data'
 import { IconSetKey } from '../hooks'
 import { isDark, isFavoritedCollection, recentIconIds, savedLicenseIds, sketchAlgorithm, themeName } from '../store'
 import { eraseSketchStrokes } from '../utils/sketch-eraser'
+import { matchSketchByGroups } from '../utils/sketch-groups'
 import { decodeSketchQuery, encodeSketchStrokes } from '../utils/sketch-query'
 import {
   getCollectionSketchIndex,
@@ -16,9 +16,17 @@ import {
 
 const COMPACT_SIZE = 180
 const EXPANDED_SIZE = 300
-const MATCH_LIMIT = 150
 
-const { collectionId, sketchMatches, sketchQuery, sketchWrap, canWrapIcons } = inject(IconSetKey)!
+const {
+  icons,
+  collectionId,
+  sketchMatches,
+  sketchFilterIds,
+  hasTextSearch,
+  sketchQuery,
+  sketchWrap,
+  canWrapIcons,
+} = inject(IconSetKey)!
 
 const boxRef = ref<HTMLElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
@@ -90,7 +98,7 @@ const statusText = computed(() => {
   if (!hasStrokes.value)
     return 'Draw to match'
   if (lastQueryMs.value != null)
-    return `${matchCount.value} · ${lastQueryMs.value.toFixed(1)} ms`
+    return `${icons.value.length} · ${lastQueryMs.value.toFixed(1)} ms`
   return ''
 })
 
@@ -219,10 +227,13 @@ function runMatch() {
   }))
 
   const t0 = performance.now()
-  const results = match(index, scaled, { limit: MATCH_LIMIT })
+  const result = matchSketchByGroups(index, scaled, {
+    filterIds: sketchFilterIds.value,
+    includeBelowMinScore: hasTextSearch.value,
+  })
   lastQueryMs.value = performance.now() - t0
-  matchCount.value = results.length
-  sketchMatches.value = results.map(r => r.id)
+  matchCount.value = result.matches.length
+  sketchMatches.value = result
 }
 
 const throttledMatch = useThrottleFn(runMatch, 45, true)
@@ -428,7 +439,7 @@ async function loadIndexForCurrentScope() {
         ? err.message
         : 'Failed to load visual index'
       if (hasStrokes.value)
-        sketchMatches.value = []
+        sketchMatches.value = { matches: [] }
     }
   }
   finally {
@@ -470,6 +481,11 @@ watch(currentScopeKey, () => {
   sketchMatches.value = null
   if (hasStrokes.value)
     void loadIndexForCurrentScope()
+})
+
+watch([sketchFilterIds, hasTextSearch], () => {
+  if (hasStrokes.value && currentIndex.value)
+    runMatch()
 })
 
 watch([isDark, themeName, canvasSize], () => {
