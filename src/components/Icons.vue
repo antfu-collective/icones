@@ -311,6 +311,7 @@ const ratioVersion = ref(0)
 let scrollerEl: HTMLElement | Window | null = null
 let resizeObserver: ResizeObserver | null = null
 let scrollRaf: number | undefined
+let measureRaf: number | undefined
 let unsubRatio: (() => void) | undefined
 
 const spacingPx = computed(() => SPACING_PX[props.spacing] ?? 16)
@@ -378,6 +379,10 @@ function detachScroller() {
   if (scrollRaf !== undefined) {
     cancelAnimationFrame(scrollRaf)
     scrollRaf = undefined
+  }
+  if (measureRaf !== undefined) {
+    cancelAnimationFrame(measureRaf)
+    measureRaf = undefined
   }
   if (scrollerEl) {
     scrollerEl.removeEventListener('scroll', handleScroll)
@@ -641,9 +646,22 @@ const nonVirtualIcons = computed(() => props.virtual
       ? props.icons.slice(0, props.limit)
       : props.icons))
 
+function scheduleMeasureOffset() {
+  if (typeof requestAnimationFrame === 'undefined') {
+    nextTick(measureOffset)
+    return
+  }
+  if (measureRaf !== undefined)
+    return
+  measureRaf = requestAnimationFrame(() => {
+    measureRaf = undefined
+    measureOffset()
+  })
+}
+
 watch(() => [props.icons, props.wrapSpacer], () => {
   if (props.virtual)
-    nextTick(measureOffset)
+    scheduleMeasureOffset()
 })
 
 function getItem(e: Event) {

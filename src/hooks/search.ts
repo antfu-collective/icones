@@ -84,6 +84,7 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
   })
 
   const textIcons = shallowRef<string[]>([])
+  const textIconSet = computed(() => new Set(textIcons.value))
   const sketchMatches = shallowRef<string[] | null>(null)
   let controller: AbortController | undefined
 
@@ -93,7 +94,7 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
       return textIcons.value
     if (!search.value && !categories.value.length && !variants.value.length && collection.value?.id !== 'recent')
       return sketch
-    const allowed = new Set(textIcons.value)
+    const allowed = textIconSet.value
     return sketch.filter(id => allowed.has(id))
   })
 
