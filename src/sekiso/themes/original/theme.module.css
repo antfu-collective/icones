@@ -839,8 +839,7 @@
 
 .button.settings-collection-icons,
 .button.settings-auto-cache-favorites,
-.button.settings-prefer-full-cache,
-.button.settings-experimental-graph-mode {
+.button.settings-prefer-full-cache {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -883,11 +882,9 @@
 .settings-group > .button.settings-collection-icons + *,
 .settings-group > .button.settings-auto-cache-favorites + *,
 .settings-group > .button.settings-prefer-full-cache + *,
-.settings-group > .button.settings-experimental-graph-mode + *,
 .settings-group > * + .button.settings-collection-icons,
 .settings-group > * + .button.settings-auto-cache-favorites,
-.settings-group > * + .button.settings-prefer-full-cache,
-.settings-group > * + .button.settings-experimental-graph-mode {
+.settings-group > * + .button.settings-prefer-full-cache {
   border-block-start: 1px solid var(--k-line);
 }
 

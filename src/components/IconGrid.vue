@@ -16,19 +16,7 @@ const RELATED_MIN_VISUAL_SCORE = 0.65
 const HOVER_LOAD_DELAY = 120
 const MULTI_COLLECTION_NAME_POOL_LIMIT = 2000
 
-const {
-  icons,
-  max,
-  namespace,
-  search,
-  current,
-  viewMode,
-  graphArmed,
-  sketchWrap,
-  select,
-  exitGraph,
-  loadMore,
-} = inject(IconSetKey)!
+const { icons, max, namespace, search, current, viewMode, sketchWrap, select, loadMore } = inject(IconSetKey)!
 
 const isGraphView = computed(() => viewMode.value === 'graph')
 
@@ -261,22 +249,6 @@ watch([
 <template>
   <IconFisheyeGraph v-if="isGraphView" />
   <template v-else>
-    <div
-      v-if="graphArmed && activeMode === 'normal'"
-      class="graph-armed-banner"
-      role="status"
-    >
-      <span class="graph-armed-dot" aria-hidden="true" />
-      <span class="graph-armed-text">Graph mode · Click any icon to explore its relations</span>
-      <button
-        type="button"
-        class="graph-armed-exit"
-        aria-label="Exit graph mode"
-        @click="exitGraph()"
-      >
-        Done
-      </button>
-    </div>
     <Icons
       :key="namespace"
       :icons="icons"
@@ -298,49 +270,3 @@ watch([
     <div ref="sentinel" />
   </template>
 </template>
-
-<style scoped>
-.graph-armed-banner {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-  padding: 5px 10px 5px 12px;
-  border: 1px solid color-mix(in srgb, var(--k-accent) 28%, var(--k-line));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--k-accent) 7%, var(--k-surface));
-  color: var(--k-fg);
-  font-size: 0.78rem;
-  line-height: 1.3;
-}
-
-.graph-armed-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--k-accent);
-  flex: none;
-}
-
-.graph-armed-text {
-  color: color-mix(in srgb, var(--k-fg) 84%, var(--k-muted));
-}
-
-.graph-armed-exit {
-  padding: 2px 8px;
-  border: 1px solid color-mix(in srgb, var(--k-line) 85%, transparent);
-  border-radius: 999px;
-  background: var(--k-surface);
-  color: var(--k-muted);
-  font-size: 0.72rem;
-  cursor: pointer;
-  transition:
-    color 0.14s ease,
-    border-color 0.14s ease;
-}
-
-.graph-armed-exit:hover {
-  border-color: color-mix(in srgb, var(--k-accent) 50%, var(--k-line));
-  color: var(--k-accent);
-}
-</style>

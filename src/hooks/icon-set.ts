@@ -18,7 +18,6 @@ export interface IconSetContext {
   collectionId: ComputedRef<string>
   collectionCategories: ComputedRef<Record<string, string[]> | undefined>
   viewMode: ComputedRef<CollectionListType>
-  graphArmed: ComputedRef<boolean>
   graphSearchOnly: Ref<boolean>
   detailDocked: ComputedRef<boolean>
   sketchMatches: Ref<string[] | null>
@@ -27,7 +26,6 @@ export interface IconSetContext {
   canWrapIcons: ComputedRef<boolean>
   select: (icon: string, event?: MouseEvent) => void
   selectIcon: (icon: string) => void
-  exitGraph: (iconId?: string) => void
   loadMore: (step?: number) => void
 }
 

@@ -23,7 +23,6 @@ import {
   detailMode,
   drawerCollapsed,
   drawerWidth,
-  experimentalGraphMode,
   favoritedCollectionIds,
   getSearchResults,
   ICON_SIZE_MAX,
@@ -51,7 +50,6 @@ import { getIconSnippet } from '../utils/icons'
 import { PackIconFont, PackJsonZip, PackSvgZip } from '../utils/pack'
 import { cleanupQuery } from '../utils/query'
 import { isEncodedSketchQuery } from '../utils/sketch-query'
-import { runGraphViewTransition } from '../utils/view-transition'
 
 const props = defineProps<{
   home?: boolean
@@ -164,8 +162,7 @@ const namespace = computed(() => (id.value != null && !isSpecial.value)
 const hasEncodedSketch = computed(() => sketchQuery.value !== '')
 const hasSketch = computed(() => sketchMatches.value !== null || hasEncodedSketch.value)
 const hasSearchQuery = computed(() => search.value.trim() !== '')
-const hasActiveQuery = computed(() => hasSearchQuery.value || hasSketch.value)
-const graphSupported = computed(() => isGraphViewSupported({
+const graphEnabled = computed(() => isGraphViewSupported({
   isHome: isHome.value,
   collectionId: routeCollectionId.value,
   collectionCategory: routeCollectionCategory.value,
@@ -197,9 +194,6 @@ async function replaceQuery(patch: Record<string, string>): Promise<void> {
   })
 }
 
-const graphEnabled = computed(() => graphSupported.value
-  && (experimentalGraphMode.value || rawViewQuery.value === 'graph' || Boolean(rawLegacyFocusQuery.value)))
-
 // Migrate legacy `?focus=` links to unified `?icon=` selection
 watch([rawLegacyFocusQuery, current], ([legacyFocus, cur]) => {
   if (!legacyFocus)
@@ -212,7 +206,7 @@ watch([rawLegacyFocusQuery, current], ([legacyFocus, cur]) => {
   })
 }, { immediate: true })
 
-// Sync explicit `?view=` URL param into session graph mode preference
+// Sync explicit `?view=` URL param into session graph preference
 watch(rawViewQuery, (raw) => {
   if (raw === 'graph')
     preferGraphView.value = true
@@ -220,24 +214,19 @@ watch(rawViewQuery, (raw) => {
     preferGraphView.value = false
 }, { immediate: true })
 
-watch(experimentalGraphMode, (enabled) => {
-  if (!enabled)
-    preferGraphView.value = false
-})
-
-const hasSelectedInCollection = computed(() => Boolean(
-  current.value && (!namespace.value || current.value.startsWith(namespace.value)),
-))
-
-const graphArmed = computed(() => graphEnabled.value && preferGraphView.value)
-
 const viewMode = computed<CollectionListType>(() => {
-  if (graphArmed.value && (hasSelectedInCollection.value || hasActiveQuery.value))
+  if (graphEnabled.value && (rawViewQuery.value === 'graph' || (!rawViewQuery.value && preferGraphView.value)))
     return 'graph'
   return listType.value === 'list'
     ? 'list'
     : 'grid'
 })
+
+// Keep `?view=graph` in the URL when returning to a supported collection while graph mode is preferred
+watch([graphEnabled, preferGraphView, rawViewQuery], ([enabled, preferred, raw]) => {
+  if (enabled && preferred && !raw)
+    void replaceQuery({ view: 'graph' })
+}, { immediate: true })
 
 const effectiveDetailMode = computed(() => viewMode.value === 'graph'
   ? 'dock'
@@ -259,143 +248,39 @@ const graphSearchOnly = computed({
   },
 })
 
-function bareIconName(fullId: string): string {
-  const ns = namespace.value
-  if (ns && fullId.startsWith(ns))
-    return fullId.slice(ns.length)
-  return fullId
-}
-
-function belongsToCollection(icon: string): boolean {
-  return Boolean(icon && (!namespace.value || icon.startsWith(namespace.value)))
-}
-
 function selectIcon(nextIcon: string) {
   const normalized = nextIcon || ''
-  const wasInGraph = viewMode.value === 'graph'
-  const willBeInGraph = graphArmed.value && (belongsToCollection(normalized) || hasActiveQuery.value)
-  const morphIcon = normalized || current.value
-  const patch: Record<string, string> = {
+  if (current.value === normalized)
+    return
+  void replaceQuery({
     icon: normalized,
     similar: normalized
       ? (route.query.similar as string || '')
       : '',
-  }
-  if (willBeInGraph)
-    patch.view = 'graph'
-  else if (route.query.view === 'graph')
-    patch.view = ''
-
-  const apply = () => replaceQuery(patch)
-
-  if (wasInGraph !== willBeInGraph) {
-    void runGraphViewTransition({
-      iconId: morphIcon
-        ? bareIconName(morphIcon)
-        : undefined,
-      direction: willBeInGraph
-        ? 'to-graph'
-        : 'to-grid',
-      update: apply,
-    })
-  }
-  else {
-    void apply()
-  }
-}
-
-function exitGraph(iconId?: string) {
-  const wasInGraph = viewMode.value === 'graph'
-  const morphId = iconId
-    ? bareIconName(iconId)
-    : (current.value
-        ? bareIconName(current.value)
-        : undefined)
-
-  // If a search is active, disable graph mode so "Back to grid" always returns to the grid;
-  // otherwise clear selection so we return to the armed grid ready for the next click.
-  const disableMode = !wasInGraph || hasActiveQuery.value || !current.value
-  const patch: Record<string, string> = {
-    view: '',
-  }
-  if (disableMode) {
-    patch.searchOnly = ''
-  }
-  else {
-    patch.icon = ''
-    patch.similar = ''
-  }
-
-  const apply = async () => {
-    if (disableMode)
-      preferGraphView.value = false
-    if (route.query.view || route.query.searchOnly || (!disableMode && route.query.icon))
-      await replaceQuery(patch)
-  }
-
-  if (wasInGraph) {
-    void runGraphViewTransition({
-      iconId: morphId,
-      direction: 'to-grid',
-      update: apply,
-    })
-  }
-  else {
-    void apply()
-  }
+  })
 }
 
 function setList(next: CollectionListType) {
   if (next === 'graph') {
     if (!graphEnabled.value)
       return
-    const willEnterGraph = hasSelectedInCollection.value || hasActiveQuery.value
-    const apply = async () => {
-      preferGraphView.value = true
-      if (willEnterGraph)
-        await replaceQuery({ view: 'graph' })
-    }
-    if (willEnterGraph && viewMode.value !== 'graph') {
-      void runGraphViewTransition({
-        iconId: current.value
-          ? bareIconName(current.value)
-          : undefined,
-        direction: 'to-graph',
-        update: apply,
-      })
-    }
-    else {
-      void apply()
-    }
+    preferGraphView.value = true
+    if (route.query.view !== 'graph')
+      void replaceQuery({ view: 'graph' })
     return
   }
+  preferGraphView.value = false
   listType.value = next
-  const wasInGraph = viewMode.value === 'graph'
-  const apply = async () => {
-    preferGraphView.value = false
-    if (route.query.view || route.query.searchOnly) {
-      await replaceQuery({
-        view: '',
-        searchOnly: '',
-      })
-    }
-  }
-  if (wasInGraph) {
-    void runGraphViewTransition({
-      iconId: current.value
-        ? bareIconName(current.value)
-        : undefined,
-      direction: 'to-grid',
-      update: apply,
+  if (route.query.view || route.query.searchOnly) {
+    void replaceQuery({
+      view: '',
+      searchOnly: '',
     })
-  }
-  else {
-    void apply()
   }
 }
 
 function toggleGraph() {
-  if (viewMode.value === 'graph' || graphArmed.value) {
+  if (viewMode.value === 'graph') {
     setList(listType.value === 'list'
       ? 'list'
       : 'grid')
@@ -403,53 +288,6 @@ function toggleGraph() {
   else {
     setList('graph')
   }
-}
-
-const canExploreCurrentInGraph = computed(() => {
-  if (!experimentalGraphMode.value || !current.value || viewMode.value === 'graph')
-    return false
-  if (graphSupported.value && belongsToCollection(current.value))
-    return true
-  const prefix = current.value.split(':')[0]
-  if (!prefix)
-    return false
-  const info = sortedCollectionsInfo.value.find(c => c.id === prefix)
-  return isGraphViewSupported({
-    isHome: false,
-    collectionId: prefix,
-    collectionCategory: info?.category,
-  })
-})
-
-function exploreIconInGraph(icon: string) {
-  if (!icon)
-    return
-  if (graphSupported.value && belongsToCollection(icon)) {
-    const apply = async () => {
-      preferGraphView.value = true
-      await replaceQuery({
-        view: 'graph',
-        icon,
-      })
-    }
-    void runGraphViewTransition({
-      iconId: bareIconName(icon),
-      direction: 'to-graph',
-      update: apply,
-    })
-    return
-  }
-  const prefix = icon.split(':')[0]
-  if (!prefix)
-    return
-  preferGraphView.value = true
-  void router.push({
-    path: `/collection/${prefix}`,
-    query: cleanupQuery({
-      view: 'graph',
-      icon,
-    }),
-  })
 }
 
 const showCollections = computed(() => isHome.value && !hasSketch.value && viewMode.value !== 'graph')
@@ -483,29 +321,12 @@ watch(namespace, () => {
   max.value = maxMap.get(namespace.value) || 200
 })
 
-// Reset the selected icon whenever search or sketch updates; when Graph mode is active and a query
-// is present, Graph view stays visible showing the search matches.
+// Reset the selected icon whenever search or sketch updates while keeping the current view (including Graph)
 watch([search, sketchMatches], ([nextSearch, nextSketch], [prevSearch, prevSketch]) => {
   if (nextSearch === prevSearch && nextSketch === prevSketch)
     return
-  const nextActive = Boolean(nextSearch.trim() || nextSketch !== null)
-  const prevActive = Boolean(prevSearch.trim() || prevSketch !== null)
-  if (current.value) {
+  if (current.value)
     selectIcon('')
-    return
-  }
-  if (graphArmed.value && nextActive !== prevActive) {
-    void runGraphViewTransition({
-      direction: nextActive
-        ? 'to-graph'
-        : 'to-grid',
-      update: () => replaceQuery({
-        view: nextActive
-          ? 'graph'
-          : '',
-      }),
-    })
-  }
 })
 
 function onCopy(status: boolean) {
@@ -578,7 +399,6 @@ provide(IconSetKey, {
   collectionId: computed(() => id.value || ''),
   collectionCategories: computed(() => collection.value?.categories),
   viewMode,
-  graphArmed,
   graphSearchOnly,
   detailDocked: isDetailDocked,
   sketchMatches,
@@ -587,7 +407,6 @@ provide(IconSetKey, {
   canWrapIcons,
   select: onSelect,
   selectIcon,
-  exitGraph,
   loadMore,
 })
 
@@ -779,7 +598,6 @@ const options = computed(() => ({
   sizeStep: ICON_SIZE_STEP,
   list: viewMode.value,
   graphEnabled: graphEnabled.value,
-  graphActive: graphArmed.value || viewMode.value === 'graph',
   mode: activeMode.value,
   drawerCollapsed: isDrawerCollapsed.value,
   drawerWidth: drawerWidth.value,
@@ -971,13 +789,11 @@ const drawerOptions = computed(() => ({
             :mode="effectiveDetailMode"
             :disable-arrow-nav="viewMode === 'graph'"
             :show-collection="isSpecial || (current !== '' && current.split(':')[0] !== id)"
-            :can-explore-graph="canExploreCurrentInGraph"
             @close="selectIcon('')"
             @copy="onCopy"
             @next="next(1)"
             @prev="next(-1)"
             @select="selectIcon"
-            @explore-graph="exploreIconInGraph"
           />
         </div>
         <Bag :open="showBag" @close="showBag = false" @select="onSelect" />

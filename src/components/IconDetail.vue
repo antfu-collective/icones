@@ -17,7 +17,6 @@ const props = defineProps<{
   showCollection: boolean
   mode?: DetailMode
   disableArrowNav?: boolean
-  canExploreGraph?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -26,7 +25,6 @@ const emit = defineEmits<{
   (event: 'next'): void
   (event: 'prev'): void
   (event: 'select', icon: string): void
-  (event: 'exploreGraph', icon: string): void
 }>()
 
 const route = useRoute()
@@ -219,7 +217,6 @@ const options = computed(() => {
     copied: installCopied.value,
     similarScope: similarScope.value,
     hasFavorites: favoritedCollectionIds.value.length > 0,
-    canExploreGraph: Boolean(props.canExploreGraph && icon),
     close: () => emit('close'),
     setMode: (mode: DetailMode) => detailMode.value = mode,
     setDirection: (direction: DetailDirection) => detailDirection.value = direction,
@@ -233,7 +230,6 @@ const options = computed(() => {
     setCase: (key: string) => preferredCase.value = key as typeof preferredCase.value,
     setManager: (manager: string) => selectedPackageManager.value = manager,
     setSimilarScope: (scope: SimilarScope) => similarScope.value = scope,
-    exploreGraph: () => icon && emit('exploreGraph', icon),
     showHelp: () => showHelp.value = !showHelp.value,
   }
 })

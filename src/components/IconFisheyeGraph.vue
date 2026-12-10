@@ -86,7 +86,6 @@ const {
   sketchMatches,
   select,
   selectIcon,
-  exitGraph,
 } = inject(IconSetKey)!
 
 const stageRef = ref<HTMLElement>()
@@ -180,6 +179,7 @@ const currentNodeName = computed(() => {
 })
 
 const hasActiveQuery = computed(() => Boolean(search.value.trim() || sketchMatches.value !== null))
+const isOverviewMode = computed(() => !currentNodeName.value && !hasActiveQuery.value)
 const activeGraphPool = computed(() => {
   if (hasActiveQuery.value && graphSearchOnly.value)
     return icons.value
@@ -198,6 +198,8 @@ const activeRoots = computed<string[]>(() => {
     search: search.value,
     isSketch: sketchMatches.value !== null,
     searchDriven: !currentNodeName.value,
+    overview: isOverviewMode.value,
+    categories: collectionCategories.value,
     maxCenters: 6,
     fallbackPool: hasActiveQuery.value && !graphSearchOnly.value
       ? iconSource.value
@@ -224,12 +226,14 @@ function computeBaseGraphData(): IconGraphData {
       edges: [],
       maxDepth: maxDepth.value,
       worldRadius: 540,
+      isOverview: isOverviewMode.value,
     }
   }
 
   return buildIconRelationGraph({
     rootId: roots[0],
     rootIds: roots,
+    overview: isOverviewMode.value,
     pool,
     sketchIndex: singleCollectionId.value
       ? collectionIndex.value
@@ -247,6 +251,7 @@ function computeBaseGraphData(): IconGraphData {
 
 const baseGraph = shallowRef<IconGraphData>(computeBaseGraphData())
 const graph = shallowRef<IconGraphData>(baseGraph.value)
+const isGraphOverview = computed(() => Boolean(graph.value.isOverview))
 const hasMultiCenter = computed(() => graph.value.rootIds.length > 1)
 
 function resetExpandedFromBase(base: IconGraphData) {
@@ -529,8 +534,6 @@ function onStageClick(event: MouseEvent) {
     return
   if (current.value)
     selectIcon('')
-  else
-    exitGraph(graph.value.rootId)
 }
 
 function onStageDoubleClick(event: MouseEvent) {
@@ -1354,7 +1357,7 @@ watch(graph, (nextGraph, prevGraph) => {
 
   geometrySettled = false
   sepSettleFrames = 0
-  if (nextGraph.rootId && nextGraph.rootId !== prevGraph?.rootId)
+  if (currentNodeName.value && nextGraph.rootId === currentNodeName.value && nextGraph.rootId !== prevGraph?.rootId)
     recordHistory(nextGraph.rootId)
 
   void nextTick(() => {
@@ -1523,11 +1526,10 @@ function onKeyDown(event: KeyboardEvent) {
   const step = 90 / Math.max(0.5, camera.zoom)
   switch (event.key) {
     case 'Escape':
-      event.preventDefault()
-      if (current.value)
+      if (current.value) {
+        event.preventDefault()
         selectIcon('')
-      else
-        exitGraph(graph.value.rootId)
+      }
       break
     case 'ArrowLeft':
       event.preventDefault()
@@ -1720,13 +1722,15 @@ function formatPercent(score: number): string {
 
 function relationLabel(node: IconGraphNode): string {
   if (node.depth === 0) {
+    if (isGraphOverview.value)
+      return 'Cluster hub'
     if (hasMultiCenter.value) {
       const idx = graph.value.rootIds.indexOf(node.id)
       return idx >= 0
         ? `Top match #${idx + 1}`
         : 'Top match'
     }
-    return 'Center'
+    return 'Selected'
   }
   if (node.kind === 'both')
     return 'Semantic + Visual'
@@ -1817,9 +1821,10 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
           `depth-${node.depth}`,
           `kind-${node.kind}`,
           {
-            'is-root': node.depth === 0,
-            'is-primary-root': node.id === graph.rootId,
-            'is-center-peer': node.depth === 0 && node.id !== graph.rootId,
+            'is-root': node.depth === 0 && !isGraphOverview,
+            'is-primary-root': node.id === graph.rootId && !isGraphOverview,
+            'is-center-peer': node.depth === 0 && node.id !== graph.rootId && !isGraphOverview,
+            'is-overview-hub': node.depth === 0 && isGraphOverview,
             'is-bag': bagSet.has(toFullId(node.id)),
             'is-current': current === toFullId(node.id),
             'is-search': hasActiveQuery && node.isSearchMatch,
@@ -1843,19 +1848,9 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
       </button>
     </div>
 
-    <!-- Top-left floating back-to-grid button, experimental badge & back/forward history controls -->
+    <!-- Top-left floating experimental badge & back/forward history controls -->
     <div class="hud-top-left" data-graph-hud>
       <div class="hud-top-row">
-        <button
-          type="button"
-          class="hud-pill hud-back-btn"
-          aria-label="Back to grid view"
-          title="Back to grid (Esc)"
-          @click="exitGraph(graph.rootId)"
-        >
-          ← Grid
-        </button>
-
         <div
           v-if="historyStack.length > 1"
           class="hud-pill hud-history"
@@ -2010,6 +2005,17 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
           </span>
           <span class="inspector-hint">
             {{ current === toFullId(hoveredNode.id) ? 'Click to deselect' : 'Click to select' }}
+          </span>
+        </template>
+        <template v-else-if="isGraphOverview">
+          <span class="inspector-kind kind-tag-overview">
+            Overview
+          </span>
+          <span class="inspector-scores">
+            {{ graph.rootIds.length }} clusters
+          </span>
+          <span class="inspector-hint">
+            Click any icon to select
           </span>
         </template>
         <template v-else-if="rootNode">
@@ -2324,6 +2330,15 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   box-shadow: 0 2px 14px color-mix(in srgb, var(--k-accent) 12%, transparent);
 }
 
+.graph-node.is-overview-hub {
+  padding: 8px 9px;
+  border-color: color-mix(in srgb, var(--k-fg) 18%, var(--k-line));
+  border-radius: calc(var(--k-radius) * 1.05);
+  background: color-mix(in srgb, var(--k-fg) 6%, var(--k-surface));
+  color: var(--k-fg);
+  box-shadow: 0 2px 12px rgb(0 0 0 / 8%);
+}
+
 .graph-node.is-bag {
   border-style: solid;
   border-color: color-mix(in srgb, var(--k-accent) 55%, var(--k-line));
@@ -2505,24 +2520,6 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   gap: 8px;
 }
 
-.hud-back-btn {
-  padding: 4px 10px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    border-color 0.14s ease,
-    color 0.14s ease,
-    background-color 0.14s ease;
-}
-
-.hud-back-btn:hover,
-.hud-back-btn:focus-visible {
-  border-color: color-mix(in srgb, var(--k-accent) 55%, var(--k-line));
-  background: color-mix(in srgb, var(--k-accent) 10%, var(--k-surface));
-  color: var(--k-accent);
-  outline: none;
-}
-
 .hud-history {
   gap: 2px;
   padding: 2px 4px;
@@ -2626,6 +2623,11 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   border-radius: 999px;
   font-size: 0.6875rem;
   font-weight: 600;
+}
+
+.kind-tag-overview {
+  background: color-mix(in srgb, var(--k-fg) 10%, transparent);
+  color: var(--k-fg);
 }
 
 .kind-tag-root,
