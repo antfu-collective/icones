@@ -1,10 +1,10 @@
-import type { SketchAlgorithm } from '../src/sketch-match'
+import type { SketchAlgorithm } from 'sketch-svg-match'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { buildIndexFromIconifyJSON, mergeIndexes, serializeIndex } from '../src/sketch-match'
+import { createIndex, mergeIndexes, serializeIndex } from 'sketch-svg-match'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -59,7 +59,7 @@ async function main() {
     if (!fs.existsSync(file))
       continue
     const data = JSON.parse(await fsp.readFile(file, 'utf-8'))
-    const idx = buildIndexFromIconifyJSON(data, {
+    const idx = createIndex(data, {
       algorithm,
       includePrefix: true,
     })

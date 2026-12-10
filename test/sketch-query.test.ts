@@ -1,6 +1,6 @@
-import type { Stroke } from '../src/sketch-match'
+import type { Stroke } from 'sketch-svg-match'
+import { createIndex, match } from 'sketch-svg-match'
 import { describe, expect, it } from 'vitest'
-import { buildIndexFromIcons, matchStrokes } from '../src/sketch-match'
 import {
   decodeSketchQuery,
   encodeSketchStrokes,
@@ -191,7 +191,7 @@ describe('sketch query codec', () => {
   })
 
   it('preserves sketch-match top matches across encode/decode roundtrip', () => {
-    const index = buildIndexFromIcons([
+    const index = createIndex([
       {
         id: 'plus',
         body: '<path fill="none" stroke="currentColor" stroke-width="2" d="M12 5v14M5 12h14"/>',
@@ -259,8 +259,8 @@ describe('sketch query codec', () => {
     for (const [expectedId, strokes] of sketches) {
       const encoded = encodeSketchStrokes(strokes)
       const decoded = decodeSketchQuery(encoded)
-      const [topBefore] = matchStrokes(index, strokes, { limit: 1 })
-      const [topAfter] = matchStrokes(index, decoded, { limit: 1 })
+      const [topBefore] = match(index, strokes, { limit: 1 })
+      const [topAfter] = match(index, decoded, { limit: 1 })
       expect(topBefore.id).toBe(expectedId)
       expect(topAfter.id).toBe(expectedId)
     }

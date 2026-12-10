@@ -1,11 +1,11 @@
+import type { SketchAlgorithm, Stroke } from 'sketch-svg-match'
 import type { Router } from 'vue-router'
 import type { CollectionInfo, CollectionMeta } from '../data'
-import type { SketchAlgorithm, Stroke } from '../sketch-match'
 import type { SimilarScope } from './sketch-search'
+import { match } from 'sketch-svg-match'
 import { collections, getCollectionMeta, getFullMeta, getIconCategories } from '../data'
 import { ALL_VARIANT_ORDER, getAllCollectionCategories, getAllCollectionVariants } from '../data/all-filters'
 import { themeOrder } from '../sekiso/app'
-import { matchStrokes } from '../sketch-match'
 import { addToBag, bags, favoritedCollectionIds, isDeprecatedCollection, removeFromBag } from '../store/localstorage'
 import { themeName } from '../store/theme'
 import { getBagShareUrl } from './bag'
@@ -648,7 +648,7 @@ export function createAgentTools(router: Router): AgentTool[] {
             onUpdate: () => {},
           })
           const matches = index
-            ? matchStrokes(index, parsedStrokes, {
+            ? match(index, parsedStrokes, {
                 limit: maxResults,
                 mirror: Boolean(mirror),
                 rotate: Boolean(rotate),
@@ -667,7 +667,7 @@ export function createAgentTools(router: Router): AgentTool[] {
             onUpdate: () => {},
           })
           const matches = index
-            ? matchStrokes(index, parsedStrokes, {
+            ? match(index, parsedStrokes, {
                 limit: maxResults,
                 mirror: Boolean(mirror),
                 rotate: Boolean(rotate),
@@ -683,7 +683,7 @@ export function createAgentTools(router: Router): AgentTool[] {
 
         findCollection(target)
         const index = await getCollectionSketchIndex(target, algo, false)
-        const matches = matchStrokes(index, parsedStrokes, {
+        const matches = match(index, parsedStrokes, {
           limit: maxResults,
           mirror: Boolean(mirror),
           rotate: Boolean(rotate),

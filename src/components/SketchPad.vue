@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { Stroke, StrokePoint } from '../sketch-match'
+import type { Stroke, StrokePoint } from 'sketch-svg-match'
 import type { SketchIndexSource, SketchLoadProgress } from '../utils/sketch-search'
+import { match } from 'sketch-svg-match'
 import { enabledCollections } from '../data'
 import { IconSetKey } from '../hooks'
-import { matchStrokes } from '../sketch-match'
 import { isDark, isFavoritedCollection, recentIconIds, savedLicenseIds, sketchAlgorithm, themeName } from '../store'
 import { eraseSketchStrokes } from '../utils/sketch-eraser'
 import { decodeSketchQuery, encodeSketchStrokes } from '../utils/sketch-query'
@@ -28,7 +28,7 @@ let lastSyncedQuery = initialQuery
 const strokes = shallowRef<Stroke[]>(decodeSketchQuery(initialQuery))
 const undoStack = shallowRef<Stroke[][]>([])
 const redoStack = shallowRef<Stroke[][]>([])
-const activeStroke = ref<Stroke | null>(null)
+const activeStroke = ref<{ points: StrokePoint[] } | null>(null)
 const eraserActive = shallowRef(false)
 const expanded = ref(false)
 
@@ -219,7 +219,7 @@ function runMatch() {
   }))
 
   const t0 = performance.now()
-  const results = matchStrokes(index, scaled, { limit: MATCH_LIMIT })
+  const results = match(index, scaled, { limit: MATCH_LIMIT })
   lastQueryMs.value = performance.now() - t0
   matchCount.value = results.length
   sketchMatches.value = results.map(r => r.id)

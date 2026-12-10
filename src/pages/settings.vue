@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import type { SketchAlgorithm } from 'sketch-svg-match'
 import type { SettingsCategory, SettingsTheme } from '../sekiso/behavior/settings'
-import type { SketchAlgorithm } from '../sketch-match'
 import { View } from '@sekiso/vue'
 import { categories, collections, isInstalled } from '../data'
 import { themeOrder, themes } from '../sekiso/app'
