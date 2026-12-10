@@ -176,6 +176,36 @@ const rawViewQuery = computed(() => {
     : ''
 })
 
+const rawLegacyFocusQuery = computed(() => {
+  const raw = Array.isArray(route.query.focus)
+    ? route.query.focus[0]
+    : route.query.focus
+  return typeof raw === 'string'
+    ? raw
+    : ''
+})
+
+async function replaceQuery(patch: Record<string, string>): Promise<void> {
+  await router.replace({
+    query: cleanupQuery({
+      ...route.query,
+      ...patch,
+    }),
+  })
+}
+
+// Migrate legacy `?focus=` links to unified `?icon=` selection
+watch([rawLegacyFocusQuery, current], ([legacyFocus, cur]) => {
+  if (!legacyFocus)
+    return
+  preferGraphView.value = true
+  void replaceQuery({
+    icon: cur || legacyFocus,
+    focus: '',
+    view: 'graph',
+  })
+}, { immediate: true })
+
 // Sync explicit `?view=` URL param into session graph preference
 watch(rawViewQuery, (raw) => {
   if (raw === 'graph')
@@ -194,36 +224,13 @@ const viewMode = computed<CollectionListType>(() => {
 
 // Keep `?view=graph` in the URL when returning to a supported collection while graph mode is preferred
 watch([graphEnabled, preferGraphView, rawViewQuery], ([enabled, preferred, raw]) => {
-  if (enabled && preferred && !raw) {
-    router.replace({
-      query: cleanupQuery({
-        ...route.query,
-        view: 'graph',
-      }),
-    })
-  }
+  if (enabled && preferred && !raw)
+    void replaceQuery({ view: 'graph' })
 }, { immediate: true })
 
-const graphFocus = computed({
-  get() {
-    const raw = Array.isArray(route.query.focus)
-      ? route.query.focus[0]
-      : route.query.focus
-    return typeof raw === 'string'
-      ? raw
-      : ''
-  },
-  set(value: string) {
-    if (graphFocus.value === value)
-      return
-    router.replace({
-      query: cleanupQuery({
-        ...route.query,
-        focus: value,
-      }),
-    })
-  },
-})
+const effectiveDetailMode = computed(() => viewMode.value === 'graph'
+  ? 'dock'
+  : detailMode.value)
 
 const graphSearchOnly = computed({
   get() {
@@ -235,40 +242,39 @@ const graphSearchOnly = computed({
   set(value: boolean) {
     if (graphSearchOnly.value === value)
       return
-    router.replace({
-      query: cleanupQuery({
-        ...route.query,
-        searchOnly: value ? '1' : '',
-      }),
+    void replaceQuery({
+      searchOnly: value ? '1' : '',
     })
   },
 })
+
+function selectIcon(nextIcon: string) {
+  const normalized = nextIcon || ''
+  if (current.value === normalized)
+    return
+  void replaceQuery({
+    icon: normalized,
+    similar: normalized
+      ? (route.query.similar as string || '')
+      : '',
+  })
+}
 
 function setList(next: CollectionListType) {
   if (next === 'graph') {
     if (!graphEnabled.value)
       return
     preferGraphView.value = true
-    if (route.query.view !== 'graph') {
-      router.replace({
-        query: cleanupQuery({
-          ...route.query,
-          view: 'graph',
-        }),
-      })
-    }
+    if (route.query.view !== 'graph')
+      void replaceQuery({ view: 'graph' })
     return
   }
   preferGraphView.value = false
   listType.value = next
-  if (route.query.view || route.query.focus || route.query.searchOnly) {
-    router.replace({
-      query: cleanupQuery({
-        ...route.query,
-        view: '',
-        focus: '',
-        searchOnly: '',
-      }),
+  if (route.query.view || route.query.searchOnly) {
+    void replaceQuery({
+      view: '',
+      searchOnly: '',
     })
   }
 }
@@ -315,9 +321,12 @@ watch(namespace, () => {
   max.value = maxMap.get(namespace.value) || 200
 })
 
-watch(search, (next, prev) => {
-  if (next !== prev && graphFocus.value)
-    graphFocus.value = ''
+// Reset the selected icon whenever search or sketch updates while keeping the current view (including Graph)
+watch([search, sketchMatches], ([nextSearch, nextSketch], [prevSearch, prevSketch]) => {
+  if (nextSearch === prevSearch && nextSketch === prevSketch)
+    return
+  if (current.value)
+    selectIcon('')
 })
 
 function onCopy(status: boolean) {
@@ -358,7 +367,9 @@ async function onSelect(icon: string, event?: MouseEvent) {
         : [], icon, 'id', true) || icon))
       break
     default:
-      current.value = icon
+      selectIcon(current.value === icon
+        ? ''
+        : icon)
       break
   }
 }
@@ -376,7 +387,7 @@ async function loadAll() {
   maxMap.set(namespace.value, max.value)
 }
 
-const isDetailDocked = computed(() => Boolean(current.value) && detailMode.value === 'dock')
+const isDetailDocked = computed(() => Boolean(current.value) && effectiveDetailMode.value === 'dock')
 
 provide(IconSetKey, {
   icons,
@@ -388,7 +399,6 @@ provide(IconSetKey, {
   collectionId: computed(() => id.value || ''),
   collectionCategories: computed(() => collection.value?.categories),
   viewMode,
-  graphFocus,
   graphSearchOnly,
   detailDocked: isDetailDocked,
   sketchMatches,
@@ -396,9 +406,7 @@ provide(IconSetKey, {
   sketchWrap,
   canWrapIcons,
   select: onSelect,
-  inspectIcon: (icon: string) => {
-    current.value = icon
-  },
+  selectIcon,
   loadMore,
 })
 
@@ -756,7 +764,7 @@ const drawerOptions = computed(() => ({
   draw: drawOpen.value
     ? (sketchQuery.value || true)
     : false,
-  view: (viewMode.value === 'graph' || preferGraphView.value)
+  view: (graphEnabled.value && (viewMode.value === 'graph' || preferGraphView.value))
     ? 'graph'
     : '',
   home: () => router.replace('/'),
@@ -778,12 +786,14 @@ const drawerOptions = computed(() => ({
           <View :of="collectionView" />
           <IconDetail
             :icon="current"
+            :mode="effectiveDetailMode"
+            :disable-arrow-nav="viewMode === 'graph'"
             :show-collection="isSpecial || (current !== '' && current.split(':')[0] !== id)"
-            @close="current = ''"
+            @close="selectIcon('')"
             @copy="onCopy"
             @next="next(1)"
             @prev="next(-1)"
-            @select="icon => current = icon"
+            @select="selectIcon"
           />
         </div>
         <Bag :open="showBag" @close="showBag = false" @select="onSelect" />
