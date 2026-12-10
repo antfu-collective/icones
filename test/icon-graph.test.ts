@@ -89,14 +89,33 @@ describe('pickCenterMatches', () => {
     'home',
   ]
 
-  it('selects multiple top confident matches for active search or sketch drawing', () => {
+  it('selects multiple top confident matches for active search or sketch drawing (not capped at 5)', () => {
     const searchCenters = pickCenterMatches(pool, { search: 'arrow', searchDriven: true })
-    expect(searchCenters.length).toBeGreaterThan(1)
-    expect(searchCenters.length).toBeLessThanOrEqual(6)
-    expect(searchCenters[0]).toBe('arrow-right')
+    expect(searchCenters).toEqual([
+      'arrow-right',
+      'arrow-left',
+      'arrow-up',
+      'arrow-down',
+    ])
 
     const sketchCenters = pickCenterMatches(pool, { isSketch: true, searchDriven: true })
-    expect(sketchCenters).toEqual(pool.slice(0, 6))
+    expect(sketchCenters).toEqual(pool)
+
+    // With scores: picks all >90% matches even when more than 5 exist
+    const manyPool = Array.from({ length: 16 }, (_, i) => `match-${i}`)
+    const manyScores = new Map<string, number>()
+    for (let i = 0; i < 12; i++)
+      manyScores.set(`match-${i}`, 0.99 - i * 0.005)
+    for (let i = 12; i < 16; i++)
+      manyScores.set(`match-${i}`, 0.72 - (i - 12) * 0.05)
+
+    const topScoredCenters = pickCenterMatches(manyPool, {
+      search: 'match',
+      searchDriven: true,
+      scores: manyScores,
+    })
+    expect(topScoredCenters.length).toBe(12)
+    expect(topScoredCenters).toEqual(manyPool.slice(0, 12))
 
     // Explicit focus collapses back to a single centered icon
     expect(pickCenterMatches(pool, { focus: 'move', search: 'arrow', searchDriven: true })).toEqual(['move'])
@@ -558,6 +577,30 @@ describe('fisheye projection & geodesic edge curves', () => {
         const separatedX = Math.abs(b.x - a.x) >= a.halfW + b.halfW + 11.5
         const separatedY = Math.abs(b.y - a.y) >= a.halfH + b.halfH + 11.5
         expect(separatedX || separatedY).toBe(true)
+      }
+    }
+  })
+
+  it('lays out large multi-root top-match clusters (>7 roots) in concentric rings without overlap', () => {
+    const manyPool = Array.from({ length: 30 }, (_, i) => `arrow-item-${i}`)
+    const rootIds = manyPool.slice(0, 12)
+    const graph = buildIconRelationGraph({
+      rootId: rootIds[0],
+      rootIds,
+      pool: manyPool,
+      searchMatches: manyPool,
+      maxDepth: 2,
+    })
+
+    expect(graph.rootIds.length).toBe(12)
+    const roots = graph.nodes.filter(n => n.depth === 0)
+    expect(roots.length).toBe(12)
+
+    // No two roots overlap
+    for (let i = 0; i < roots.length; i++) {
+      for (let j = i + 1; j < roots.length; j++) {
+        const dist = Math.hypot(roots[i].worldX - roots[j].worldX, roots[i].worldY - roots[j].worldY)
+        expect(dist).toBeGreaterThan(80)
       }
     }
   })
