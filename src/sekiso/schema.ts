@@ -14,6 +14,7 @@ export const icons = [
   'dark',
   'search',
   'draw',
+  'graph',
   'clear',
   'help',
   'search-all',

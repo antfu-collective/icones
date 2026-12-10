@@ -251,6 +251,17 @@ export interface NameIndex {
   readonly inverted: ReadonlyMap<string, readonly string[]>
 }
 
+export type RelationKind = 'both' | 'semantic' | 'visual'
+export type RelationMode = 'all' | 'semantic' | 'visual'
+
+export interface RelatedIconDetail {
+  id: string
+  score: number
+  semanticScore: number
+  visualScore: number
+  kind: RelationKind
+}
+
 export interface RelatedMatchOptions {
   /** Maximum number of matches to return. Defaults to `20`. */
   limit?: number
@@ -266,6 +277,10 @@ export interface RelatedMatchOptions {
   aliasIndex?: AliasIndex | null
   /** Optional extra query names (e.g. an Iconify alias alongside its canonical name). */
   extraQueryNames?: readonly string[]
+  /** Optional relation filter mode for detailed matching. Defaults to `'all'`. */
+  relationMode?: RelationMode
+  /** Skip the secondary visual rescore pass over name-only matches for faster graph expansion. */
+  skipVisualRescore?: boolean
 }
 
 const NAME_WEIGHT = 0.68
@@ -280,6 +295,7 @@ let aliasLoadPromise: Promise<AliasIndex | null> | undefined
 
 const sketchNameIndexCache = new WeakMap<SketchIndex, NameIndex>()
 const arrayNameIndexCache = new WeakMap<readonly string[], NameIndex>()
+const synonymStemsCache = new WeakMap<AliasIndex, Map<string, Map<string, number>>>()
 
 /**
  * Normalize common English icon token inflections and prefixes into a stable stem.
@@ -422,10 +438,24 @@ function getNameIndexForIds(ids: readonly string[]): NameIndex {
 }
 
 function getSynonymStems(rawWord: string, stem: string, aliasIndex: AliasIndex | null): Map<string, number> {
+  if (!aliasIndex) {
+    const map = new Map<string, number>()
+    map.set(stem, 1)
+    return map
+  }
+
+  let cache = synonymStemsCache.get(aliasIndex)
+  if (!cache) {
+    cache = new Map()
+    synonymStemsCache.set(aliasIndex, cache)
+  }
+  const cacheKey = `${rawWord}\0${stem}`
+  const hit = cache.get(cacheKey)
+  if (hit)
+    return hit
+
   const map = new Map<string, number>()
   map.set(stem, 1)
-  if (!aliasIndex)
-    return map
 
   const { table, reverse } = aliasIndex
   const pluralForm = `${stem}s`
@@ -496,6 +526,7 @@ function getSynonymStems(rawWord: string, stem: string, aliasIndex: AliasIndex |
     }
   }
 
+  cache.set(cacheKey, map)
   return map
 }
 
@@ -626,6 +657,34 @@ function collectNameScores(
 }
 
 /**
+ * Find related icons using icon name structure and semantic aliases alone,
+ * preserving per-dimension score breakdown.
+ */
+export function matchRelatedByNameDetailed(
+  idsOrIndex: readonly string[] | NameIndex,
+  queryId: string,
+  options: RelatedMatchOptions = {},
+): RelatedIconDetail[] {
+  const limit = options.limit ?? 20
+  const nameIndex = Array.isArray(idsOrIndex)
+    ? getNameIndexForIds(idsOrIndex)
+    : idsOrIndex as NameIndex
+  const scores = collectNameScores(nameIndex, queryId, options)
+  const matches: RelatedIconDetail[] = []
+  for (const [id, score] of scores) {
+    matches.push({
+      id,
+      score,
+      semanticScore: score,
+      visualScore: 0,
+      kind: 'semantic',
+    })
+  }
+  matches.sort((a, b) => b.score - a.score)
+  return matches.slice(0, limit)
+}
+
+/**
  * Find related icons using icon name structure and semantic aliases alone (no visual index required).
  */
 export function matchRelatedByName(
@@ -633,24 +692,24 @@ export function matchRelatedByName(
   queryId: string,
   options: RelatedMatchOptions = {},
 ): SketchMatch[] {
-  const limit = options.limit ?? 20
-  const nameIndex = Array.isArray(idsOrIndex)
-    ? getNameIndexForIds(idsOrIndex)
-    : idsOrIndex as NameIndex
-  const scores = collectNameScores(nameIndex, queryId, options)
-  const matches: SketchMatch[] = []
-  for (const [id, score] of scores)
-    matches.push({ id, score })
-  matches.sort((a, b) => b.score - a.score)
-  return matches.slice(0, limit)
+  return matchRelatedByNameDetailed(idsOrIndex, queryId, options)
+    .map(({ id, score }) => ({ id, score }))
 }
 
-function fuseVisualAndName(
+function classifyRelationKind(semanticScore: number, visualScore: number): RelationKind {
+  if (semanticScore >= 0.45 && visualScore >= 0.56)
+    return 'both'
+  if (semanticScore > 0)
+    return 'semantic'
+  return 'visual'
+}
+
+function fuseVisualAndNameDetailed(
   nameScores: Map<string, number>,
   visualTop: SketchMatch[],
-  scoreMissingVisual: (missingIds: ReadonlySet<string>) => SketchMatch[],
+  scoreMissingVisual: ((missingIds: ReadonlySet<string>) => SketchMatch[]) | null,
   limit: number,
-): SketchMatch[] {
+): RelatedIconDetail[] {
   const topName = Array.from(nameScores.entries())
     .sort((a, b) => b[1] - a[1])
     .slice(0, Math.max(limit * 3, MAX_NAME_CANDIDATES_FOR_VISUAL_RESCORE))
@@ -659,16 +718,18 @@ function fuseVisualAndName(
   for (let i = 0; i < visualTop.length; i++)
     visualMap.set(visualTop[i].id, visualTop[i].score)
 
-  const missingVisual = new Set<string>()
-  for (let i = 0; i < topName.length; i++) {
-    const id = topName[i][0]
-    if (!visualMap.has(id))
-      missingVisual.add(id)
-  }
-  if (missingVisual.size > 0) {
-    const extra = scoreMissingVisual(missingVisual)
-    for (let i = 0; i < extra.length; i++)
-      visualMap.set(extra[i].id, extra[i].score)
+  if (scoreMissingVisual) {
+    const missingVisual = new Set<string>()
+    for (let i = 0; i < topName.length; i++) {
+      const id = topName[i][0]
+      if (!visualMap.has(id))
+        missingVisual.add(id)
+    }
+    if (missingVisual.size > 0) {
+      const extra = scoreMissingVisual(missingVisual)
+      for (let i = 0; i < extra.length; i++)
+        visualMap.set(extra[i].id, extra[i].score)
+    }
   }
 
   const allIds = new Set<string>()
@@ -677,17 +738,88 @@ function fuseVisualAndName(
   for (let i = 0; i < topName.length; i++)
     allIds.add(topName[i][0])
 
-  const fused: SketchMatch[] = []
+  const fused: RelatedIconDetail[] = []
   for (const id of allIds) {
-    const nameScore = nameScores.get(id) ?? 0
+    const semanticScore = nameScores.get(id) ?? 0
     const visualScore = visualMap.get(id) ?? 0
-    const score = nameScore > 0
-      ? NAME_WEIGHT * nameScore + VISUAL_WEIGHT_WITH_NAME * visualScore
+    const score = semanticScore > 0
+      ? NAME_WEIGHT * semanticScore + VISUAL_WEIGHT_WITH_NAME * visualScore
       : VISUAL_ONLY_WEIGHT * visualScore
-    fused.push({ id, score })
+    fused.push({
+      id,
+      score,
+      semanticScore,
+      visualScore,
+      kind: classifyRelationKind(semanticScore, visualScore),
+    })
   }
   fused.sort((a, b) => b.score - a.score)
   return fused.slice(0, limit)
+}
+
+function fuseVisualAndName(
+  nameScores: Map<string, number>,
+  visualTop: SketchMatch[],
+  scoreMissingVisual: (missingIds: ReadonlySet<string>) => SketchMatch[],
+  limit: number,
+): SketchMatch[] {
+  return fuseVisualAndNameDetailed(nameScores, visualTop, scoreMissingVisual, limit)
+    .map(({ id, score }) => ({ id, score }))
+}
+
+/**
+ * Find related icons inside a `SketchIndex` with full semantic/visual score breakdown
+ * and relation kind classification (`both`, `semantic`, or `visual`).
+ */
+export function findRelatedIconsDetailed(
+  index: SketchIndex,
+  iconId: string,
+  options: RelatedMatchOptions = {},
+): RelatedIconDetail[] {
+  const limit = options.limit ?? 20
+  const mode = options.relationMode ?? 'all'
+  const nameIndex = getNameIndexForSketch(index)
+
+  if (mode === 'semantic')
+    return matchRelatedByNameDetailed(nameIndex, iconId, options)
+
+  const minVisualScore = options.minVisualScore ?? (mode === 'visual'
+    ? 0.45
+    : DEFAULT_MIN_VISUAL_SCORE)
+  const visualTop = matchById(index, iconId, {
+    limit: Math.max(limit * 2, 40),
+    minScore: minVisualScore,
+    filterIds: options.filterIds,
+    excludeIds: options.excludeIds,
+  })
+
+  if (mode === 'visual') {
+    const nameScores = collectNameScores(nameIndex, iconId, options)
+    return visualTop.slice(0, limit).map(({ id, score }) => {
+      const semanticScore = nameScores.get(id) ?? 0
+      return {
+        id,
+        score,
+        semanticScore,
+        visualScore: score,
+        kind: classifyRelationKind(semanticScore, score),
+      }
+    })
+  }
+
+  const nameScores = collectNameScores(nameIndex, iconId, options)
+  return fuseVisualAndNameDetailed(
+    nameScores,
+    visualTop,
+    options.skipVisualRescore
+      ? null
+      : missingIds => matchById(index, iconId, {
+        filterIds: missingIds,
+        excludeIds: options.excludeIds,
+        limit: missingIds.size,
+      }),
+    limit,
+  )
 }
 
 /**

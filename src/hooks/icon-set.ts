@@ -1,4 +1,5 @@
 import type { ComputedRef, InjectionKey, Ref } from 'vue'
+import type { CollectionListType } from '../sekiso/behavior/collection'
 
 export interface SketchWrapSpacer {
   width: number
@@ -13,11 +14,16 @@ export interface IconSetContext {
   search: Ref<string>
   current: Readonly<Ref<string>>
   collectionId: ComputedRef<string>
+  collectionCategories: ComputedRef<Record<string, string[]> | undefined>
+  viewMode: ComputedRef<CollectionListType>
+  graphFocus: Ref<string>
+  detailDocked: ComputedRef<boolean>
   sketchMatches: Ref<string[] | null>
   sketchQuery: Ref<string>
   sketchWrap: Ref<SketchWrapSpacer>
   canWrapIcons: ComputedRef<boolean>
   select: (icon: string, event?: MouseEvent) => void
+  inspectIcon: (icon: string) => void
   loadMore: (step?: number) => void
 }
 

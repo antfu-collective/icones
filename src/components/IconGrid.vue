@@ -16,7 +16,9 @@ const RELATED_MIN_VISUAL_SCORE = 0.65
 const HOVER_LOAD_DELAY = 120
 const MULTI_COLLECTION_NAME_POOL_LIMIT = 2000
 
-const { icons, max, namespace, search, current, sketchWrap, select, loadMore } = inject(IconSetKey)!
+const { icons, max, namespace, search, current, viewMode, sketchWrap, select, loadMore } = inject(IconSetKey)!
+
+const isGraphView = computed(() => viewMode.value === 'graph')
 
 const sentinel = ref<HTMLElement>()
 // On mobile the document scrolls, not the icon list (see App.vue)
@@ -162,7 +164,9 @@ function onHover(iconName: string | null) {
   hoveredIcon.value = iconName
 }
 
-watch(focusIcon, (iconName) => {
+watch([focusIcon, isGraphView], ([iconName, inGraph]) => {
+  if (inGraph)
+    return
   const immediate = iconName !== null && iconName === selectedIconName.value
   resolveRelated(iconName, immediate)
 }, { immediate: true })
@@ -243,23 +247,26 @@ watch([
 </script>
 
 <template>
-  <Icons
-    :key="namespace"
-    :icons="icons"
-    :limit="max"
-    :selected="bags"
-    :current="current"
-    :related="relatedIcons"
-    :icon-size="iconSize"
-    :style="{ fontSize: `${iconSize}px` }"
-    :display="listType"
-    :search="search"
-    :namespace="namespace"
-    :toggle="activeMode === 'select'"
-    :wrap-spacer="sketchWrap"
-    virtual
-    @select="select"
-    @hover="onHover"
-  />
-  <div ref="sentinel" />
+  <IconFisheyeGraph v-if="isGraphView" />
+  <template v-else>
+    <Icons
+      :key="namespace"
+      :icons="icons"
+      :limit="max"
+      :selected="bags"
+      :current="current"
+      :related="relatedIcons"
+      :icon-size="iconSize"
+      :style="{ fontSize: `${iconSize}px` }"
+      :display="listType"
+      :search="search"
+      :namespace="namespace"
+      :toggle="activeMode === 'select'"
+      :wrap-spacer="sketchWrap"
+      virtual
+      @select="select"
+      @hover="onHover"
+    />
+    <div ref="sentinel" />
+  </template>
 </template>

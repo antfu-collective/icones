@@ -58,10 +58,14 @@ describe('collection behavior (headless)', () => {
       run,
     })
     instance.api.choose('list')
+    instance.api.choose('graph')
     instance.api.choose('copy')
     instance.api.choose('download_svgs')
     instance.api.choose('cache')
-    expect(setList).toHaveBeenCalledWith('list')
+    expect(setList.mock.calls).toEqual([
+      ['list'],
+      ['graph'],
+    ])
     expect(setMode).toHaveBeenCalledWith('copy')
     expect(run.mock.calls).toEqual([
       ['svgs'],
@@ -178,6 +182,53 @@ describe('collection behavior (headless)', () => {
     expect(toggleDraw).toHaveBeenCalledTimes(1)
   })
 
+  it('toggles fisheye graph view and hides pagination buttons in graph mode', () => {
+    const toggleGraph = vi.fn()
+    const inGrid = collection({
+      id: 'col-grid',
+      showIcons: true,
+      total: 500,
+      shown: 200,
+      list: 'grid',
+      toggleGraph,
+    })
+    expect(collection.slots['graph-toggle'].present?.(inGrid.get(), inGrid.part('graph-toggle', { label: 'Fisheye graph' }))).toBe(true)
+    expect(collection.slots['graph-toggle'].attrs?.(inGrid.get(), inGrid.part('graph-toggle', { label: 'Fisheye graph' }))).toMatchObject({
+      'aria-pressed': 'false',
+    })
+    expect(collection.slots['load-more'].present?.(inGrid.get(), inGrid.part('load-more'))).toBe(true)
+
+    inGrid.api.toggleGraph()
+    expect(toggleGraph).toHaveBeenCalledTimes(1)
+
+    const inGraph = collection({
+      id: 'col-graph',
+      showIcons: true,
+      total: 500,
+      shown: 200,
+      list: 'graph',
+    })
+    expect(collection.slots['graph-toggle'].attrs?.(inGraph.get(), inGraph.part('graph-toggle', { label: 'Fisheye graph' }))).toMatchObject({
+      'aria-pressed': 'true',
+    })
+    expect(collection.slots['load-more'].present?.(inGraph.get(), inGraph.part('load-more'))).toBe(false)
+    expect(collection.slots['load-all'].present?.(inGraph.get(), inGraph.part('load-all'))).toBe(false)
+
+    const setList = vi.fn()
+    const disabled = collection({
+      id: 'col-flags',
+      showIcons: true,
+      total: 200,
+      shown: 200,
+      graphEnabled: false,
+      setList,
+    })
+    expect(collection.slots['graph-toggle'].present?.(disabled.get(), disabled.part('graph-toggle', { label: 'Fisheye graph' }))).toBe(false)
+    expect(collection.slots['menu-option'].present?.(disabled.get(), disabled.part('menu-option', { value: 'graph' }))).toBe(false)
+    disabled.api.choose('graph')
+    expect(setList).not.toHaveBeenCalled()
+  })
+
   it('shows the GitHub link only on the home page', () => {
     const onHome = collection({ id: 'home', isHome: true })
     expect(collection.slots.github.present?.(onHome.get(), onHome.part('github', { label: 'GitHub' }))).toBe(true)
@@ -285,6 +336,9 @@ describe('drawer behavior (headless)', () => {
     expect(drawerHref('lucide', 'arrow', false)).toBe('/collection/lucide?s=arrow&draw=0')
     expect(drawerHref('lucide', '', 'v1.cMgS')).toBe('/collection/lucide?draw=v1.cMgS')
     expect(drawerHref('lucide', 'arrow', 'v1.cMgS')).toBe('/collection/lucide?s=arrow&draw=v1.cMgS')
+    expect(drawerHref('lucide', 'arrow', true, 'graph')).toBe('/collection/lucide?s=arrow&view=graph')
+    expect(drawerHref('lucide', '', true, 'graph')).toBe('/collection/lucide?view=graph')
+    expect(drawerHref('all', '', true, 'graph')).toBe('/collection/all')
   })
 
   it('hides the back button on the home page', () => {

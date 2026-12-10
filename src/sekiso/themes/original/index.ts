@@ -52,6 +52,7 @@ export default defineTheme({
     'dark': 'i-carbon-moon',
     'search': 'i-carbon-search',
     'draw': 'i-carbon-brush-freehand',
+    'graph': 'i-carbon-chart-network',
     'clear': 'i-carbon-close',
     'help': 'i-carbon-help',
     'search-all': 'i-carbon-direction-right-01',

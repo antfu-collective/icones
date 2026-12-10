@@ -28,6 +28,9 @@ export interface CollectionView {
 /** What a click on an icon does: open it, put it in the bag, or copy its name. */
 export type ActiveMode = 'normal' | 'select' | 'copy'
 
+/** How icons are displayed on the collection page. */
+export type CollectionListType = 'grid' | 'list' | 'graph'
+
 function hasRenderedIcons(state: { showIcons: boolean, iconsLoading: boolean, total: number }): boolean {
   return state.showIcons && !state.iconsLoading && state.total > 0
 }
@@ -100,7 +103,9 @@ export const collection = defineBehavior({
     sizeMin: 16,
     sizeMax: 128,
     sizeStep: 4,
-    list: 'grid' as 'grid' | 'list',
+    list: 'grid' as CollectionListType,
+    /** Whether the experimental fisheye graph view is available on this page/collection. */
+    graphEnabled: true,
     mode: 'normal' as ActiveMode,
     drawerCollapsed: false,
     /** The width of the sidebar, in px. */
@@ -132,7 +137,7 @@ export const collection = defineBehavior({
     setCategories: port<(categories: string[]) => void>(),
     setVariants: port<(variants: string[]) => void>(),
     setSize: port<(size: number) => void>(),
-    setList: port<(list: 'grid' | 'list') => void>(),
+    setList: port<(list: CollectionListType) => void>(),
     setMode: port<(mode: ActiveMode) => void>(),
     run: port<(task: CollectionTask) => void>(),
     loadMore: port(),
@@ -143,6 +148,7 @@ export const collection = defineBehavior({
     setDrawerWidth: port<(width: number) => void>(),
     openBag: port(),
     toggleDraw: port<(open?: boolean) => void>(),
+    toggleGraph: port(),
   },
   state: options => ({
     draft: options.search ?? '',
@@ -173,6 +179,8 @@ export const collection = defineBehavior({
       /** A choice of the menu: a way to show the icons, a mode, or a task. */
       choose(choice: string): void {
         if (choice === 'grid' || choice === 'list')
+          options().setList?.(choice)
+        else if (choice === 'graph' && store.get().graphEnabled)
           options().setList?.(choice)
         else if (choice === 'select' || choice === 'copy')
           options().setMode?.(choice)
@@ -390,7 +398,8 @@ export const collection = defineBehavior({
     }),
     'menu-option': slot<{ value: string }>({
       props: { value: 'key' },
-      present: (state, part) => part.key !== 'cache' || !state.cached,
+      present: (state, part) => (part.key !== 'cache' || !state.cached)
+        && (part.key !== 'graph' || state.graphEnabled),
       attrs: (state, part) => ({
         value: part.key,
         selected: part.key === state.list
@@ -469,6 +478,15 @@ export const collection = defineBehavior({
       }),
       press: ({ api }) => api.toggleDraw(),
     }),
+    'graph-toggle': slot<{ label: string }>({
+      props: { label: 'string' },
+      present: state => state.graphEnabled && hasRenderedIcons(state),
+      attrs: (state, part) => ({
+        'data-tooltip': part.props.label,
+        'aria-pressed': String(state.list === 'graph'),
+      }),
+      press: ({ api }) => api.toggleGraph(),
+    }),
     'sketch-panel': slot({
       present: state => state.drawOpen,
     }),
@@ -502,11 +520,11 @@ export const collection = defineBehavior({
       },
     }),
     'load-more': slot({
-      present: state => state.total > state.shown,
+      present: state => state.list !== 'graph' && state.total > state.shown,
       press: ({ api }) => api.loadMore(),
     }),
     'load-all': slot({
-      present: state => state.total > state.shown && state.collection !== null && !state.collection.special,
+      present: state => state.list !== 'graph' && state.total > state.shown && state.collection !== null && !state.collection.special,
       press: ({ api }) => api.loadAll(),
     }),
     'bag': slot<{ label: string }>({
@@ -545,6 +563,7 @@ export const collection = defineBehavior({
       'toggleFavorite',
       'openBag',
       'toggleDraw',
+      'toggleGraph',
     ],
   },
 })

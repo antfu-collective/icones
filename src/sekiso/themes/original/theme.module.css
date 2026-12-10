@@ -1617,7 +1617,8 @@
   }
 }
 
-.collection-draw-toggle {
+.collection-draw-toggle,
+.collection-graph-toggle {
   &[aria-pressed='true'] {
     color: var(--k-accent);
     opacity: 1;
@@ -1721,6 +1722,27 @@
   }
 }
 
+.collection[data-view='graph'] {
+  & .collection-scroller {
+    position: relative;
+    z-index: 0;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
+    overflow: hidden;
+  }
+
+  & .collection-grid {
+    position: relative;
+    z-index: 0;
+    display: flex;
+    flex: 1 1 0;
+    min-height: 0;
+    padding: 0;
+    text-align: start;
+  }
+}
+
 /* Floating frosted-glass top UI on desktop so lists scroll underneath without scrollTop=0/max overlaps */
 @media (min-width: 768px) {
   .collection {
@@ -1742,7 +1764,7 @@
       padding-bottom: 10px;
       border-bottom: 1px solid var(--k-line);
       background: color-mix(in srgb, var(--k-surface) 78%, transparent);
-      backdrop-filter: blur(16px) saturate(160%);
+      backdrop-filter: blur(8px) saturate(140%);
       pointer-events: auto;
     }
 
@@ -1761,8 +1783,16 @@
       }
     }
 
+    &[data-view='graph'] .collection-grid {
+      padding-top: 0;
+    }
+
     &:has([data-slot='collection-bag']) .collection-scroller {
       padding-bottom: 84px;
+    }
+
+    &[data-view='graph']:has([data-slot='collection-bag']) .collection-scroller {
+      padding-bottom: 0;
     }
   }
 

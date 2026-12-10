@@ -12,6 +12,7 @@ import { getBagShareUrl } from './bag'
 import { getCollectionLicenseId, resolveLicenseUrl } from './collection-license'
 import { resolveCollectionLinks } from './collection-links'
 import { arrayIntersection, arrayUnion } from './filters'
+import { isGraphViewSupported } from './icon-graph'
 import { getIconSnippet, SnippetMap } from './icons'
 import { predictWords } from './predict'
 import { parseQueryList } from './query'
@@ -468,19 +469,29 @@ export function createAgentTools(router: Router): AgentTool[] {
     {
       name: 'open_icon',
       title: 'Show icon',
-      description: 'Open the page of an icon in Icônes, so the user can see it.',
+      description: 'Open the page of an icon in Icônes, so the user can see it. Pass view="graph" to open the experimental interactive fisheye relation graph centered on the icon.',
       inputSchema: {
         type: 'object',
         properties: {
           id: { type: 'string', description: 'Icon id in the "prefix:name" form, for example "mdi:home"' },
+          view: {
+            type: 'string',
+            enum: ['grid', 'list', 'graph'],
+            description: 'Optional view mode. Pass "graph" for the experimental fisheye relation graph.',
+          },
         },
         required: ['id'],
       },
-      execute: async ({ id }) => {
+      execute: async ({ id, view }) => {
         const icon = parseIconId(id)
+        const prefix = icon.split(':')[0]
+        const info = findCollection(prefix)
+        const query: Record<string, string> = { icon }
+        if (view === 'graph' && isGraphViewSupported({ collectionId: prefix, collectionCategory: info.category }))
+          query.view = 'graph'
         await router.push({
-          path: `/collection/${icon.split(':')[0]}`,
-          query: { icon },
+          path: `/collection/${prefix}`,
+          query,
         })
         return { opened: icon, url: location.href }
       },

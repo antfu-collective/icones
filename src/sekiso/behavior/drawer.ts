@@ -7,11 +7,13 @@ export interface DrawerItem {
   name: string
   special: boolean
   hidden?: boolean
+  /** Disables carrying `?view=graph` when navigating to this collection. */
+  graphDisabled?: boolean
   /** The icons it has, or for `all` and `favorited` the sets. */
   count: number
 }
 
-export function drawerHref(id: string, query: string, draw: boolean | string = true): string {
+export function drawerHref(id: string, query: string, draw: boolean | string = true, view = ''): string {
   const params = new URLSearchParams()
   if (query)
     params.set('s', query)
@@ -19,6 +21,8 @@ export function drawerHref(id: string, query: string, draw: boolean | string = t
     params.set('draw', '0')
   else if (typeof draw === 'string' && draw)
     params.set('draw', draw)
+  if (view === 'graph' && id !== 'all')
+    params.set('view', 'graph')
   const qs = params.toString()
   return qs
     ? `/collection/${id}?${qs}`
@@ -39,6 +43,8 @@ export const drawer = defineBehavior({
     query: '',
     /** Draw-to-search state kept when another set opens: open, closed (`false`), or an encoded drawing. */
     draw: true as boolean | string,
+    /** View mode kept when another set opens (e.g. `'graph'`). */
+    view: '',
   },
   options: {
     /** The search of icon sets. The field follows it, ahead of it while the typing goes on. */
@@ -86,7 +92,13 @@ export const drawer = defineBehavior({
     }),
     link: slot<{ value: string }>({
       props: { value: 'key' },
-      ...link((state, part) => drawerHref(part.key, state.query, state.draw), (state, part) => ({
+      ...link((state, part) => {
+        const item = state.items.find(i => i.id === part.key)
+        const view = item?.graphDisabled
+          ? ''
+          : state.view
+        return drawerHref(part.key, state.query, state.draw, view)
+      }, (state, part) => ({
         'aria-current': state.current === part.key
           ? 'page'
           : undefined,
