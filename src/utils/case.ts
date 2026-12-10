@@ -1,7 +1,16 @@
-export interface IconNameFormat {
-  id: string
+export interface IconNameFormatContent {
   template: string
   name?: string
+}
+
+export interface IconNameFormat extends IconNameFormatContent {
+  id: string
+}
+
+export type IconNameFormatSaveResult = 'saved' | 'unchanged' | 'conflict' | 'failed'
+
+export function sameIconNameFormatContent(current: IconNameFormatContent | null | undefined, expected: IconNameFormatContent) {
+  return current?.name === expected.name && current?.template === expected.template
 }
 
 export const DEFAULT_NAME_FORMAT = 'iconify'

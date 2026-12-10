@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { clearIconNameFormat, getTransformedId, iconNameFormats, preferredNameFormat, resetSettings, saveIconNameFormat, selectIconNameFormat, toggleIconNameFormatVisibility, visibleIconNameFormats } from '../src/store/localstorage'
+import { clearIconNameFormat, customIconNameFormats, getTransformedId, iconNameFormats, preferredNameFormat, saveIconNameFormat, selectIconNameFormat, toggleIconNameFormatVisibility, visibleIconNameFormats } from '../src/store/icon-name-formats'
+import { resetSettings } from '../src/store/localstorage'
 import { defaultIconNameFormats, formatIconName, iconNameVariables, migrateIconNameFormats } from '../src/utils/case'
 
 describe('icon name templates', () => {
@@ -52,48 +53,62 @@ describe('icon name templates', () => {
 describe('icon name format preferences', () => {
   afterEach(resetSettings)
 
-  it('edits and restores a built-in template without changing its selection', () => {
-    selectIconNameFormat('component')
-    saveIconNameFormat('component', 'Component', '<Icon{collection|pascal}{name|pascal} />')
+  it('edits and restores a built-in template without changing its selection', async () => {
+    await selectIconNameFormat('component')
+    const original = iconNameFormats.value.find(format => format.id === 'component')!
+    await saveIconNameFormat(original, { template: '<Icon{collection|pascal}{name|pascal} />' })
     expect(getTransformedId('mdi:home')).toBe('<IconMdiHome />')
-    clearIconNameFormat('component')
+    await clearIconNameFormat('component')
     expect(preferredNameFormat.value).toBe('component')
     expect(getTransformedId('mdi:home')).toBe('<MdiHome/>')
   })
 
-  it('adds and edits custom strategies and falls back when the active strategy is removed', () => {
-    saveIconNameFormat(null, 'Custom class', 'app-{collection}:{name}')
+  it('adds and edits custom strategies and falls back when the active strategy is removed', async () => {
+    await saveIconNameFormat(null, { name: 'Custom class', template: 'app-{collection}:{name}' })
     const custom = iconNameFormats.value.at(-1)!
-    selectIconNameFormat(custom.id)
+    await selectIconNameFormat(custom.id)
     expect(getTransformedId('mdi:home')).toBe('app-mdi:home')
-    saveIconNameFormat(custom.id, 'Custom class', 'app-{collection}-{name}')
+    await saveIconNameFormat(custom, { name: 'Custom class', template: 'app-{collection}-{name}' })
     expect(getTransformedId('mdi:home')).toBe('app-mdi-home')
-    clearIconNameFormat(custom.id)
+    await clearIconNameFormat(custom.id)
     expect(getTransformedId('mdi:home')).toBe('mdi:home')
   })
 
-  it('hides strategies from the chooser and falls back when the selection is hidden', () => {
-    selectIconNameFormat('component')
-    toggleIconNameFormatVisibility('component')
+  it('does not create an override when the saved content is unchanged', async () => {
+    const original = iconNameFormats.value[0]
+    await expect(saveIconNameFormat(original, { template: original.template })).resolves.toBe('unchanged')
+    expect(customIconNameFormats.value).toEqual([])
+  })
+
+  it('detects an edit based on a snapshot that another save has replaced', async () => {
+    const original = iconNameFormats.value[0]
+    await expect(saveIconNameFormat(original, { template: 'first-{name}' })).resolves.toBe('saved')
+    await expect(saveIconNameFormat(original, { template: 'second-{name}' })).resolves.toBe('conflict')
+    expect(iconNameFormats.value[0].template).toBe('first-{name}')
+  })
+
+  it('hides strategies from the chooser and falls back when the selection is hidden', async () => {
+    await selectIconNameFormat('component')
+    await toggleIconNameFormatVisibility('component')
     expect(iconNameFormats.value.some(format => format.id === 'component')).toBe(true)
     expect(visibleIconNameFormats.value.some(format => format.id === 'component')).toBe(false)
     expect(preferredNameFormat.value).toBe('iconify')
 
-    toggleIconNameFormatVisibility('iconify')
+    await toggleIconNameFormatVisibility('iconify')
     expect(getTransformedId('mdi:home')).toBe('home')
 
-    toggleIconNameFormatVisibility('component')
+    await toggleIconNameFormatVisibility('component')
     expect(visibleIconNameFormats.value.some(format => format.id === 'component')).toBe(true)
     expect(preferredNameFormat.value).toBe('bare')
   })
 
-  it('uses the original icon ID while every format is hidden', () => {
+  it('uses the original icon ID while every format is hidden', async () => {
     for (const format of iconNameFormats.value)
-      toggleIconNameFormatVisibility(format.id)
+      await toggleIconNameFormatVisibility(format.id)
     expect(visibleIconNameFormats.value).toEqual([])
     expect(getTransformedId('mdi:home')).toBe('mdi:home')
 
-    toggleIconNameFormatVisibility('component')
+    await toggleIconNameFormatVisibility('component')
     expect(preferredNameFormat.value).toBe('component')
     expect(getTransformedId('mdi:home')).toBe('<MdiHome/>')
   })

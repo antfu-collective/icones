@@ -234,10 +234,10 @@ Templates combine placeholders with literal text. For the icon \`mdi:home-outlin
 | --- | --- |
 | \`{collection}\` | \`mdi\` |
 | \`{name}\` | \`home-outline\` |
-| \`{name|camel}\` | \`homeOutline\` |
-| \`{name|pascal}\` | \`HomeOutline\` |
-| \`{collection|camel}{name|pascal}\` | \`mdiHomeOutline\` |
-| \`{collection|pascal}{name|pascal}\` | \`MdiHomeOutline\` |
+| \`{name\\|camel}\` | \`homeOutline\` |
+| \`{name\\|pascal}\` | \`HomeOutline\` |
+| \`{collection\\|camel}{name\\|pascal}\` | \`mdiHomeOutline\` |
+| \`{collection\\|pascal}{name\\|pascal}\` | \`MdiHomeOutline\` |
 
 - Use \`{collection}:{name}\` for an Iconify ID, \`{collection}/{name}\` for a path, or \`{collection}-{name}\` for a kebab-case name.
 - Write prefixes, suffixes, and brackets directly into the template. \`i-{collection}-{name}\` produces \`i-mdi-home-outline\` and \`icon-[{collection}--{name}]\` produces \`icon-[mdi--home-outline]\`.

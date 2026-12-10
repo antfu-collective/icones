@@ -5,6 +5,7 @@ import { UNKNOWN_LICENSE } from '../../utils/collection-license'
 import { DETAIL_DIRECTIONS, DETAIL_MODES } from '../behavior/detail'
 import {
   COLLECTION_FILTERS,
+  hasNameFormatConflict,
   LIST_TYPES,
   selectedLicenseCount,
   settings,
@@ -67,10 +68,12 @@ export const settingsView = defineView(settings, {
     'name-format-tokens': 'div',
     'name-format-token': 'code.code',
     'name-format-footer': 'div',
+    'name-format-message': 'p.caption',
     'add-name-format': 'button.button',
     'edit-name-format': 'button.icon-button',
     'toggle-name-format': 'button.icon-button',
     'save-name-format': 'button.button',
+    'copy-name-format-draft': 'button.button',
     'cancel-name-format': 'button.button',
     'clear-name-format': 'button.icon-button',
     'segmented': 'div',
@@ -145,8 +148,35 @@ export const settingsView = defineView(settings, {
   const totalLicenses = state.licenses.length
   const hasActiveFilter = state.draft.trim() !== '' || state.collectionFilter !== 'all'
   const { nameFormatDraft } = state
-  const customizedFormats = state.nameFormats.filter(format => format.edited)
-  const builtInFormats = state.nameFormats.filter(format => !format.edited)
+  const conflict = hasNameFormatConflict(nameFormatDraft, state.nameFormats)
+  const formatIds = new Set(state.nameFormats.map(format => format.id))
+  const drafts = nameFormatDraft
+    ? [...state.parkedNameFormatDrafts, nameFormatDraft]
+    : state.parkedNameFormatDrafts
+  const removedDrafts = drafts.flatMap((draft) => {
+    if (draft.id === null || formatIds.has(draft.id))
+      return []
+    return [
+      {
+        id: draft.id,
+        name: draft.name,
+        template: draft.template,
+        custom: true,
+        edited: false,
+        visible: false,
+        draftOnly: true,
+      },
+    ]
+  })
+  // Keep the active editor mounted in its original group while another tab saves.
+  const isCustomized = (format: (typeof state.nameFormats)[number]) => format.id === nameFormatDraft?.id
+    ? nameFormatDraft.wasCustomized
+    : format.edited
+  const customizedFormats = [
+    ...state.nameFormats.filter(isCustomized),
+    ...removedDrafts,
+  ]
+  const builtInFormats = state.nameFormats.filter(format => !isCustomized(format))
   const nameFormatEditor = nameFormatDraft && (
     <s.NameFormatForm>
       <s.NameFormatFields>
@@ -178,6 +208,9 @@ export const settingsView = defineView(settings, {
         })}
         <s.OptionAbout>{t('settings.nameFormats.casingHint', { example: '{name|pascal}' })}</s.OptionAbout>
       </s.NameFormatTokens>
+      {(conflict || nameFormatDraft.error === 'failed') && (
+        <s.NameFormatMessage>{t(conflict ? 'settings.nameFormats.conflict' : 'settings.nameFormats.saveError')}</s.NameFormatMessage>
+      )}
       <s.NameFormatFooter>
         <s.OptionBody>
           <s.OptionAbout>{t('settings.nameFormats.preview', { icon: NAME_FORMAT_EXAMPLE })}</s.OptionAbout>
@@ -187,12 +220,14 @@ export const settingsView = defineView(settings, {
         </s.OptionBody>
         <s.ResetActions>
           <s.CancelNameFormat>{t('settings.nameFormats.cancel')}</s.CancelNameFormat>
-          <s.SaveNameFormat>{t('settings.nameFormats.save')}</s.SaveNameFormat>
+          {conflict
+            ? <s.CopyNameFormatDraft>{t('settings.nameFormats.saveCopy')}</s.CopyNameFormatDraft>
+            : <s.SaveNameFormat>{t('settings.nameFormats.save')}</s.SaveNameFormat>}
         </s.ResetActions>
       </s.NameFormatFooter>
     </s.NameFormatForm>
   )
-  const renderNameFormat = (format: (typeof state.nameFormats)[number]) => {
+  const renderNameFormat = (format: (typeof state.nameFormats)[number] & { draftOnly?: boolean }) => {
     if (nameFormatDraft?.id === format.id) {
       return (
         <s.NameFormatRow key={format.id} data={{ editing: true }}>
@@ -206,16 +241,21 @@ export const settingsView = defineView(settings, {
         <s.OptionBody>
           <s.OptionName>{name}</s.OptionName>
           <s.NameFormatText>{format.template}</s.NameFormatText>
+          {state.parkedNameFormatDrafts.some(draft => draft.id === format.id) && (
+            <s.OptionAbout>{t('settings.nameFormats.unsavedDraft')}</s.OptionAbout>
+          )}
         </s.OptionBody>
         <s.NameFormatExample>{formatIconName(NAME_FORMAT_EXAMPLE, format.template)}</s.NameFormatExample>
         <s.NameFormatActions>
-          <s.ToggleNameFormat
-            value={format.id}
-            label={t('settings.nameFormats.visibilityLabel', { name })}
-            tooltip={t(format.visible ? 'settings.nameFormats.hideLabel' : 'settings.nameFormats.showLabel', { name })}
-          >
-            <Icon name={format.visible ? 'visible' : 'hidden'} />
-          </s.ToggleNameFormat>
+          {!format.draftOnly && (
+            <s.ToggleNameFormat
+              value={format.id}
+              label={t('settings.nameFormats.visibilityLabel', { name })}
+              tooltip={t(format.visible ? 'settings.nameFormats.hideLabel' : 'settings.nameFormats.showLabel', { name })}
+            >
+              <Icon name={format.visible ? 'visible' : 'hidden'} />
+            </s.ToggleNameFormat>
+          )}
           <s.EditNameFormat value={format.id} name={name} label={t('settings.nameFormats.editLabel', { name })}>
             <Icon name="edit" />
           </s.EditNameFormat>
@@ -374,7 +414,11 @@ export const settingsView = defineView(settings, {
                       <s.Title>{t('settings.nameFormats.title')}</s.Title>
                       <s.Hint>{t('settings.nameFormats.hint')}</s.Hint>
                     </s.SectionHead>
-                    <s.AddNameFormat>{t('settings.nameFormats.add')}</s.AddNameFormat>
+                    <s.AddNameFormat>
+                      {t(state.parkedNameFormatDrafts.some(draft => draft.id === null)
+                        ? 'settings.nameFormats.resumeDraft'
+                        : 'settings.nameFormats.add')}
+                    </s.AddNameFormat>
                   </s.NameFormatToolbar>
                   <s.Group>
                     {nameFormatDraft?.id === null && nameFormatEditor}

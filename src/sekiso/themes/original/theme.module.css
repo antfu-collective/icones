@@ -923,6 +923,11 @@
   gap: 12px 16px;
 }
 
+.settings-name-format-message {
+  color: color-mix(in srgb, var(--k-fg) 65%, var(--k-danger));
+  font-size: 0.875rem;
+}
+
 .settings-name-format-toolbar {
   flex-wrap: nowrap;
 
@@ -1198,6 +1203,7 @@
 
 .button.settings-add-name-format,
 .button.settings-save-name-format,
+.button.settings-copy-name-format-draft,
 .button.settings-cancel-name-format,
 .button.settings-reset,
 .button.settings-reset-cancel,
@@ -1216,13 +1222,15 @@
 
 .button.settings-add-name-format,
 .button.settings-save-name-format,
+.button.settings-copy-name-format-draft,
 .button.settings-cancel-name-format {
   @media (pointer: coarse) {
     min-block-size: 44px;
   }
 }
 
-.button.settings-save-name-format:disabled {
+.button.settings-save-name-format:disabled,
+.button.settings-copy-name-format-draft:disabled {
   border-color: var(--k-line);
   color: var(--k-fg);
   box-shadow: none;

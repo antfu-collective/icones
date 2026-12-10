@@ -491,6 +491,63 @@ describe('bag behavior (headless)', () => {
 })
 
 describe('settings behavior (headless)', () => {
+  it('resumes an unsaved name format draft after editing another row', () => {
+    const instance = settings({
+      id: 'template-drafts',
+      nameFormats: [
+        {
+          id: 'bare',
+          template: '{name}',
+          visible: true,
+          edited: false,
+          custom: false,
+        },
+        {
+          id: 'iconify',
+          template: '{collection}:{name}',
+          visible: true,
+          edited: false,
+          custom: false,
+        },
+      ],
+    })
+    instance.api.editNameFormat('bare', 'Icon name only')
+    instance.api.typeNameFormat('template', 'app-{name}')
+    instance.api.editNameFormat('iconify', 'Iconify ID')
+    instance.api.typeNameFormat('name', 'Updated ID')
+    instance.api.editNameFormat('bare', 'Icon name only')
+    expect(instance.get().nameFormatDraft?.template).toBe('app-{name}')
+    instance.api.editNameFormat('iconify', 'Iconify ID')
+    expect(instance.get().nameFormatDraft?.name).toBe('Updated ID')
+  })
+
+  it('retains the editor after a save conflict and saves a copy on request', async () => {
+    const saveNameFormat = vi.fn()
+      .mockResolvedValueOnce('conflict')
+      .mockResolvedValueOnce('saved')
+    const instance = settings({
+      id: 'template-conflict',
+      nameFormats: [
+        {
+          id: 'bare',
+          template: '{name}',
+          visible: true,
+          edited: false,
+          custom: false,
+        },
+      ],
+      saveNameFormat,
+    })
+    instance.api.editNameFormat('bare', 'Icon name only')
+    instance.api.typeNameFormat('template', 'app-{name}')
+    await instance.api.submitNameFormat()
+    expect(instance.get().nameFormatDraft).toMatchObject({ template: 'app-{name}', error: 'conflict' })
+    expect(saveNameFormat).toHaveBeenNthCalledWith(1, { id: 'bare', name: undefined, template: '{name}' }, { name: undefined, template: 'app-{name}' })
+    await instance.api.submitNameFormat(true)
+    expect(saveNameFormat).toHaveBeenNthCalledWith(2, null, { name: 'Icon name only', template: 'app-{name}' })
+    expect(instance.get().nameFormatDraft).toBeNull()
+  })
+
   it.each([
     {
       selectedLicenses: ['MIT', 'ISC'],
