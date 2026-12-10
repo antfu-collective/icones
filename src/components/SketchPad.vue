@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import type { Stroke, StrokePoint } from 'sketch-svg-match'
 import type { SketchIndexSource, SketchLoadProgress } from '../utils/sketch-search'
-import { match } from 'sketch-svg-match'
 import { enabledCollections } from '../data'
 import { IconSetKey } from '../hooks'
 import { isDark, isFavoritedCollection, recentIconIds, savedLicenseIds, sketchAlgorithm, themeName } from '../store'
 import { eraseSketchStrokes } from '../utils/sketch-eraser'
+import SketchMatchWorker from '../utils/sketch-match-worker?worker'
+import {
+  areStringArraysEqual,
+  createAdaptiveSketchScheduler,
+  createWorkerSketchMatcher,
+} from '../utils/sketch-matcher'
 import { decodeSketchQuery, encodeSketchStrokes } from '../utils/sketch-query'
 import {
   getCollectionSketchIndex,
@@ -17,6 +22,30 @@ import {
 const COMPACT_SIZE = 180
 const EXPANDED_SIZE = 300
 const MATCH_LIMIT = 150
+const MIN_POINT_DISTANCE = 0.008
+const ACTIVE_MOTION_WINDOW_MS = 140
+
+const sketchMatcher = createWorkerSketchMatcher(() => new SketchMatchWorker({ name: 'IconesSketchMatchWorker' }))
+const adaptiveScheduler = createAdaptiveSketchScheduler()
+
+let afterPaintChannel: MessageChannel | null = null
+const afterPaintQueue: (() => void)[] = []
+
+function scheduleAfterPaint(callback: () => void) {
+  if (typeof MessageChannel === 'undefined') {
+    setTimeout(callback, 0)
+    return
+  }
+  if (!afterPaintChannel) {
+    afterPaintChannel = new MessageChannel()
+    afterPaintChannel.port1.onmessage = () => {
+      const next = afterPaintQueue.shift()
+      next?.()
+    }
+  }
+  afterPaintQueue.push(callback)
+  afterPaintChannel.port2.postMessage(null)
+}
 
 const { collectionId, sketchMatches, sketchQuery, sketchWrap, canWrapIcons } = inject(IconSetKey)!
 
@@ -28,12 +57,29 @@ let lastSyncedQuery = initialQuery
 const strokes = shallowRef<Stroke[]>(decodeSketchQuery(initialQuery))
 const undoStack = shallowRef<Stroke[][]>([])
 const redoStack = shallowRef<Stroke[][]>([])
-const activeStroke = ref<{ points: StrokePoint[] } | null>(null)
+const isDrawing = ref(false)
 const eraserActive = shallowRef(false)
 const expanded = ref(false)
 
+// Keep the in-progress stroke non-reactive so high-frequency pointer sampling avoids Proxy overhead
+let activeStroke: { points: StrokePoint[] } | null = null
 let activePointerId: number | null = null
 let eraseDrag: { initialStrokes: Stroke[], lastPoint: StrokePoint } | null = null
+let gestureRect: DOMRect | null = null
+let cachedFg = '#111827'
+let cachedLine = 'rgba(136, 136, 136, 0.25)'
+let redrawRaf: number | undefined
+
+let matchTimer: ReturnType<typeof setTimeout> | undefined
+let lastMatchDispatchAt = 0
+let lastPointerMoveAt = 0
+let matchInFlight = false
+let pendingMatch: { immediate: boolean } | null = null
+let dispatchGeneration = 0
+let strokeRevision = 0
+let deferredResult: { ids: string[], elapsedMs: number, generation: number, revision: number } | null = null
+let measuringCommit = false
+let isUnmounted = false
 
 const currentIndex = shallowRef<SketchIndexSource | null>(null)
 const loadedScopeKey = ref('')
@@ -59,7 +105,7 @@ const anchorWidth = computed(() => canvasSize.value)
 const anchorHeight = computed(() => isFloatingWrap.value
   ? 0
   : canvasSize.value)
-const hasStrokes = computed(() => strokes.value.length > 0 || Boolean(activeStroke.value))
+const hasStrokes = computed(() => strokes.value.length > 0 || isDrawing.value)
 const canUndo = computed(() => undoStack.value.length > 0 || strokes.value.length > 0)
 const canRedo = computed(() => redoStack.value.length > 0)
 const strokeWidth = computed(() => expanded.value ? 6 : 4)
@@ -94,7 +140,12 @@ const statusText = computed(() => {
   return ''
 })
 
+function invalidateGestureRect() {
+  gestureRect = null
+}
+
 function updateWrapSpacer() {
+  invalidateGestureRect()
   if (!isFloatingWrap.value || !boxRef.value) {
     sketchWrap.value = { width: 0, height: 0 }
     return
@@ -121,16 +172,57 @@ function updateWrapSpacer() {
     : { width: 0, height: 0 }
 }
 
-function getNormalizedPoint(event: PointerEvent) {
-  const canvas = canvasRef.value!
-  const rect = canvas.getBoundingClientRect()
+function getCanvasRect(): DOMRect | null {
+  if (!gestureRect)
+    gestureRect = canvasRef.value?.getBoundingClientRect() ?? null
+  return gestureRect
+}
+
+function pointFromClient(clientX: number, clientY: number, rect: DOMRect): StrokePoint {
   return {
-    x: (event.clientX - rect.left) / Math.max(1, rect.width),
-    y: (event.clientY - rect.top) / Math.max(1, rect.height),
+    x: (clientX - rect.left) / Math.max(1, rect.width),
+    y: (clientY - rect.top) / Math.max(1, rect.height),
   }
 }
 
+function getCoalescedPointerEvents(event: PointerEvent): readonly PointerEvent[] {
+  const coalesced = event.getCoalescedEvents?.()
+  return coalesced && coalesced.length > 0
+    ? coalesced
+    : [event]
+}
+
+function refreshCanvasColors() {
+  const canvas = canvasRef.value
+  if (!canvas)
+    return
+  const styles = getComputedStyle(canvas)
+  cachedFg = styles.color || '#111827'
+  cachedLine = styles.getPropertyValue('--k-line').trim() || 'rgba(136, 136, 136, 0.25)'
+}
+
+function cancelScheduledRedraw() {
+  if (redrawRaf !== undefined) {
+    cancelAnimationFrame(redrawRaf)
+    redrawRaf = undefined
+  }
+}
+
+function scheduleRedraw() {
+  if (typeof requestAnimationFrame === 'undefined') {
+    redrawCanvas()
+    return
+  }
+  if (redrawRaf !== undefined)
+    return
+  redrawRaf = requestAnimationFrame(() => {
+    redrawRaf = undefined
+    redrawCanvas()
+  })
+}
+
 function redrawCanvas() {
+  cancelScheduledRedraw()
   const canvas = canvasRef.value
   if (!canvas)
     return
@@ -150,14 +242,10 @@ function redrawCanvas() {
   ctx.scale(dpr, dpr)
   ctx.clearRect(0, 0, size, size)
 
-  const styles = getComputedStyle(canvas)
-  const fg = styles.color || '#111827'
-  const line = styles.getPropertyValue('--k-line').trim() || 'rgba(136, 136, 136, 0.25)'
-
   // Subtle safe-area guide and crosshairs
   const inset = Math.round(size * 0.11)
   const boxSize = size - inset * 2
-  ctx.strokeStyle = line
+  ctx.strokeStyle = cachedLine
   ctx.lineWidth = 1
   ctx.setLineDash([3, 3])
   ctx.strokeRect(inset, inset, boxSize, boxSize)
@@ -169,12 +257,12 @@ function redrawCanvas() {
   ctx.stroke()
   ctx.setLineDash([])
 
-  const allStrokes = activeStroke.value
-    ? [...strokes.value, activeStroke.value]
+  const allStrokes = activeStroke
+    ? [...strokes.value, activeStroke]
     : strokes.value
 
-  ctx.strokeStyle = fg
-  ctx.fillStyle = fg
+  ctx.strokeStyle = cachedFg
+  ctx.fillStyle = cachedFg
   ctx.lineWidth = strokeWidth.value
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
@@ -191,21 +279,95 @@ function redrawCanvas() {
     }
     ctx.beginPath()
     ctx.moveTo(pts[0].x * size, pts[0].y * size)
-    for (let i = 1; i < pts.length; i++)
-      ctx.lineTo(pts[i].x * size, pts[i].y * size)
+    if (pts.length === 2) {
+      ctx.lineTo(pts[1].x * size, pts[1].y * size)
+    }
+    else {
+      for (let i = 1; i < pts.length - 1; i++) {
+        const xc = (pts[i].x + pts[i + 1].x) * 0.5 * size
+        const yc = (pts[i].y + pts[i + 1].y) * 0.5 * size
+        ctx.quadraticCurveTo(pts[i].x * size, pts[i].y * size, xc, yc)
+      }
+      const last = pts[pts.length - 1]
+      ctx.lineTo(last.x * size, last.y * size)
+    }
     ctx.stroke()
   }
 
   ctx.restore()
 }
 
-function runMatch() {
+function cancelMatchTimer() {
+  if (matchTimer !== undefined) {
+    clearTimeout(matchTimer)
+    matchTimer = undefined
+  }
+}
+
+function commitMatches(ids: string[], elapsedMs: number) {
+  deferredResult = null
+  lastQueryMs.value = elapsedMs
+  matchCount.value = ids.length
+  if (areStringArraysEqual(sketchMatches.value, ids))
+    return
+
+  if (measuringCommit) {
+    sketchMatches.value = ids
+    return
+  }
+
+  measuringCommit = true
+  const flushStart = performance.now()
+  sketchMatches.value = ids
+  void nextTick(() => {
+    const flushMs = performance.now() - flushStart
+    if (isUnmounted) {
+      measuringCommit = false
+      return
+    }
+    if (typeof requestAnimationFrame === 'undefined') {
+      measuringCommit = false
+      adaptiveScheduler.recordMetrics({ commitMs: flushMs })
+      return
+    }
+    requestAnimationFrame(() => {
+      if (isUnmounted) {
+        measuringCommit = false
+        return
+      }
+      const paintStart = performance.now()
+      scheduleAfterPaint(() => {
+        measuringCommit = false
+        if (isUnmounted)
+          return
+        const paintMs = performance.now() - paintStart
+        adaptiveScheduler.recordMetrics({ commitMs: flushMs + paintMs })
+      })
+    })
+  })
+}
+
+function flushPendingMatch() {
+  const next = pendingMatch
+  if (!next)
+    return
+  pendingMatch = null
+  if (next.immediate)
+    dispatchMatch(true)
+  else
+    scheduleLiveMatch()
+}
+
+function dispatchMatch(immediate: boolean) {
+  cancelMatchTimer()
   const index = currentIndex.value
-  const allStrokes = activeStroke.value
-    ? [...strokes.value, activeStroke.value]
+  const allStrokes = activeStroke
+    ? [...strokes.value, activeStroke]
     : strokes.value
 
   if (!allStrokes.length) {
+    deferredResult = null
+    pendingMatch = null
     sketchMatches.value = null
     lastQueryMs.value = null
     matchCount.value = 0
@@ -214,18 +376,97 @@ function runMatch() {
   if (!index)
     return
 
+  if (
+    deferredResult
+    && deferredResult.generation === dispatchGeneration
+    && deferredResult.revision === strokeRevision
+  ) {
+    const ready = deferredResult
+    commitMatches(ready.ids, ready.elapsedMs)
+    return
+  }
+
+  if (matchInFlight) {
+    pendingMatch = {
+      immediate: immediate || Boolean(pendingMatch?.immediate),
+    }
+    return
+  }
+
   const scaled: Stroke[] = allStrokes.map(s => ({
     points: s.points.map(p => ({ x: p.x * 100, y: p.y * 100 })),
   }))
 
-  const t0 = performance.now()
-  const results = match(index, scaled, { limit: MATCH_LIMIT })
-  lastQueryMs.value = performance.now() - t0
-  matchCount.value = results.length
-  sketchMatches.value = results.map(r => r.id)
+  const generation = dispatchGeneration
+  const revision = strokeRevision
+  matchInFlight = true
+  lastMatchDispatchAt = performance.now()
+
+  void sketchMatcher.match(index, scaled, MATCH_LIMIT)
+    .then((result) => {
+      matchInFlight = false
+      if (isUnmounted || generation !== dispatchGeneration) {
+        flushPendingMatch()
+        return
+      }
+
+      adaptiveScheduler.recordMetrics({ matchMs: result.elapsedMs })
+
+      // If the user already finished the gesture while this intermediate match was in flight,
+      // skip flashing stale mid-stroke results and run the final match immediately.
+      if (pendingMatch?.immediate && activePointerId === null) {
+        flushPendingMatch()
+        return
+      }
+
+      const policy = adaptiveScheduler.getPolicy()
+      const activelyMoving = activePointerId !== null
+        && (performance.now() - lastPointerMoveAt) < ACTIVE_MOTION_WINDOW_MS
+
+      if (activelyMoving && policy.deferMidStrokeCommit) {
+        deferredResult = {
+          ids: result.ids,
+          elapsedMs: result.elapsedMs,
+          generation,
+          revision,
+        }
+        scheduleLiveMatch()
+      }
+      else {
+        commitMatches(result.ids, result.elapsedMs)
+      }
+
+      flushPendingMatch()
+    })
+    .catch(() => {
+      matchInFlight = false
+      if (!isUnmounted)
+        flushPendingMatch()
+    })
 }
 
-const throttledMatch = useThrottleFn(runMatch, 45, true)
+function scheduleLiveMatch() {
+  const policy = adaptiveScheduler.getPolicy()
+  if (policy.mode === 'debounce') {
+    cancelMatchTimer()
+    matchTimer = setTimeout(() => {
+      matchTimer = undefined
+      dispatchMatch(false)
+    }, policy.delayMs)
+    return
+  }
+
+  if (matchTimer !== undefined)
+    return
+  const elapsed = performance.now() - lastMatchDispatchAt
+  const wait = lastMatchDispatchAt > 0
+    ? Math.max(16, policy.delayMs - elapsed)
+    : policy.delayMs
+  matchTimer = setTimeout(() => {
+    matchTimer = undefined
+    dispatchMatch(false)
+  }, wait)
+}
 
 function ensureIndexLoaded() {
   if (loadedScopeKey.value === currentScopeKey.value && (currentIndex.value || indexing.value))
@@ -241,50 +482,81 @@ function onPointerDown(event: PointerEvent) {
     return
   event.preventDefault()
   activePointerId = event.pointerId
+  lastPointerMoveAt = performance.now()
   canvas.setPointerCapture(event.pointerId)
-  const point = getNormalizedPoint(event)
+  gestureRect = canvas.getBoundingClientRect()
+  const point = pointFromClient(event.clientX, event.clientY, gestureRect)
   if (eraserActive.value) {
     eraseDrag = { initialStrokes: strokes.value, lastPoint: point }
-    eraseTo(point)
+    if (eraseTo(point)) {
+      strokeRevision++
+      scheduleRedraw()
+      scheduleLiveMatch()
+    }
     return
   }
   ensureIndexLoaded()
-  activeStroke.value = {
+  activeStroke = {
     points: [point],
   }
-  redrawCanvas()
+  isDrawing.value = true
+  strokeRevision++
+  scheduleRedraw()
 }
 
-function eraseTo(point: StrokePoint) {
+function eraseTo(point: StrokePoint): boolean {
   if (!eraseDrag)
-    return
+    return false
   // The eraser and the ink each contribute half the brush width to the clipping distance.
   const clipRadius = strokeWidth.value / canvasSize.value
   const remaining = eraseSketchStrokes(strokes.value, eraseDrag.lastPoint, point, clipRadius)
   eraseDrag.lastPoint = point
   if (remaining === strokes.value)
-    return
+    return false
   strokes.value = remaining
-  redrawCanvas()
-  throttledMatch()
+  return true
 }
 
 function onPointerMove(event: PointerEvent) {
   if (activePointerId !== event.pointerId)
     return
+  const rect = getCanvasRect()
+  if (!rect)
+    return
+  lastPointerMoveAt = performance.now()
+  const samples = getCoalescedPointerEvents(event)
+
   if (eraseDrag) {
-    eraseTo(getNormalizedPoint(event))
+    let changed = false
+    for (const sample of samples) {
+      if (eraseTo(pointFromClient(sample.clientX, sample.clientY, rect)))
+        changed = true
+    }
+    if (changed) {
+      strokeRevision++
+      scheduleRedraw()
+      scheduleLiveMatch()
+    }
     return
   }
-  if (!activeStroke.value)
+
+  if (!activeStroke)
     return
-  const pt = getNormalizedPoint(event)
-  const pts = activeStroke.value.points
-  const last = pts[pts.length - 1]
-  if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 0.01) {
-    pts.push(pt)
-    redrawCanvas()
-    throttledMatch()
+
+  const pts = activeStroke.points
+  let added = false
+  for (const sample of samples) {
+    const pt = pointFromClient(sample.clientX, sample.clientY, rect)
+    const last = pts[pts.length - 1]
+    if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= MIN_POINT_DISTANCE) {
+      pts.push(pt)
+      added = true
+    }
+  }
+  if (added) {
+    strokeRevision++
+    scheduleRedraw()
+    scheduleLiveMatch()
   }
 }
 
@@ -299,15 +571,22 @@ function resetGesture() {
   const pointerId = activePointerId
   activePointerId = null
   eraseDrag = null
-  activeStroke.value = null
+  activeStroke = null
+  isDrawing.value = false
+  gestureRect = null
   const canvas = canvasRef.value
   if (pointerId !== null && canvas?.hasPointerCapture(pointerId))
     canvas.releasePointerCapture(pointerId)
 }
 
-function updateSketch() {
+function updateSketch(invalidateGeneration = false) {
+  if (invalidateGeneration) {
+    dispatchGeneration++
+    deferredResult = null
+    pendingMatch = null
+  }
   redrawCanvas()
-  runMatch()
+  dispatchMatch(true)
   syncQueryFromStrokes()
 }
 
@@ -315,10 +594,13 @@ function finishGesture(event: PointerEvent) {
   if (activePointerId !== event.pointerId)
     return
   const previous = eraseDrag?.initialStrokes ?? strokes.value
-  if (eraseDrag && event.type === 'pointerup')
-    eraseTo(getNormalizedPoint(event))
-  if (activeStroke.value)
-    strokes.value = [...strokes.value, activeStroke.value]
+  if (eraseDrag && event.type === 'pointerup') {
+    const rect = getCanvasRect()
+    if (rect && eraseTo(pointFromClient(event.clientX, event.clientY, rect)))
+      strokeRevision++
+  }
+  if (activeStroke)
+    strokes.value = [...strokes.value, activeStroke]
   resetGesture()
   if (previous === strokes.value)
     return
@@ -335,7 +617,8 @@ function undo() {
   undoStack.value = undoStack.value.slice(0, -1)
   redoStack.value = [...redoStack.value, strokes.value]
   strokes.value = previous
-  updateSketch()
+  strokeRevision++
+  updateSketch(true)
 }
 
 function redo() {
@@ -345,16 +628,29 @@ function redo() {
   undoStack.value = [...undoStack.value, strokes.value]
   redoStack.value = redoStack.value.slice(0, -1)
   strokes.value = next
-  updateSketch()
+  strokeRevision++
+  updateSketch(true)
 }
 
 function clear() {
   resetGesture()
+  cancelMatchTimer()
   eraserActive.value = false
   strokes.value = []
   undoStack.value = []
   redoStack.value = []
-  updateSketch()
+  strokeRevision++
+  updateSketch(true)
+}
+
+function onIndexUpdated() {
+  deferredResult = null
+  if (!hasStrokes.value)
+    return
+  if (activePointerId !== null)
+    scheduleLiveMatch()
+  else
+    dispatchMatch(true)
 }
 
 async function loadIndexForCurrentScope() {
@@ -382,8 +678,7 @@ async function loadIndexForCurrentScope() {
             return
           currentIndex.value = idx
           progress.value = p
-          if (hasStrokes.value)
-            runMatch()
+          onIndexUpdated()
         },
       })
       if (!signal.aborted && merged)
@@ -397,8 +692,7 @@ async function loadIndexForCurrentScope() {
             return
           currentIndex.value = idx
           progress.value = p
-          if (hasStrokes.value)
-            runMatch()
+          onIndexUpdated()
         },
       })
       if (!signal.aborted && merged)
@@ -434,8 +728,7 @@ async function loadIndexForCurrentScope() {
   finally {
     if (!signal.aborted) {
       indexing.value = false
-      if (hasStrokes.value)
-        runMatch()
+      onIndexUpdated()
     }
   }
 }
@@ -446,13 +739,18 @@ watch(sketchQuery, (encoded) => {
   lastSyncedQuery = encoded
   const decoded = decodeSketchQuery(encoded)
   resetGesture()
+  cancelMatchTimer()
+  dispatchGeneration++
+  deferredResult = null
+  pendingMatch = null
   strokes.value = decoded
   undoStack.value = []
   redoStack.value = []
+  strokeRevision++
   redrawCanvas()
   if (decoded.length) {
     ensureIndexLoaded()
-    runMatch()
+    dispatchMatch(true)
   }
   else {
     sketchMatches.value = null
@@ -463,6 +761,11 @@ watch(sketchQuery, (encoded) => {
 
 watch(currentScopeKey, () => {
   loadController?.abort()
+  cancelMatchTimer()
+  dispatchGeneration++
+  deferredResult = null
+  pendingMatch = null
+  sketchMatcher.clear()
   currentIndex.value = null
   loadedScopeKey.value = ''
   indexing.value = false
@@ -472,7 +775,15 @@ watch(currentScopeKey, () => {
     void loadIndexForCurrentScope()
 })
 
-watch([isDark, themeName, canvasSize], () => {
+watch([isDark, themeName], () => {
+  nextTick(() => {
+    refreshCanvasColors()
+    redrawCanvas()
+  })
+})
+
+watch(canvasSize, () => {
+  invalidateGestureRect()
   nextTick(redrawCanvas)
 })
 
@@ -483,6 +794,7 @@ watch([
   hasStrokes,
   themeName,
 ], () => {
+  invalidateGestureRect()
   nextTick(() => {
     updateWrapSpacer()
     requestAnimationFrame(updateWrapSpacer)
@@ -490,6 +802,7 @@ watch([
 })
 
 useEventListener('resize', updateWrapSpacer, { passive: true })
+useEventListener('scroll', invalidateGestureRect, { capture: true, passive: true })
 
 onKeyStroke(['z', 'Z', 'y', 'Y'], (e) => {
   if (activePointerId !== null || !(e.ctrlKey || e.metaKey))
@@ -513,6 +826,7 @@ onKeyStroke(['z', 'Z', 'y', 'Y'], (e) => {
 })
 
 onMounted(() => {
+  refreshCanvasColors()
   redrawCanvas()
   updateWrapSpacer()
   if (strokes.value.length)
@@ -531,8 +845,16 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  isUnmounted = true
+  dispatchGeneration++
+  cancelMatchTimer()
+  cancelScheduledRedraw()
+  pendingMatch = null
+  deferredResult = null
+  measuringCommit = false
   loadController?.abort()
   resizeObserver?.disconnect()
+  sketchMatcher.clear()
   sketchMatches.value = null
   sketchWrap.value = { width: 0, height: 0 }
 })
