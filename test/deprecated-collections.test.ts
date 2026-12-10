@@ -16,6 +16,12 @@ class MemoryStorage {
     this.store.clear()
   }
 
+  reset(initial: Record<string, string> = {}) {
+    this.store.clear()
+    for (const [k, v] of Object.entries(initial))
+      this.store.set(k, v)
+  }
+
   getItem(key: string) {
     return this.store.get(key) ?? null
   }
@@ -33,25 +39,46 @@ class MemoryStorage {
   }
 }
 
+class MockStorageEvent {
+  type: string
+  key: string | null
+  oldValue: string | null
+  newValue: string | null
+  storageArea: Storage | null
+
+  constructor(type: string, init: Record<string, any> = {}) {
+    this.type = type
+    this.key = init.key ?? null
+    this.oldValue = init.oldValue ?? null
+    this.newValue = init.newValue ?? null
+    this.storageArea = init.storageArea ?? null
+  }
+}
+
+const sharedLocalStorage = new MemoryStorage()
+const sharedWindow = {
+  localStorage: sharedLocalStorage,
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
+  dispatchEvent: vi.fn(),
+  matchMedia: vi.fn(() => ({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  })),
+}
+
 function stubBrowser(initialStorage: Record<string, string> = {}) {
-  const localStorage = new MemoryStorage(initialStorage)
+  sharedLocalStorage.reset(initialStorage)
   vi.stubGlobal('Storage', MemoryStorage)
-  vi.stubGlobal('localStorage', localStorage)
+  vi.stubGlobal('StorageEvent', MockStorageEvent)
+  vi.stubGlobal('localStorage', sharedLocalStorage)
   vi.stubGlobal('location', {
     protocol: 'https:',
     origin: 'https://icones.js.org',
     href: 'https://icones.js.org/',
   })
-  vi.stubGlobal('window', {
-    localStorage,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    matchMedia: vi.fn(() => ({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })),
-  })
+  vi.stubGlobal('window', sharedWindow)
   vi.stubGlobal('document', {
     documentElement: {
       classList: {
@@ -60,7 +87,7 @@ function stubBrowser(initialStorage: Record<string, string> = {}) {
       setAttribute: vi.fn(),
     },
   })
-  return localStorage
+  return sharedLocalStorage
 }
 
 describe('deprecated icon sets', () => {
@@ -200,6 +227,65 @@ describe('deprecated icon sets', () => {
 
     const searchedWithDeprecated = await searchIcons({ query: 'home', includeDeprecated: true })
     expect(searchedWithDeprecated.icons).toContain('feather:home')
+  })
+
+  it('applies changes to saved license selections to collection discovery and all-icons search', async () => {
+    const data = await import('../src/data')
+    const storage = await import('../src/store/localstorage')
+    const collectionStore = await import('../src/store/collection')
+    const { listCollections, searchIcons } = await import('../src/utils/agent-tools')
+    const meta = data.collections
+      .filter(c => c.id === 'lucide' || c.id === 'carbon')
+      .map(c => ({
+        ...c,
+        icons: ['home'],
+      }))
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      json: async () => meta,
+    })))
+
+    storage.savedLicenseIds.value = ['ISC']
+    const current = collectionStore.useCurrentCollection()
+    await collectionStore.setCurrentCollection('all')
+    expect(current.value?.icons).toEqual(['lucide:home'])
+    expect(data.enabledCollections.value.some(c => c.id === 'carbon')).toBe(false)
+
+    storage.savedLicenseIds.value = ['Apache-2.0']
+    await nextTick()
+    expect(current.value?.icons).toEqual(['carbon:home'])
+    expect(data.enabledCollections.value.some(c => c.id === 'lucide')).toBe(false)
+
+    storage.savedLicenseIds.value = []
+    await nextTick()
+    expect(data.enabledCollections.value).toEqual([])
+    expect(current.value?.icons).toEqual([])
+
+    storage.savedLicenseIds.value = null
+    await nextTick()
+    expect(data.enabledCollections.value.some(c => c.id === 'lucide')).toBe(true)
+    expect(current.value?.icons).toEqual(['lucide:home', 'carbon:home'])
+    expect(listCollections({ query: 'carbon', license: 'ISC' }).collections).toEqual([])
+    expect((await searchIcons({
+      query: 'home',
+      license: ['Apache-2.0'],
+    })).icons).toEqual(['carbon:home'])
+  })
+
+  it('counts only recent icons that match the selected licenses', async () => {
+    const storage = await import('../src/store/localstorage')
+    const collectionStore = await import('../src/store/collection')
+    storage.recentIconIds.value = ['carbon:home', 'lucide:house']
+    storage.savedLicenseIds.value = ['ISC']
+
+    const current = collectionStore.useCurrentCollection()
+    await collectionStore.setCurrentCollection('recent')
+    expect(collectionStore.recentIconCount.value).toBe(1)
+    expect(current.value?.icons).toEqual(['lucide:house'])
+
+    storage.savedLicenseIds.value = null
+    await nextTick()
+    expect(collectionStore.recentIconCount.value).toBe(2)
+    expect(current.value?.icons).toEqual(['carbon:home', 'lucide:house'])
   })
 
   it('excludes deprecated and archived sets from sketch search lists and filtered indexes', async () => {

@@ -6,6 +6,7 @@ import { DetailSelectKey } from '../hooks'
 import { detailView } from '../sekiso/views/detail'
 import { activeMode, copyPreviewColor, detailDirection, detailMode, favoritedCollectionIds, getTransformedId, inBag, isDark, preferredCase, previewColor, pushRecentIcon, selectedPackageManager, showHelp, toggleBag } from '../store'
 import { idCases } from '../utils/case'
+import { resolveLicenseUrl } from '../utils/collection-license'
 import { isLowContrast } from '../utils/color'
 import { dataUrlToBlob } from '../utils/dataUrlToBlob'
 import { Download, getIconSnippet, SnippetMap, toComponentName } from '../utils/icons'
@@ -183,7 +184,12 @@ const options = computed(() => {
         }))
       : [],
     preferredCase: preferredCase.value,
-    license: set?.license ?? null,
+    license: set?.license
+      ? {
+          title: set.license.title,
+          url: resolveLicenseUrl(set.license),
+        }
+      : null,
     collection: props.showCollection && set
       ? { id: set.id, name: set.name }
       : null,

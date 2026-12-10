@@ -1,5 +1,6 @@
 import type { CollectionInfo } from '../src/data'
 import { describe, expect, it } from 'vitest'
+import { getCollectionLicenseId, resolveLicenseUrl } from '../src/utils/collection-license'
 import { getLicenseComment } from '../src/utils/svg/loader'
 
 const collections = [
@@ -36,5 +37,25 @@ describe('getLicenseComment', () => {
 
   it('returns empty for an unknown collection', async () => {
     expect(await getLicenseComment(collections, 'nope:x')).toBe('')
+  })
+})
+
+describe('collection licenses', () => {
+  it('uses the collection-specific license URL when available', () => {
+    expect(resolveLicenseUrl({ title: 'MIT', spdx: 'MIT', url: 'https://example.com/LICENSE' }))
+      .toBe('https://example.com/LICENSE')
+  })
+
+  it('uses the SPDX license text when the URL is missing or invalid', () => {
+    expect(resolveLicenseUrl({ title: 'Apache 2.0', spdx: 'Apache-2.0' }))
+      .toBe('https://spdx.org/licenses/Apache-2.0.html')
+    expect(resolveLicenseUrl({ title: 'MIT', spdx: 'MIT', url: '/LICENSE' }))
+      .toBe('https://spdx.org/licenses/MIT.html')
+    expect(resolveLicenseUrl({ title: 'Custom', url: '/LICENSE' })).toBeUndefined()
+  })
+
+  it('groups differently titled licenses by SPDX ID', () => {
+    expect(getCollectionLicenseId({ title: 'CC0', spdx: 'CC0-1.0' }))
+      .toBe(getCollectionLicenseId({ title: 'CC0 1.0', spdx: 'CC0-1.0' }))
   })
 })

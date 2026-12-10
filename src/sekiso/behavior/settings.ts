@@ -22,6 +22,24 @@ export interface SettingsCategory {
   collections: readonly SettingsCollection[]
 }
 
+interface LicenseSelection {
+  licenses: readonly string[]
+  selectedLicenses: readonly string[]
+}
+
+export function selectedLicenseCount({ licenses, selectedLicenses }: LicenseSelection) {
+  return licenses.filter(id => selectedLicenses.includes(id)).length
+}
+
+function allLicensesChecked(state: LicenseSelection) {
+  const count = selectedLicenseCount(state)
+  if (count === 0)
+    return 'false'
+  return count === state.licenses.length
+    ? 'true'
+    : 'mixed'
+}
+
 /** The settings page: the theme, and which icon sets the app lists. */
 export const settings = defineBehavior({
   name: 'settings',
@@ -29,6 +47,8 @@ export const settings = defineBehavior({
     theme: '',
     themes: [] as readonly SettingsTheme[],
     collectionIcons: true,
+    licenses: [] as readonly string[],
+    selectedLicenses: [] as readonly string[],
     categories: [] as readonly SettingsCategory[],
     sketchAlgorithm: 'hybrid',
     sketchAlgorithms: [] as readonly string[],
@@ -37,6 +57,9 @@ export const settings = defineBehavior({
     setTheme: port<(name: string) => void>(),
     setSketchAlgorithm: port<(algorithm: string) => void>(),
     toggleCollectionIcons: port<() => void>(),
+    toggleLicense: port<(id: string) => void>(),
+    selectAllLicenses: port<() => void>(),
+    clearLicenses: port<() => void>(),
     toggleCategory: port<(name: string) => void>(),
     toggleFavorite: port<(id: string) => void>(),
     toggleCollection: port<(id: string) => void>(),
@@ -62,6 +85,26 @@ export const settings = defineBehavior({
         'aria-pressed': String(state.collectionIcons),
       }),
       press: ({ api }) => api.toggleCollectionIcons(),
+    }),
+    'license': slot<{ value: string }>({
+      props: { value: 'key' },
+      attrs: (state, part) => ({
+        'role': 'checkbox',
+        'aria-checked': String(state.selectedLicenses.includes(part.key)),
+      }),
+      press: ({ api, key }) => api.toggleLicense(key),
+    }),
+    'all-licenses': slot({
+      attrs: state => ({
+        'role': 'checkbox',
+        'aria-checked': allLicensesChecked(state),
+      }),
+      press: ({ api, store }) => {
+        if (allLicensesChecked(store.get()) === 'true')
+          api.clearLicenses()
+        else
+          api.selectAllLicenses()
+      },
     }),
     'category-toggle': slot<{ value: string, label: string }>({
       props: { value: 'key', label: 'string' },
@@ -97,6 +140,9 @@ export const settings = defineBehavior({
       'setTheme',
       'setSketchAlgorithm',
       'toggleCollectionIcons',
+      'toggleLicense',
+      'selectAllLicenses',
+      'clearLicenses',
       'toggleCategory',
       'toggleFavorite',
       'toggleCollection',

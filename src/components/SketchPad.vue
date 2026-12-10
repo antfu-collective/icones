@@ -4,7 +4,7 @@ import type { SketchIndexSource, SketchLoadProgress } from '../utils/sketch-sear
 import { enabledCollections } from '../data'
 import { IconSetKey } from '../hooks'
 import { matchStrokes } from '../sketch-match'
-import { isDark, isFavoritedCollection, recentIconIds, sketchAlgorithm, themeName } from '../store'
+import { isDark, isFavoritedCollection, recentIconIds, savedLicenseIds, sketchAlgorithm, themeName } from '../store'
 import { eraseSketchStrokes } from '../utils/sketch-eraser'
 import { decodeSketchQuery, encodeSketchStrokes } from '../utils/sketch-query'
 import {
@@ -71,6 +71,8 @@ const favoritedEnabledIds = computed(() =>
 const currentScopeKey = computed(() => {
   if (collectionId.value === 'favorited')
     return `favorited:${favoritedEnabledIds.value.join(',')}:${sketchAlgorithm.value}`
+  if (collectionId.value === 'all')
+    return `all:${JSON.stringify(savedLicenseIds.value)}:${sketchAlgorithm.value}`
   return `${collectionId.value}:${sketchAlgorithm.value}`
 })
 
@@ -465,6 +467,7 @@ watch(currentScopeKey, () => {
   loadedScopeKey.value = ''
   indexing.value = false
   progress.value = null
+  sketchMatches.value = null
   if (hasStrokes.value)
     void loadIndexForCurrentScope()
 })

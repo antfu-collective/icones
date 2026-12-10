@@ -15,6 +15,7 @@ const COLLECTION_PARTS = {
     'repo': 'a.link',
     'npm': 'a.link',
     'license': 'a.link',
+    'license-label': 'span',
     'size-toggle': 'button.icon-button',
     'size-menu': 'div.popover',
     'size': 'input.slider',
@@ -171,6 +172,7 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                     >
                       {set.license?.title}
                     </s.License>
+                    {set.license && !set.license.url && <s.LicenseLabel>{set.license.title}</s.LicenseLabel>}
                     <s.Website data={{
                       tooltip: t('collection.websiteTip'),
                     }}

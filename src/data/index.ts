@@ -1,4 +1,5 @@
 import type { IconifyJSON } from 'iconify-icon'
+import type { CollectionLicense } from '../utils/collection-license'
 import { notNullish } from '@antfu/utils'
 import { AsyncFzf } from 'fzf'
 import { addCollection } from 'iconify-icon'
@@ -22,7 +23,7 @@ export interface CollectionInfo {
   id: string
   name: string
   author?: { name: string, url: string }
-  license?: { title: string, url: string }
+  license?: CollectionLicense
   url?: string
   samples?: string[]
   sampleIcons?: string[]

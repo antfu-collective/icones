@@ -92,6 +92,7 @@ export const roles = {
   'field': 'A box a person types in.',
   'icon-button': 'A small button or link that shows only an icon.',
   'toggle': 'A small icon button that is on or off, with `aria-pressed`.',
+  'checkbox': 'A labeled choice with checked, unchecked, or mixed state.',
   'link': 'A link inside text.',
   'card': 'A link to a thing, shown as a box with a title and a preview.',
   'list': 'A list of things.',

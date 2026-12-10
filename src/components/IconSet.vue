@@ -35,12 +35,13 @@ import {
   isFavoritedCollection,
   listType,
   progressMessage,
-  recentIconIds,
+  recentIconCount,
   setCurrentCollection,
   showHelp,
   toggleBag,
   toggleFavoriteCollection,
 } from '../store'
+import { resolveLicenseUrl } from '../utils/collection-license'
 import { resolveCollectionLinks } from '../utils/collection-links'
 import { toggleDark } from '../utils/dark'
 import { getIconSnippet } from '../utils/icons'
@@ -393,7 +394,10 @@ const view = computed((): CollectionView | null => {
       ? undefined
       : `https://npmx.dev/package/@iconify-json/${set.id}`,
     author: set.author?.name,
-    license: set.license,
+    license: set.license && {
+      title: set.license.title,
+      url: resolveLicenseUrl(set.license),
+    },
     categories,
     variants,
   }
@@ -496,7 +500,7 @@ const drawerItems = computed((): DrawerItem[] => {
       id: 'recent',
       name: 'Recent',
       special: true,
-      count: recentIconIds.value.length,
+      count: recentIconCount.value,
     },
     ...items,
   ]
