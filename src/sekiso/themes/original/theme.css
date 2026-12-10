@@ -55,8 +55,9 @@ html[data-theme].dark {
 }
 
 /* The spin and the blink of the progress */
-[data-slot='progress'] > [data-icon] {
-  animation: icones-rotating 2s linear infinite;
+[data-slot='progress'] > [data-icon],
+[data-slot='settings-download'][aria-busy='true'] > [data-icon] {
+  animation: icones-rotating 1.4s linear infinite;
 }
 
 [data-slot='progress-message'] {
@@ -185,7 +186,8 @@ html[data-theme].dark {
 /* Respect reduced motion preferences */
 @media (prefers-reduced-motion: reduce) {
   [data-slot='progress'] > [data-icon],
-  [data-slot='progress-message'] {
+  [data-slot='progress-message'],
+  [data-slot='settings-download'][aria-busy='true'] > [data-icon] {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }

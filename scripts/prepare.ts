@@ -211,7 +211,7 @@ async function writeAgentFiles(collections: any[]) {
 
 - \`${SITE}/collection/all?s=home\`: search all icon sets for "home".
 - \`${SITE}/collection/all?category=UI%2024px&variant=Line\`: filter all icon sets by collection category and variation (\`Line\`, \`Filled\`, \`Duotone\`, \`Color\`, \`Pixel\`, \`Animated\`). Separate multiple categories or variants with commas, for example \`?category=UI%2024px,Material&variant=Line,Filled\`.
-- \`${SITE}/settings\`: choose which licenses to include when browsing or searching collections. This preference is saved in the current browser.
+- \`${SITE}/settings\`: configure appearance, offline caching (auto-cache favorites, prefer caching full collections), download collections for offline use (\`?tab=collections\`), and filter collections by license (\`?tab=licenses\`). These preferences are saved in the current browser.
 - \`${SITE}/collection/favorited?s=home\`: search only the user's favorited icon sets.
 - \`${SITE}/collection/mdi?s=arrow\`: search one icon set.
 - \`${SITE}/collection/mdi?category=Navigation\`: show the icons of one or more categories of an icon set (separate multiple values with commas, for example \`?category=Navigation,Arrows\`).

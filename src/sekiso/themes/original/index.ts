@@ -32,8 +32,10 @@ export default defineTheme({
   // Parts that need no look of their own
   slots: {
     'home-search-all-text': '',
-    'settings-intro': '',
-    'settings-option-about': '',
+    'settings-swatch': '',
+    'settings-theme-about': '',
+    'settings-search-clear': '',
+    'settings-empty-text': '',
     'bag': '',
     'collection-menu-group': '',
     'collection-menu-option': '',
@@ -86,6 +88,7 @@ export default defineTheme({
     'unchecked': 'i-carbon-checkbox',
     'link': 'i-carbon-link',
     'download': 'i-carbon-download',
+    'license': 'i-carbon-certificate',
     'font': 'i-carbon-function',
     'sprite': 'i-carbon-apps',
     'busy': 'i-carbon-circle-dash',

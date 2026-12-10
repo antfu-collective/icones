@@ -48,6 +48,7 @@ export const icons = [
   'unchecked',
   'link',
   'download',
+  'license',
   'font',
   'sprite',
   'busy',
