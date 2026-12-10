@@ -62,6 +62,8 @@ export default defineTheme({
     'recent': 'i-carbon-recently-viewed',
     'star': 'i-carbon-star',
     'starred': 'i-carbon-star-filled',
+    'edit': 'i-carbon-edit',
+    'reset': 'i-carbon-reset',
     'remove': 'i-carbon-delete',
     'hidden': 'i-carbon-view-off',
     'visible': 'i-carbon-view',

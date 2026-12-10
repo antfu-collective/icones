@@ -1,6 +1,8 @@
+import type { IconNameFormat, IconNameFormatContent, IconNameFormatSaveResult } from '../../utils/case'
 import type { LicenseGroupId } from '../../utils/collection-license'
 import type { DetailDirection, DetailMode } from './detail'
 import { defineBehavior, link, option, port } from '@sekiso/core/behavior'
+import { sameIconNameFormatContent } from '../../utils/case'
 import { createDraft } from './draft'
 
 export const SETTINGS_TABS = ['general', 'collections', 'licenses'] as const
@@ -72,6 +74,48 @@ function allLicensesChecked(state: LicenseSelection) {
   return licensesCheckedState(state.licenses, state.selectedLicenses)
 }
 
+interface SettingsNameFormat extends IconNameFormat {
+  custom: boolean
+  edited: boolean
+  visible: boolean
+}
+
+interface NameFormatDraft {
+  id: string | null
+  original: IconNameFormat | null
+  wasCustomized: boolean
+  initialName: string
+  name: string
+  template: string
+  error?: 'conflict' | 'failed'
+}
+
+function canSaveNameFormat(draft: NameFormatDraft | null) {
+  return Boolean(draft?.name.trim() && draft.template.trim())
+}
+
+function nameFormatDraftChanged(draft: NameFormatDraft) {
+  return draft.name.trim() !== draft.initialName || draft.template !== (draft.original?.template ?? '')
+}
+
+function nameFormatDraftContent(draft: NameFormatDraft): IconNameFormatContent {
+  const name = draft.name.trim()
+  return {
+    name: draft.original && name === draft.initialName
+      ? draft.original.name
+      : name,
+    template: draft.template,
+  }
+}
+
+export function hasNameFormatConflict(draft: NameFormatDraft | null, formats: readonly IconNameFormat[]) {
+  if (!draft?.original)
+    return false
+  const saved = formats.find(format => format.id === draft.id)
+  return draft.error === 'conflict' || !saved
+    || (nameFormatDraftChanged(draft) && !sameIconNameFormatContent(saved, draft.original) && !sameIconNameFormatContent(saved, nameFormatDraftContent(draft)))
+}
+
 /** The settings page: appearance, offline caching, licenses, and icon sets. */
 export const settings = defineBehavior({
   name: 'settings',
@@ -92,6 +136,7 @@ export const settings = defineBehavior({
     iconSizeMin: 16,
     iconSizeMax: 128,
     iconSizeStep: 4,
+    nameFormats: [] as readonly SettingsNameFormat[],
     listType: 'grid' as ListType,
     detailMode: 'modal' as DetailMode,
     detailDirection: 'bottom' as DetailDirection,
@@ -115,6 +160,9 @@ export const settings = defineBehavior({
     setSearch: port<(search: string) => void>(),
     setTheme: port<(name: string) => void>(),
     setIconSize: port<(size: number) => void>(),
+    saveNameFormat: port<(original: IconNameFormat | null, changes: IconNameFormatContent) => Promise<IconNameFormatSaveResult>>(),
+    clearNameFormat: port<(id: string) => void>(),
+    toggleNameFormatVisibility: port<(id: string) => void>(),
     setListType: port<(listType: ListType) => void>(),
     setDetailMode: port<(mode: DetailMode) => void>(),
     setDetailDirection: port<(direction: DetailDirection) => void>(),
@@ -136,10 +184,81 @@ export const settings = defineBehavior({
   },
   state: options => ({
     draft: options.search ?? '',
+    nameFormatDraft: null as NameFormatDraft | null,
+    parkedNameFormatDrafts: [] as readonly NameFormatDraft[],
+    savingNameFormat: false,
     confirmReset: false,
   }),
   api: context => ({
     ...createDraft(context),
+    editNameFormat(id: string | null, name = ''): void {
+      const state = context.store.get()
+      const current = state.nameFormatDraft
+      if (state.savingNameFormat || current?.id === id)
+        return
+
+      const parkedDraft = state.parkedNameFormatDrafts.find(draft => draft.id === id)
+      const format = state.nameFormats.find(item => item.id === id)
+      if (id !== null && !format && !parkedDraft)
+        return
+      const original = format
+        ? { id: format.id, name: format.name, template: format.template }
+        : null
+      const parkedNameFormatDrafts = state.parkedNameFormatDrafts.filter(draft => draft.id !== id)
+      if (current && nameFormatDraftChanged(current))
+        parkedNameFormatDrafts.push(current)
+
+      context.store.set({
+        parkedNameFormatDrafts,
+        nameFormatDraft: {
+          ...(parkedDraft ?? {
+            id,
+            original,
+            initialName: name,
+            name,
+            template: original?.template ?? '',
+          }),
+          wasCustomized: format?.edited ?? parkedDraft?.wasCustomized ?? false,
+        },
+      })
+    },
+    typeNameFormat(field: 'name' | 'template', value: string): void {
+      const { nameFormatDraft, savingNameFormat } = context.store.get()
+      if (nameFormatDraft && !savingNameFormat) {
+        context.store.set({
+          nameFormatDraft: { ...nameFormatDraft, [field]: value, error: undefined },
+        })
+      }
+    },
+    closeNameFormat(): void {
+      if (!context.store.get().savingNameFormat)
+        context.store.set({ nameFormatDraft: null })
+    },
+    async submitNameFormat(asCopy = false): Promise<void> {
+      const { nameFormatDraft: draft, savingNameFormat } = context.store.get()
+      const save = context.options().saveNameFormat
+      if (!draft || !save || savingNameFormat || !canSaveNameFormat(draft))
+        return
+
+      const original = asCopy ? null : draft.original
+      const content = asCopy
+        ? {
+            name: draft.name.trim(),
+            template: draft.template,
+          }
+        : nameFormatDraftContent(draft)
+      context.store.set({ savingNameFormat: true })
+      const result = await save(original, content).catch(() => 'failed' as const)
+      const state = context.store.get()
+      if (state.nameFormatDraft !== draft)
+        return
+      context.store.set({
+        savingNameFormat: false,
+        nameFormatDraft: result === 'conflict' || result === 'failed'
+          ? { ...draft, error: result }
+          : null,
+      })
+    },
     requestReset(): void {
       context.store.set({ confirmReset: true })
     },
@@ -148,7 +267,12 @@ export const settings = defineBehavior({
         context.store.set({ confirmReset: false })
     },
     confirmResetSettings(): void {
-      context.store.set({ confirmReset: false })
+      context.store.set({
+        confirmReset: false,
+        nameFormatDraft: null,
+        parkedNameFormatDrafts: [],
+        savingNameFormat: false,
+      })
       context.options().resetAllSettings?.()
     },
   }),
@@ -188,6 +312,102 @@ export const settings = defineBehavior({
       on: {
         input: (event, { api }) => api.setIconSize(Number((event.target as HTMLInputElement).value)),
       },
+    }),
+    'name-format-form': slot({
+      on: {
+        submit: (event, { api }) => {
+          event.preventDefault()
+          api.submitNameFormat()
+        },
+      },
+    }),
+    'name-format-name': slot<{ label: string, placeholder: string }>({
+      props: { label: 'string', placeholder: 'string' },
+      attrs: (state, part) => ({
+        'type': 'text',
+        'value': state.nameFormatDraft?.name ?? '',
+        'placeholder': part.props.placeholder,
+        'aria-label': part.props.label,
+        'autocomplete': 'off',
+        'disabled': state.savingNameFormat ? '' : undefined,
+      }),
+      on: {
+        input: (event, { api }) => api.typeNameFormat('name', (event.target as HTMLInputElement).value),
+      },
+      bind: (el) => {
+        const frame = requestAnimationFrame(() => (el as HTMLInputElement).focus())
+        return () => cancelAnimationFrame(frame)
+      },
+    }),
+    'name-format-template': slot<{ label: string, placeholder: string }>({
+      props: { label: 'string', placeholder: 'string' },
+      attrs: (state, part) => ({
+        'type': 'text',
+        'value': state.nameFormatDraft?.template ?? '',
+        'placeholder': part.props.placeholder,
+        'aria-label': part.props.label,
+        'autocomplete': 'off',
+        'autocapitalize': 'off',
+        'spellcheck': 'false',
+        'disabled': state.savingNameFormat ? '' : undefined,
+      }),
+      on: {
+        input: (event, { api }) => api.typeNameFormat('template', (event.target as HTMLInputElement).value),
+      },
+    }),
+    'name-format-token': slot<{ description: string }>({
+      props: { description: 'string' },
+      attrs: (_state, part) => ({
+        'tabindex': '0',
+        'data-tooltip': part.props.description,
+        'aria-description': part.props.description,
+      }),
+    }),
+    'name-format-message': slot({
+      attrs: () => ({ role: 'alert' }),
+    }),
+    'save-name-format': slot({
+      attrs: state => ({
+        type: 'submit',
+        disabled: canSaveNameFormat(state.nameFormatDraft) && !state.savingNameFormat && !hasNameFormatConflict(state.nameFormatDraft, state.nameFormats)
+          ? undefined
+          : '',
+      }),
+    }),
+    'copy-name-format-draft': slot({
+      attrs: state => ({
+        disabled: canSaveNameFormat(state.nameFormatDraft) && !state.savingNameFormat
+          ? undefined
+          : '',
+      }),
+      press: ({ api }) => api.submitNameFormat(true),
+    }),
+    'cancel-name-format': slot({
+      attrs: state => ({
+        disabled: state.savingNameFormat ? '' : undefined,
+      }),
+      press: ({ api }) => api.closeNameFormat(),
+    }),
+    'add-name-format': slot({
+      press: ({ api }) => api.editNameFormat(null),
+    }),
+    'edit-name-format': slot<{ value: string, name: string, label: string }>({
+      props: { value: 'key', name: 'string', label: 'string' },
+      attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
+      press: ({ api, key, props }) => api.editNameFormat(key, props.name),
+    }),
+    'toggle-name-format': slot<{ value: string, label: string, tooltip: string }>({
+      props: { value: 'key', label: 'string', tooltip: 'string' },
+      attrs: (state, part) => ({
+        'aria-pressed': String(state.nameFormats.some(format => format.id === part.key && format.visible)),
+        'data-tooltip': part.props.tooltip,
+      }),
+      press: ({ api, key }) => api.toggleNameFormatVisibility(key),
+    }),
+    'clear-name-format': slot<{ value: string, label: string }>({
+      props: { value: 'key', label: 'string' },
+      attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
+      press: ({ api, key }) => api.clearNameFormat(key),
     }),
     'list-type': slot<{ value: ListType }>({
       props: { value: 'key' },

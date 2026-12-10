@@ -50,7 +50,7 @@ export interface CollectionMeta extends CollectionInfo {
 
 const loadedMeta = shallowRef<readonly CollectionMeta[]>([])
 const loadedMetaMap = new Map<string, CollectionMeta>()
-const variantsComputed = new Set<string>()
+const variantsComputed = new WeakSet<CollectionMeta>()
 const installed = shallowRef<string[]>([])
 const installedSet = new Set<string>()
 const cachedInDB = shallowRef<string[]>([])
@@ -256,7 +256,7 @@ function buildMetaFromCollectionData(id: string, data: IconifyJSON): CollectionM
     suffixes: ext.suffixes,
   }
   meta.variants ||= getVariantCategories(meta)
-  variantsComputed.add(id)
+  variantsComputed.add(meta)
   return meta
 }
 
@@ -468,11 +468,12 @@ export function setupFavoriteCollectionAutoCache() {
 export async function getCollectionMeta(id: string): Promise<CollectionMeta | null> {
   let meta: CollectionMeta | undefined | null = loadedMetaMap.get(id)
   if (meta) {
-    if (!variantsComputed.has(id)) {
-      variantsComputed.add(id)
+    if (!variantsComputed.has(meta)) {
+      variantsComputed.add(meta)
       const variants = meta.variants ?? getVariantCategories(meta)
       if (variants && variants !== meta.variants) {
         const updated = markRaw(Object.freeze({ ...meta, variants }))
+        variantsComputed.add(updated)
         loadedMetaMap.set(id, updated)
         return updated
       }
@@ -498,8 +499,10 @@ export async function getCollectionMeta(id: string): Promise<CollectionMeta | nu
   if (!meta)
     return null
 
-  meta.variants ||= getVariantCategories(meta)
-  variantsComputed.add(id)
+  if (!variantsComputed.has(meta)) {
+    meta.variants ||= getVariantCategories(meta)
+    variantsComputed.add(meta)
+  }
 
   const frozen = markRaw(Object.freeze(meta))
   registerMeta(frozen)

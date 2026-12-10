@@ -102,12 +102,14 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
     || collection.value?.id === 'recent',
   ))
 
+  const iconSourceSet = computed(() => hasFilterScope.value
+    ? new Set(iconSource.value)
+    : null)
+
   const sketchFilterIds = computed<ReadonlySet<string> | undefined>(() => {
     if (textResults.value !== null)
       return new Set(textResults.value.map(m => m.id))
-    if (hasFilterScope.value)
-      return new Set(iconSource.value)
-    return undefined
+    return iconSourceSet.value ?? undefined
   })
 
   const groupedResults = computed<GroupedSearchResults | null>(() => {
@@ -132,9 +134,7 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
     }
 
     if (!text && sketch) {
-      const allowed = hasFilterScope.value
-        ? new Set(iconSource.value)
-        : null
+      const allowed = iconSourceSet.value
       const filtered = allowed
         ? sketch.matches.filter(m => allowed.has(m.id))
         : sketch.matches

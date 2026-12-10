@@ -1,10 +1,9 @@
 import type { SketchAlgorithm } from 'sketch-svg-match'
 import type { CollectionInfo } from '../data'
-import type { IdCase } from '../utils/case'
 import { StorageSerializers } from '@vueuse/core'
-import { idCases } from '../utils/case'
 import { getCollectionLicenseId } from '../utils/collection-license'
 import { ICON_SIZE_DEFAULT, parseIconSize } from '../utils/icon-size'
+import { resetIconNameFormats } from './icon-name-formats'
 
 const RECENT_COLLECTION_CAPACITY = 10
 const RECENT_ICONS_CAPACITY = 100
@@ -35,7 +34,6 @@ export const recentCollectionIds = useStorage<string[]>('icones-recent-collectio
 export const recentIconIds = useStorage<string[]>('icones-recent-icons', [])
 export const bags = useStorage<string[]>('icones-bags', [])
 export const activeMode = useStorage<ActiveMode>('active-mode', 'normal')
-export const preferredCase = useStorage<IdCase>('icones-preferfed-case', 'iconify')
 export const useCollectionIcons = useStorage<boolean>('icones-use-collection-icons', true)
 export const autoCacheFavorites = useStorage<boolean>('icones-auto-cache-favorites', true)
 export const preferFullCollectionCache = useStorage<boolean>('icones-prefer-full-cache', false)
@@ -84,7 +82,6 @@ export function resetSettings() {
   copyPreviewColor.value = false
   listType.value = 'grid'
   activeMode.value = 'normal'
-  preferredCase.value = 'iconify'
   useCollectionIcons.value = true
   autoCacheFavorites.value = true
   preferFullCollectionCache.value = false
@@ -98,10 +95,7 @@ export function resetSettings() {
   excludedCollectionIds.value = []
   savedLicenseIds.value = null
   excludedCategories.value = [...DEFAULT_EXCLUDED_CATEGORIES]
-}
-
-export function getTransformedId(icon: string) {
-  return idCases[preferredCase.value]?.(icon) || icon
+  return resetIconNameFormats()
 }
 
 export function isFavoritedCollection(id: string) {

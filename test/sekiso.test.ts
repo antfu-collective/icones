@@ -390,6 +390,88 @@ describe('detail behavior (headless)', () => {
     vi.useRealTimers()
   })
 
+  describe('snippet hover delay', () => {
+    const events = detail.slots.snippet.on
+    const button = {
+      isConnected: true,
+      getBoundingClientRect: () => ({ left: 20, top: 80, width: 40 }),
+      matches: vi.fn(() => false),
+    }
+    const hover = { currentTarget: button, pointerType: 'mouse' } as unknown as PointerEvent
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('waits for a full hover on each button and skips buttons passed along the way', () => {
+      const instance = detail({ id: 'detail', open: true, icon: 'mdi:home' })
+      const svg = instance.part('snippet', { value: 'svg' })
+      const vue = instance.part('snippet', { value: 'vue' })
+
+      events?.pointerenter?.(hover, svg)
+      vi.advanceTimersByTime(150)
+      events?.pointerleave?.(hover, svg)
+      vi.advanceTimersByTime(300)
+      expect(instance.get().previewing).toBe('')
+
+      events?.pointerenter?.(hover, svg)
+      vi.advanceTimersByTime(150)
+      events?.pointerleave?.(hover, svg)
+      events?.pointerenter?.(hover, vue)
+      vi.advanceTimersByTime(299)
+      expect(instance.get().previewing).toBe('')
+      vi.advanceTimersByTime(1)
+      expect(instance.get()).toMatchObject({ previewing: 'vue', previewX: 40, previewY: 80 })
+    })
+
+    it('shows immediately on keyboard focus and ignores touch hover', () => {
+      const instance = detail({ id: 'detail', open: true, icon: 'mdi:home' })
+      const svg = instance.part('snippet', { value: 'svg' })
+
+      events?.pointerenter?.({ ...hover, pointerType: 'touch' }, svg)
+      vi.advanceTimersByTime(300)
+      expect(instance.get().previewing).toBe('')
+
+      events?.pointerenter?.(hover, svg)
+      events?.focus?.(hover, svg)
+      expect(instance.get().previewing).toBe('')
+
+      button.matches.mockReturnValueOnce(true)
+      events?.focus?.(hover, svg)
+      expect(instance.get().previewing).toBe('svg')
+    })
+
+    it.each([
+      [
+        'switching tabs',
+        (instance: ReturnType<typeof detail>) => instance.api.setTab('download'),
+      ],
+      [
+        'closing the panel',
+        (instance: ReturnType<typeof detail>) => instance.api.close(),
+      ],
+      [
+        'changing icons',
+        (instance: ReturnType<typeof detail>) => instance.setOptions({ id: 'detail', open: true, icon: 'mdi:car' }),
+      ],
+      [
+        'unmounting',
+        (instance: ReturnType<typeof detail>) => instance.destroy(),
+      ],
+    ] as const)('cancels pending previews when %s', (_label, dismiss) => {
+      const instance = detail({ id: 'detail', open: true, icon: 'mdi:home' })
+      const svg = instance.part('snippet', { value: 'svg' })
+
+      events?.pointerenter?.(hover, svg)
+      dismiss(instance)
+      vi.advanceTimersByTime(300)
+      expect(instance.get().previewing).toBe('')
+    })
+  })
+
   it('switches the similar icons scope through its port', () => {
     const setSimilarScope = vi.fn()
     const instance = detail({
@@ -551,6 +633,63 @@ describe('bag behavior (headless)', () => {
 })
 
 describe('settings behavior (headless)', () => {
+  it('resumes an unsaved name format draft after editing another row', () => {
+    const instance = settings({
+      id: 'template-drafts',
+      nameFormats: [
+        {
+          id: 'bare',
+          template: '{name}',
+          visible: true,
+          edited: false,
+          custom: false,
+        },
+        {
+          id: 'iconify',
+          template: '{collection}:{name}',
+          visible: true,
+          edited: false,
+          custom: false,
+        },
+      ],
+    })
+    instance.api.editNameFormat('bare', 'Icon name only')
+    instance.api.typeNameFormat('template', 'app-{name}')
+    instance.api.editNameFormat('iconify', 'Iconify ID')
+    instance.api.typeNameFormat('name', 'Updated ID')
+    instance.api.editNameFormat('bare', 'Icon name only')
+    expect(instance.get().nameFormatDraft?.template).toBe('app-{name}')
+    instance.api.editNameFormat('iconify', 'Iconify ID')
+    expect(instance.get().nameFormatDraft?.name).toBe('Updated ID')
+  })
+
+  it('retains the editor after a save conflict and saves a copy on request', async () => {
+    const saveNameFormat = vi.fn()
+      .mockResolvedValueOnce('conflict')
+      .mockResolvedValueOnce('saved')
+    const instance = settings({
+      id: 'template-conflict',
+      nameFormats: [
+        {
+          id: 'bare',
+          template: '{name}',
+          visible: true,
+          edited: false,
+          custom: false,
+        },
+      ],
+      saveNameFormat,
+    })
+    instance.api.editNameFormat('bare', 'Icon name only')
+    instance.api.typeNameFormat('template', 'app-{name}')
+    await instance.api.submitNameFormat()
+    expect(instance.get().nameFormatDraft).toMatchObject({ template: 'app-{name}', error: 'conflict' })
+    expect(saveNameFormat).toHaveBeenNthCalledWith(1, { id: 'bare', name: undefined, template: '{name}' }, { name: undefined, template: 'app-{name}' })
+    await instance.api.submitNameFormat(true)
+    expect(saveNameFormat).toHaveBeenNthCalledWith(2, null, { name: 'Icon name only', template: 'app-{name}' })
+    expect(instance.get().nameFormatDraft).toBeNull()
+  })
+
   it.each([
     {
       selectedLicenses: ['MIT', 'ISC'],

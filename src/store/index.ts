@@ -1,6 +1,7 @@
 export * from './collection'
 export * from './dark'
 export * from './dialog'
+export * from './icon-name-formats'
 export * from './localstorage'
 export * from './packing'
 export * from './progress'
