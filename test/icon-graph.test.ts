@@ -175,7 +175,7 @@ describe('fisheye projection & geodesic edge curves', () => {
     expect(Number.isFinite(edge.tipY)).toBe(true)
 
     const grid = buildFisheyeDomeGrid(camera, viewport, 2.2)
-    expect(grid.rings).toHaveLength(4)
+    expect(grid.rings).toHaveLength(5)
     expect(grid.meridians).toHaveLength(8)
   })
 })

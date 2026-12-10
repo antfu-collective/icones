@@ -106,9 +106,9 @@ const DEFAULT_HUB_CANDIDATES = [
   'cloud',
 ]
 
-const RING_RADII = [0, 180, 355, 525, 695]
-const LEVEL_BRANCH_CAPS = [10, 4, 2, 2]
-const LEVEL_TOTAL_CAPS = [1, 10, 38, 68, 92]
+const RING_RADII = [0, 128, 250, 372, 494, 616]
+const LEVEL_BRANCH_CAPS = [14, 5, 3, 2, 2]
+const LEVEL_TOTAL_CAPS = [1, 14, 56, 118, 175, 230]
 
 function stripPrefix(id: string): string {
   const colon = id.indexOf(':')
@@ -236,8 +236,8 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
     relationMode = 'all',
     aliasIndex,
   } = options
-  const maxDepth = Math.max(1, Math.min(4, options.maxDepth ?? 3))
-  const maxNodes = Math.max(8, Math.min(120, options.maxNodes ?? LEVEL_TOTAL_CAPS[maxDepth] ?? 68))
+  const maxDepth = Math.max(1, Math.min(5, options.maxDepth ?? 4))
+  const maxNodes = Math.max(8, Math.min(260, options.maxNodes ?? LEVEL_TOTAL_CAPS[maxDepth] ?? 175))
 
   if (!rootId || !pool.length) {
     return {
@@ -245,7 +245,7 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
       nodes: [],
       edges: [],
       maxDepth,
-      worldRadius: RING_RADII[maxDepth] ?? 520,
+      worldRadius: RING_RADII[maxDepth] ?? 500,
     }
   }
 
@@ -293,7 +293,9 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
   nodeMap.set(rootId, rootNode)
 
   function queryNeighbors(sourceId: string, limit: number, depth: number): RelatedIconDetail[] {
-    const fetchLimit = Math.max(limit * 3, 18)
+    const fetchLimit = depth >= 3
+      ? Math.max(limit * 2, 10)
+      : Math.max(limit * 3, 20)
     let results: RelatedIconDetail[]
 
     if (effectiveSketch && relationMode !== 'semantic') {
@@ -313,10 +315,10 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
       // In `'all'` mode at the root, ensure visual-only shape matches appear alongside semantic ones
       if (relationMode === 'all' && depth === 0) {
         const visualCount = results.slice(0, limit).filter(r => r.kind === 'visual' || r.kind === 'both').length
-        if (visualCount < 3) {
+        if (visualCount < 4) {
           const visualExtra = findRelatedIconsDetailed(effectiveSketch, sourceId, {
-            limit: 8,
-            minVisualScore: 0.52,
+            limit: 10,
+            minVisualScore: 0.50,
             filterIds: sketchFilterIds,
             aliasIndex,
             relationMode: 'visual',
@@ -327,7 +329,7 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
             if (!existing.has(v.id)) {
               existing.add(v.id)
               injected.push(v)
-              if (injected.length >= 3)
+              if (injected.length >= 4)
                 break
             }
           }
@@ -373,9 +375,9 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
       for (const r of results)
         byId.set(r.id, r)
       const hintList = Array.from(searchHintSet)
-      for (let i = 0; i < Math.min(hintList.length, 6); i++) {
+      for (let i = 0; i < Math.min(hintList.length, 9); i++) {
         const hintId = hintList[i]
-        const boost = Math.max(0.55, 0.86 - i * 0.05)
+        const boost = Math.max(0.55, 0.88 - i * 0.04)
         const existing = byId.get(hintId)
         if (existing) {
           existing.score = Math.max(existing.score, boost)
@@ -628,16 +630,16 @@ export function layoutIconGraph(
       const w = subtreeWeight.get(child.id) ?? 1
       const share = (w / totalWeight) * span
       const mid = cursor + share / 2
-      const baseRadius = RING_RADII[child.depth] ?? (180 * child.depth)
+      const baseRadius = RING_RADII[child.depth] ?? (128 * child.depth)
       // Slight organic radius modulation by relation strength (stronger = closer)
-      const strengthPull = (1 - Math.min(1, child.score)) * 22
+      const strengthPull = (1 - Math.min(1, child.score)) * 16
       const radius = baseRadius + strengthPull
       child.angle = mid
       child.worldX = Math.cos(mid) * radius
       child.worldY = Math.sin(mid) * radius
 
       // Give descendants a slightly padded wedge inside their parent's sector
-      const childSpan = Math.min(share * 1.08, Math.PI * 0.72)
+      const childSpan = Math.min(share * 1.12, Math.PI * 0.72)
       placeSubtree(child, mid - childSpan / 2, mid + childSpan / 2)
       cursor += share
     }
@@ -647,7 +649,7 @@ export function layoutIconGraph(
   placeSubtree(root, -Math.PI * 0.62, Math.PI * 1.38)
 
   // Deterministic gentle force relaxation to resolve overlaps and honor cross-links
-  const iterations = 26
+  const iterations = 24
   const fx = new Float64Array(nodes.length)
   const fy = new Float64Array(nodes.length)
   const indexById = new Map<string, number>()
@@ -673,10 +675,10 @@ export function layoutIconGraph(
           dist = 0.5
         }
         const minDist = a.depth === 0 || b.depth === 0
-          ? 148
+          ? 92
           : (a.depth === 1 && b.depth === 1)
-              ? 122
-              : 96
+              ? 72
+              : 54
         if (dist < minDist) {
           const push = ((minDist - dist) / dist) * 0.65
           const px = dx * push
@@ -701,8 +703,8 @@ export function layoutIconGraph(
       const dy = b.worldY - a.worldY
       const dist = Math.hypot(dx, dy) || 1
       const targetLen = edge.isCrossLink
-        ? 150
-        : 165
+        ? 110
+        : 120
       const k = edge.isCrossLink
         ? 0.045
         : 0.08
@@ -717,8 +719,8 @@ export function layoutIconGraph(
     for (let i = 1; i < nodes.length; i++) {
       const n = nodes[i]
       const r = Math.hypot(n.worldX, n.worldY) || 1
-      const targetR = RING_RADII[n.depth] ?? (180 * n.depth)
-      const radialPull = (targetR - r) * 0.14
+      const targetR = RING_RADII[n.depth] ?? (128 * n.depth)
+      const radialPull = (targetR - r) * 0.16
       fx[i] += (n.worldX / r) * radialPull
       fy[i] += (n.worldY / r) * radialPull
 
@@ -922,7 +924,7 @@ export function buildFisheyeDomeGrid(
   const rings: string[] = []
   const meridians: string[] = []
 
-  const ringRadii = [180, 355, 525, 695]
+  const ringRadii = [128, 250, 372, 494, 616]
   const segments = 48
 
   for (const r of ringRadii) {
@@ -938,7 +940,7 @@ export function buildFisheyeDomeGrid(
   }
 
   const meridianCount = 8
-  const maxR = 720
+  const maxR = 640
   const radialSteps = 12
   for (let m = 0; m < meridianCount; m++) {
     const a = (m / meridianCount) * Math.PI

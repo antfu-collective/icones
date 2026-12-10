@@ -66,7 +66,7 @@ const singleCollectionId = computed(() => namespace.value.endsWith(':')
   : '')
 
 const relationMode = ref<RelationMode>('all')
-const maxDepth = ref(3)
+const maxDepth = ref(4)
 const distortion = ref(DEFAULT_DISTORTION)
 const hoveredId = ref<string | null>(null)
 const trail = ref<TrailItem[]>([])
@@ -231,7 +231,7 @@ const relationStats = computed(() => {
   return { semantic, visual, both }
 })
 
-const baseIconPx = computed(() => Math.max(20, Math.min(34, Math.round(iconSize.value * 0.92))))
+const baseIconPx = computed(() => Math.max(18, Math.min(28, Math.round(iconSize.value * 0.84))))
 
 function pushTrail(nodeId: string) {
   if (!nodeId)
@@ -520,10 +520,10 @@ function renderFrame(): boolean {
 
     const targetNode = nodeById.value.get(edge.target)
     const targetRadius = targetNode?.depth === 0
-      ? 42
+      ? 24
       : targetNode?.depth === 1
-        ? 30
-        : 24
+        ? 18
+        : 14
 
     const geom = sampleFisheyeEdgePath(
       sAnim.x,
@@ -547,14 +547,16 @@ function renderFrame(): boolean {
 
     const isHighlighted = Boolean(activeHover && (edge.source === activeHover || edge.target === activeHover))
     const baseOpacity = edge.isCrossLink
-      ? 0.24
+      ? 0.2
       : edge.depth === 1
-        ? 0.68
+        ? 0.6
         : edge.depth === 2
-          ? 0.44
-          : 0.28
+          ? 0.4
+          : edge.depth === 3
+            ? 0.28
+            : 0.2
     const focusFactor = activeHover
-      ? (isHighlighted ? 1.45 : 0.22)
+      ? (isHighlighted ? 1.5 : 0.18)
       : 1
     const edgeAlpha = Math.min(1, geom.opacity * Math.min(sAnim.alpha, tAnim.alpha) * baseOpacity * focusFactor)
 
@@ -563,7 +565,7 @@ function renderFrame(): boolean {
     pathEl.toggleAttribute('data-highlighted', isHighlighted)
 
     if (arrowEl) {
-      if (edge.isCrossLink) {
+      if (edge.isCrossLink || edge.depth >= 4) {
         arrowEl.style.opacity = '0'
       }
       else {
@@ -571,7 +573,7 @@ function renderFrame(): boolean {
           'transform',
           `translate(${geom.tipX.toFixed(1)} ${geom.tipY.toFixed(1)}) rotate(${geom.tipAngle.toFixed(1)})`,
         )
-        arrowEl.style.opacity = Math.min(1, edgeAlpha * 1.25).toFixed(3)
+        arrowEl.style.opacity = Math.min(1, edgeAlpha * 1.15).toFixed(3)
         arrowEl.toggleAttribute('data-highlighted', isHighlighted)
       }
     }
@@ -597,25 +599,27 @@ function renderFrame(): boolean {
     const isHover = activeHover === node.id
     const isConnected = Boolean(activeHover && hoveredNeighbors?.has(node.id))
     const depthScaleBoost = node.depth === 0
-      ? 1.16
+      ? 1.04
       : node.depth === 1
-        ? 0.98
+        ? 0.94
         : node.depth === 2
           ? 0.86
-          : 0.78
-    const hoverScale = isHover ? 1.12 : 1
-    const finalScale = Math.max(0.32, Math.min(1.65, proj.scale * depthScaleBoost * hoverScale))
+          : node.depth === 3
+            ? 0.8
+            : 0.74
+    const hoverScale = isHover ? 1.18 : 1
+    const finalScale = Math.max(0.32, Math.min(1.48, proj.scale * depthScaleBoost * hoverScale))
 
     const dimFactor = activeHover && !isHover && !isConnected
-      ? 0.42
+      ? 0.36
       : 1
     const finalOpacity = Math.min(1, proj.opacity * anim.alpha * dimFactor)
 
     const tiltX = isHover
-      ? proj.tiltX * 0.25
+      ? proj.tiltX * 0.2
       : proj.tiltX
     const tiltY = isHover
-      ? proj.tiltY * 0.25
+      ? proj.tiltY * 0.2
       : proj.tiltY
     const zIndex = isHover
       ? 500
@@ -629,7 +633,6 @@ function renderFrame(): boolean {
     el.style.pointerEvents = finalOpacity > 0.14
       ? 'auto'
       : 'none'
-    el.toggleAttribute('data-compact', finalScale < 0.64 && node.depth > 0 && !isHover)
     el.toggleAttribute('data-connected', isConnected)
     el.toggleAttribute('data-hovered', isHover)
   }
@@ -996,7 +999,13 @@ function relationLabel(kind: IconGraphNode['kind']): string {
   return 'Semantic'
 }
 
-const domeRingIndices = [0, 1, 2, 3]
+const domeRingIndices = [
+  0,
+  1,
+  2,
+  3,
+  4,
+]
 const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 </script>
 
@@ -1047,7 +1056,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
             v-for="edge in graph.edges"
             :key="`a-${edge.id}`"
             :ref="el => setEdgeArrowRef(edge.id, el)"
-            d="M -6 -3.2 L 0 0 L -6 3.2 Z"
+            d="M -4.5 -2.4 L 0 0 L -4.5 2.4 Z"
             class="graph-arrow"
             :class="`arrow-${edge.kind}`"
           />
@@ -1181,7 +1190,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
         <div class="hud-group" role="group" aria-label="Network depth">
           <span class="hud-field-label">Levels</span>
           <button
-            v-for="d in [2, 3, 4]"
+            v-for="d in [2, 3, 4, 5]"
             :key="d"
             type="button"
             class="hud-seg hud-seg-num"
@@ -1226,7 +1235,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
             </template>
           </span>
           <span class="inspector-hint">
-            {{ hoveredNode.depth === 0 ? 'Click for details' : 'Click to center · Double-click for details' }}
+            {{ hoveredNode.depth === 0 ? 'Click to inspect' : 'Click to focus' }}
           </span>
         </template>
         <template v-else-if="rootNode">
@@ -1350,27 +1359,27 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 
 .graph-edge.edge-semantic {
   stroke: var(--graph-semantic);
-  stroke-width: 1.5;
+  stroke-width: 1.2;
 }
 
 .graph-edge.edge-visual {
   stroke: var(--graph-visual);
-  stroke-width: 1.5;
-  stroke-dasharray: 5 4;
+  stroke-width: 1.2;
+  stroke-dasharray: 4 3.5;
 }
 
 .graph-edge.edge-both {
   stroke: var(--graph-both);
-  stroke-width: 2;
+  stroke-width: 1.5;
 }
 
 .graph-edge.is-cross {
-  stroke-width: 1;
-  stroke-dasharray: 2 4;
+  stroke-width: 0.9;
+  stroke-dasharray: 2 3.5;
 }
 
 .graph-edge[data-highlighted] {
-  stroke-width: 2.5;
+  stroke-width: 2;
 }
 
 .graph-arrow.arrow-semantic {
@@ -1406,94 +1415,66 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   top: 0;
   left: 0;
   display: inline-flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  min-width: 72px;
-  max-width: 124px;
-  padding: 10px 12px 8px;
-  border: 1px solid var(--k-line);
-  border-radius: calc(var(--k-radius) * 1.4);
-  background: color-mix(in srgb, var(--k-raised) 92%, transparent);
+  padding: 7px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--k-surface) 84%, transparent);
   color: var(--k-icon);
-  box-shadow:
-    0 2px 10px rgb(0 0 0 / 7%),
-    0 1px 2px rgb(0 0 0 / 5%);
   cursor: pointer;
   pointer-events: auto;
   will-change: transform, opacity;
   transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease,
-    color 0.15s ease,
-    background-color 0.15s ease;
+    color 0.14s ease,
+    background-color 0.14s ease,
+    box-shadow 0.14s ease;
 }
 
 .graph-node:hover,
 .graph-node[data-hovered],
 .graph-node:focus-visible {
-  border-color: var(--k-accent);
+  background: color-mix(in srgb, var(--k-accent) 14%, var(--k-surface));
   color: var(--k-accent);
-  background: var(--k-raised);
-  box-shadow:
-    0 8px 24px color-mix(in srgb, var(--k-accent) 18%, rgb(0 0 0 / 14%)),
-    0 0 0 2px color-mix(in srgb, var(--k-accent) 28%, transparent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--k-accent) 20%, transparent);
   outline: none;
 }
 
 .graph-node[data-connected] {
-  border-color: color-mix(in srgb, var(--k-accent) 60%, var(--k-line));
   color: var(--k-fg);
 }
 
 .graph-node.is-root {
-  min-width: 104px;
-  max-width: 158px;
-  padding: 14px 16px 11px;
-  border: 2px solid var(--k-accent);
-  border-radius: calc(var(--k-radius) * 1.85);
-  background: var(--k-raised);
-  color: var(--k-fg);
-  box-shadow:
-    0 12px 32px color-mix(in srgb, var(--k-accent) 22%, rgb(0 0 0 / 16%)),
-    0 0 0 4px color-mix(in srgb, var(--k-accent) 14%, transparent);
+  padding: 11px;
+  background: color-mix(in srgb, var(--k-accent) 12%, var(--k-surface));
+  color: var(--k-accent);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--k-accent) 22%, transparent);
 }
 
 .graph-node.is-bag {
-  border-color: var(--k-accent);
-  background: color-mix(in srgb, var(--k-accent) 12%, var(--k-raised));
+  background: color-mix(in srgb, var(--k-accent) 16%, var(--k-surface));
   color: var(--k-accent);
 }
 
 .graph-node.is-current:not(.is-root) {
-  border-color: var(--k-accent);
+  color: var(--k-accent);
 }
 
 .graph-node.depth-2,
 .graph-node.depth-3,
-.graph-node.depth-4 {
-  min-width: 58px;
-  padding: 8px 9px 7px;
-}
-
-.graph-node[data-compact] {
-  min-width: 44px;
-  padding: 8px;
-  gap: 0;
-}
-
-.graph-node[data-compact] .node-label {
-  display: none;
+.graph-node.depth-4,
+.graph-node.depth-5 {
+  padding: 5px;
 }
 
 .node-kind-dot {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 6px;
-  height: 6px;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
   border-radius: 999px;
+  opacity: 0.78;
 }
 
 .dot-semantic {
@@ -1506,21 +1487,20 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 
 .dot-both {
   background: var(--graph-both);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--graph-both) 28%, transparent);
 }
 
 .node-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--graph-icon-px, 26px);
+  font-size: var(--graph-icon-px, 22px);
   line-height: 1;
   min-width: 1em;
   min-height: 1em;
 }
 
 .graph-node.is-root .node-icon {
-  font-size: calc(var(--graph-icon-px, 26px) * 1.45);
+  font-size: calc(var(--graph-icon-px, 22px) * 1.22);
   color: var(--k-accent);
 }
 
@@ -1531,25 +1511,28 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 }
 
 .node-label {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--k-raised) 94%, transparent);
+  color: var(--k-fg);
   font-family: var(--k-font-mono);
   font-size: 0.6875rem;
   line-height: 1.2;
-  color: var(--k-muted);
-}
-
-.graph-node.is-root .node-label {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--k-fg);
+  white-space: nowrap;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 12%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
 }
 
 .graph-node:hover .node-label,
-.graph-node[data-hovered] .node-label {
-  color: var(--k-fg);
+.graph-node[data-hovered] .node-label,
+.graph-node:focus-visible .node-label {
+  opacity: 1;
 }
 
 /* Floating frosted HUD */
@@ -1582,16 +1565,16 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 .hud-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 10px;
+  gap: 6px;
+  padding: 3px 8px;
   border: 1px solid var(--k-line);
   border-radius: 999px;
   background: color-mix(in srgb, var(--k-surface) 84%, transparent);
   backdrop-filter: blur(14px) saturate(150%);
   color: var(--k-fg);
-  font-size: 0.75rem;
+  font-size: 0.7rem;
   line-height: 1.2;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 8%);
+  box-shadow: 0 3px 12px rgb(0 0 0 / 7%);
   pointer-events: auto;
 }
 
