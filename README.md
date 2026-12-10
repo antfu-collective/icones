@@ -38,7 +38,7 @@ Icônes
 - **AI Agent Ready** _- URL-driven state, static `/llms.txt` & `/collections.json`, and browser [WebMCP](https://webmachinelearning.github.io/webmcp/) tools_
 - **Mobile friendly**
 - Built with [Vite](https://github.com/vitejs/vite) and Vue 3
-  - If you like how it's built - try [🏕 Vitesse](https://github.com/antfu/vitesse), an opinionated starter template made from Icônes
+  - If you like how it's built - try [🏕 Vitesse](https://github.com/antfu-collective/vitesse), an opinionated starter template made from Icônes
 
 ### Community
 
