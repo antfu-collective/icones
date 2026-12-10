@@ -323,6 +323,19 @@ describe('buildIconRelationGraph', () => {
     })
     for (const edge of semanticGraph.edges)
       expect(edge.kind).toBe('semantic')
+
+    // Visual mode completes cleanly with strict budget/deadline without hanging
+    const visualGraph = buildIconRelationGraph({
+      rootId: 'tent',
+      pool,
+      sketchIndex,
+      aliasIndex: realAliasIndex,
+      relationMode: 'visual',
+      maxDepth: 4,
+      timeBudgetMs: 50,
+    })
+    expect(visualGraph.rootId).toBe('tent')
+    expect(visualGraph.nodes.some(n => n.id === 'triangle')).toBe(true)
   })
 
   it('expands outward from frontier nodes while keeping existing node positions fixed', () => {

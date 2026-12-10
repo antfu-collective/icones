@@ -66,6 +66,8 @@ export interface BuildIconGraphOptions {
   maxDepth?: number
   maxNodes?: number
   aliasIndex?: AliasIndex | null
+  /** Optional wall-clock budget (ms) for neighbor discovery to prevent main-thread freezes on huge sets. */
+  timeBudgetMs?: number
 }
 
 export interface ExpandIconGraphOptions {
@@ -81,6 +83,8 @@ export interface ExpandIconGraphOptions {
   aliasIndex?: AliasIndex | null
   branchCap?: number
   maxTotalNodes?: number
+  /** Optional wall-clock budget (ms) for frontier expansion. */
+  timeBudgetMs?: number
 }
 
 export interface ExpandIconGraphResult {
@@ -178,11 +182,21 @@ const RING_RADII = [0, 146, 282, 418, 554, 690]
 const LEVEL_BRANCH_CAPS = [14, 5, 3, 2, 2]
 const LEVEL_TOTAL_CAPS = [1, 14, 56, 118, 175, 230]
 const NEIGHBOR_CACHE_LIMIT = 2400
+const VISUAL_CACHE_LIMIT = 1200
 const BUILT_GRAPH_CACHE_LIMIT = 64
+const DEFAULT_BUILD_TIME_BUDGET_MS = 45
+const DEFAULT_EXPAND_TIME_BUDGET_MS = 16
+
+function nowMs(): number {
+  return typeof performance !== 'undefined'
+    ? performance.now()
+    : Date.now()
+}
 
 // WeakMap caches so repeated navigations, expansions, and searches avoid re-indexing
 const categoryLookupCache = new WeakMap<Record<string, string[]>, Map<string, string[]>>()
 const neighborCache = new WeakMap<object, Map<string, RelatedIconDetail[]>>()
+const visualNeighborCache = new WeakMap<SketchIndex, Map<string, RelatedIconDetail[]>>()
 const builtGraphCache = new WeakMap<object, Map<string, IconGraphData>>()
 const poolSliceCache = new WeakMap<readonly string[], readonly string[]>()
 
@@ -234,6 +248,72 @@ function getNeighborCacheMap(owner: object): Map<string, RelatedIconDetail[]> {
     map.clear()
   }
   return map
+}
+
+function getVisualCacheMap(index: SketchIndex): Map<string, RelatedIconDetail[]> {
+  let map = visualNeighborCache.get(index)
+  if (!map) {
+    map = new Map()
+    visualNeighborCache.set(index, map)
+  }
+  else if (map.size > VISUAL_CACHE_LIMIT) {
+    map.clear()
+  }
+  return map
+}
+
+function queryVisualNeighborsCached(
+  index: SketchIndex,
+  sourceId: string,
+  minVisualScore: number,
+  limit: number,
+  filterIds: ReadonlySet<string> | undefined,
+  aliasIndex: AliasIndex | null | undefined,
+  visualBudget: { remaining: number },
+  deadline: number,
+): RelatedIconDetail[] {
+  const cache = getVisualCacheMap(index)
+  const key = `${aliasIndex ? 1 : 0}:${sourceId}`
+  let full = cache.get(key)
+
+  if (!full) {
+    if (visualBudget.remaining <= 0 || nowMs() > deadline)
+      return []
+    visualBudget.remaining--
+    full = findRelatedIconsDetailed(index, sourceId, {
+      limit: 48,
+      minVisualScore: 0.44,
+      aliasIndex,
+      relationMode: 'visual',
+      skipVisualRescore: true,
+    })
+    cache.set(key, full)
+  }
+
+  const out: RelatedIconDetail[] = []
+  for (let i = 0; i < full.length && out.length < limit; i++) {
+    const item = full[i]
+    if (item.visualScore < minVisualScore)
+      continue
+    if (filterIds && !filterIds.has(item.id))
+      continue
+    out.push(item)
+  }
+
+  // If filtering reduced cached hits to nothing and we still have budget, run a targeted filtered query
+  if (filterIds && out.length === 0 && visualBudget.remaining > 0 && nowMs() <= deadline) {
+    visualBudget.remaining--
+    return findRelatedIconsDetailed(index, sourceId, {
+      limit,
+      minVisualScore,
+      filterIds,
+      aliasIndex,
+      relationMode: 'visual',
+      skipVisualRescore: true,
+    })
+  }
+
+  return out
 }
 
 function stripPrefix(id: string): string {
@@ -452,6 +532,7 @@ interface NeighborQueryContext {
   cacheMap: Map<string, RelatedIconDetail[]> | null
   hasAliases: boolean
   visualBudget: { remaining: number }
+  deadline: number
 }
 
 function queryNodeNeighbors(
@@ -469,6 +550,7 @@ function queryNodeNeighbors(
     cacheMap,
     hasAliases,
     visualBudget,
+    deadline,
   } = ctx
 
   const wantsVisual = Boolean(effectiveSketch && relationMode !== 'semantic')
@@ -490,27 +572,69 @@ function queryNodeNeighbors(
   let results: RelatedIconDetail[]
 
   if (relationMode === 'visual' && effectiveSketch) {
-    results = findRelatedIconsDetailed(effectiveSketch, sourceId, {
-      limit: fetchLimit,
-      minVisualScore: 0.44,
-      filterIds: sketchFilterIds,
+    results = queryVisualNeighborsCached(
+      effectiveSketch,
+      sourceId,
+      0.44,
+      fetchLimit,
+      sketchFilterIds,
       aliasIndex,
-      relationMode: 'visual',
-      skipVisualRescore: true,
-    })
+      visualBudget,
+      deadline,
+    )
   }
   else if (depth === 0 && effectiveSketch && relationMode === 'all') {
-    // Center node(s): single semantic + visual fusion pass (no secondary rescore)
-    visualBudget.remaining = Math.max(0, visualBudget.remaining - 1)
-    results = findRelatedIconsDetailed(effectiveSketch, sourceId, {
+    // Center node(s): fast semantic lookup + cached visual neighbors (avoids redundant full-index scans)
+    const semanticMatches = findRelatedIconsDetailed(effectiveSketch, sourceId, {
       limit: fetchLimit,
-      minVisualScore: 0.50,
       minNameScore: 0.42,
       filterIds: sketchFilterIds,
       aliasIndex,
-      relationMode: 'all',
-      skipVisualRescore: true,
+      relationMode: 'semantic',
     })
+    const visualMatches = queryVisualNeighborsCached(
+      effectiveSketch,
+      sourceId,
+      0.50,
+      fetchLimit,
+      sketchFilterIds,
+      aliasIndex,
+      visualBudget,
+      deadline,
+    )
+    if (visualMatches.length > 0) {
+      const byId = new Map<string, RelatedIconDetail>()
+      for (let i = 0; i < semanticMatches.length; i++)
+        byId.set(semanticMatches[i].id, semanticMatches[i])
+      for (let i = 0; i < visualMatches.length; i++) {
+        const v = visualMatches[i]
+        const existing = byId.get(v.id)
+        if (existing) {
+          const score = 0.68 * existing.semanticScore + 0.32 * v.visualScore
+          byId.set(v.id, {
+            id: v.id,
+            score,
+            semanticScore: existing.semanticScore,
+            visualScore: v.visualScore,
+            kind: existing.semanticScore >= 0.45 && v.visualScore >= 0.56
+              ? 'both'
+              : 'semantic',
+          })
+        }
+        else {
+          byId.set(v.id, {
+            ...v,
+            score: 0.58 * v.visualScore,
+          })
+        }
+      }
+      results = Array.from(byId.values())
+        .sort((a, b) => b.score - a.score)
+        .slice(0, fetchLimit)
+    }
+    else {
+      results = semanticMatches
+    }
   }
   else {
     // Fast semantic-first path via cached inverted NameIndex (sub-0.1ms per node)
@@ -529,20 +653,22 @@ function queryNodeNeighbors(
           minNameScore: depth === 0
             ? 0.40
             : 0.48,
+          filterIds: sketchFilterIds,
           aliasIndex,
         })
 
     // Only pay for a visual SketchIndex scan on deeper nodes when semantic results are sparse
-    if (wantsVisual && effectiveSketch && results.length < Math.min(limit, 3) && visualBudget.remaining > 0) {
-      visualBudget.remaining--
-      const visualMatches = findRelatedIconsDetailed(effectiveSketch, sourceId, {
-        limit: Math.max(limit * 2, 10),
-        minVisualScore: 0.56,
-        filterIds: sketchFilterIds,
+    if (wantsVisual && effectiveSketch && results.length < Math.min(limit, 3) && visualBudget.remaining > 0 && nowMs() <= deadline) {
+      const visualMatches = queryVisualNeighborsCached(
+        effectiveSketch,
+        sourceId,
+        0.56,
+        Math.max(limit * 2, 10),
+        sketchFilterIds,
         aliasIndex,
-        relationMode: 'visual',
-        skipVisualRescore: true,
-      })
+        visualBudget,
+        deadline,
+      )
       if (visualMatches.length > 0) {
         const seen = new Set(results.map(r => r.id))
         for (const v of visualMatches) {
@@ -733,6 +859,11 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
     ? null
     : getNeighborCacheMap(cacheOwner)
 
+  const timeBudgetMs = options.timeBudgetMs ?? DEFAULT_BUILD_TIME_BUDGET_MS
+  const deadline = Number.isFinite(timeBudgetMs)
+    ? nowMs() + timeBudgetMs
+    : Number.POSITIVE_INFINITY
+
   const queryCtx: NeighborQueryContext = {
     pool: effectivePool,
     namePool,
@@ -745,10 +876,15 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
     cacheMap,
     hasAliases: Boolean(aliasIndex),
     visualBudget: {
-      remaining: rawRoots.length > 1
-        ? 14
-        : 12,
+      remaining: relationMode === 'visual'
+        ? (rawRoots.length > 1
+            ? 10
+            : 8)
+        : (rawRoots.length > 1
+            ? 8
+            : 6),
     },
+    deadline,
   }
 
   const rootSet = new Set(rawRoots)
@@ -765,7 +901,7 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
       searchFilterIds.add(r)
     searchQueryCtx = {
       pool: topSearchPool,
-      namePool: topSearchPool,
+      namePool,
       effectiveSketch,
       sketchFilterIds: searchFilterIds,
       categories,
@@ -776,9 +912,10 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
       hasAliases: Boolean(aliasIndex),
       visualBudget: {
         remaining: rawRoots.length > 1
-          ? 8
-          : 4,
+          ? 4
+          : 2,
       },
+      deadline,
     }
   }
 
@@ -818,8 +955,13 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
   }
 
   let frontier: IconGraphNode[] = rootNodes
+  let timedOut = false
 
   for (let depth = 0; depth < maxDepth; depth++) {
+    if (depth > 0 && nowMs() > deadline) {
+      timedOut = true
+      break
+    }
     const nextFrontier: IconGraphNode[] = []
     const baseBranchCap = LEVEL_BRANCH_CAPS[depth] ?? 2
     // Distribute level-1 branch budget cleanly when multiple center matches share depth 0
@@ -841,8 +983,12 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
 
     for (let fIdx = 0; fIdx < frontier.length; fIdx++) {
       const parent = frontier[fIdx]
-      if (nodeMap.size >= levelTotalCap && depth > 0)
+      if (depth > 0 && nodeMap.size >= levelTotalCap)
         break
+      if (depth > 0 && nowMs() > deadline) {
+        timedOut = true
+        break
+      }
 
       let neighbors = queryNodeNeighbors(queryCtx, parent.id, branchCap, depth)
 
@@ -1038,7 +1184,7 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
     maxDepth,
     worldRadius,
   }
-  if (graphCacheMap && graphCacheKey)
+  if (graphCacheMap && graphCacheKey && !timedOut)
     graphCacheMap.set(graphCacheKey, built)
   return built
 }
@@ -1104,6 +1250,11 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
     ? null
     : getNeighborCacheMap(cacheOwner)
 
+  const timeBudgetMs = options.timeBudgetMs ?? DEFAULT_EXPAND_TIME_BUDGET_MS
+  const deadline = Number.isFinite(timeBudgetMs)
+    ? nowMs() + timeBudgetMs
+    : Number.POSITIVE_INFINITY
+
   const queryCtx: NeighborQueryContext = {
     pool: effectivePool,
     namePool,
@@ -1116,6 +1267,7 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
     cacheMap,
     hasAliases: Boolean(aliasIndex),
     visualBudget: { remaining: 2 },
+    deadline,
   }
 
   const addedNodes: IconGraphNode[] = []
@@ -1124,7 +1276,7 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
 
   for (let fIdx = 0; fIdx < frontierIds.length; fIdx++) {
     const frontierId = frontierIds[fIdx]
-    if (totalCount >= maxTotalNodes)
+    if (totalCount >= maxTotalNodes || (fIdx > 0 && nowMs() > deadline))
       break
     if (expandedIds.has(frontierId))
       continue

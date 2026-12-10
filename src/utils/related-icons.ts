@@ -794,8 +794,15 @@ export function findRelatedIconsDetailed(
   })
 
   if (mode === 'visual') {
-    const nameScores = collectNameScores(nameIndex, iconId, options)
-    return visualTop.slice(0, limit).map(({ id, score }) => {
+    const topVisual = visualTop.slice(0, limit)
+    if (!topVisual.length)
+      return []
+    const topVisualIds = new Set(topVisual.map(v => v.id))
+    const nameScores = collectNameScores(nameIndex, iconId, {
+      ...options,
+      filterIds: topVisualIds,
+    })
+    return topVisual.map(({ id, score }) => {
       const semanticScore = nameScores.get(id) ?? 0
       return {
         id,
