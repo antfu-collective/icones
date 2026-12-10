@@ -595,4 +595,56 @@ describe('automatic caching of favorited collections', () => {
     expect(storage.favoritedCollectionIds.value).toEqual(['lucide'])
     expect(storage.bags.value).toEqual(['lucide:home'])
   })
+
+  it('preserves collection variants when downloadAndInstall and getFullMeta run in either order', async () => {
+    const mdiData = createIconSet('mdi', ['home', 'home-outline'])
+    const mdiFullMeta = {
+      id: 'mdi',
+      name: 'Material Design Icons',
+      category: 'Material',
+      icons: ['home', 'home-outline'],
+    }
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/collections/mdi.json') {
+        return {
+          ok: true,
+          json: async () => mdiData,
+        }
+      }
+      if (url === '/collections-meta.json') {
+        return {
+          ok: true,
+          json: async () => [
+            {
+              ...mdiFullMeta,
+              icons: [...mdiFullMeta.icons],
+            },
+          ],
+        }
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    // Order 1: downloadAndInstall (e.g. favorite auto-cache) -> getFullMeta -> getCollectionMeta
+    const dataFirst = await import('../src/data')
+    expect(await dataFirst.downloadAndInstall('mdi')).toBe(true)
+    await dataFirst.getFullMeta()
+    const metaAfterFull = await dataFirst.getCollectionMeta('mdi')
+    expect(metaAfterFull?.variants).toEqual({
+      Regular: ['home'],
+      Outline: ['home-outline'],
+    })
+
+    // Order 2: getFullMeta -> downloadAndInstall -> getCollectionMeta
+    vi.resetModules()
+    const dataSecond = await import('../src/data')
+    await dataSecond.getFullMeta()
+    expect(await dataSecond.downloadAndInstall('mdi')).toBe(true)
+    const metaAfterInstall = await dataSecond.getCollectionMeta('mdi')
+    expect(metaAfterInstall?.variants).toEqual({
+      Regular: ['home'],
+      Outline: ['home-outline'],
+    })
+  })
 })
