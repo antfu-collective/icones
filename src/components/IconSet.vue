@@ -293,6 +293,7 @@ function toggleGraph() {
 const showCollections = computed(() => isHome.value && !hasSketch.value && viewMode.value !== 'graph')
 const showIcons = computed(() => !isHome.value || hasSearchQuery.value || hasSketch.value)
 const isDesktop = useMediaQuery('(min-width: 768px)')
+const isWideDesktop = useMediaQuery('(min-width: 1024px)')
 const canWrapIcons = computed(() => showIcons.value && isDesktop.value && viewMode.value !== 'graph')
 const sketchWrap = ref({ width: 0, height: 0 })
 const iconsLoading = computed(() => Boolean(
@@ -387,7 +388,16 @@ async function loadAll() {
   maxMap.set(namespace.value, max.value)
 }
 
-const isDetailDocked = computed(() => Boolean(current.value) && effectiveDetailMode.value === 'dock')
+const hasDetailPlaceholder = computed(() =>
+  effectiveDetailMode.value === 'dock'
+  && detailDirection.value !== 'bottom'
+  && showIcons.value
+  && isWideDesktop.value,
+)
+const isDetailDocked = computed(() =>
+  effectiveDetailMode.value === 'dock'
+  && (Boolean(current.value) || hasDetailPlaceholder.value),
+)
 
 provide(IconSetKey, {
   icons,
@@ -462,7 +472,7 @@ onKeyStroke(['+', '=', '-'], (e) => {
     : ICON_SIZE_STEP))
 })
 
-const drawerSide = computed<'left' | 'right'>(() => (isDetailDocked.value && detailDirection.value === 'left')
+const drawerSide = computed<'left' | 'right'>(() => (isDetailDocked.value && isWideDesktop.value && detailDirection.value === 'left')
   ? 'right'
   : 'left')
 const detailLayoutClass = computed(() => {
@@ -787,6 +797,7 @@ const drawerOptions = computed(() => ({
           <IconDetail
             :icon="current"
             :mode="effectiveDetailMode"
+            :placeholder="hasDetailPlaceholder"
             :disable-arrow-nav="viewMode === 'graph'"
             :show-collection="isSpecial || (current !== '' && current.split(':')[0] !== id)"
             @close="selectIcon('')"

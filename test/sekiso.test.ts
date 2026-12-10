@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resolveTheme, themeOrder, themes } from '../src/sekiso/app'
 import { bag } from '../src/sekiso/behavior/bag'
 import { collection, DRAWER_WIDTH } from '../src/sekiso/behavior/collection'
-import { detail } from '../src/sekiso/behavior/detail'
+import { detail, isDetailPlaceholder } from '../src/sekiso/behavior/detail'
 import { bindDialog } from '../src/sekiso/behavior/dialog'
 import { drawer, drawerHref } from '../src/sekiso/behavior/drawer'
 import { help, progress } from '../src/sekiso/behavior/help'
@@ -480,6 +480,66 @@ describe('detail behavior (headless)', () => {
     docked.api.toggleMode()
     expect(setMode).toHaveBeenLastCalledWith('modal')
   })
+
+  it('shows a placeholder only when side-docked with no selected icon', () => {
+    expect(isDetailPlaceholder({
+      open: false,
+      placeholder: true,
+      mode: 'dock',
+      direction: 'right',
+    })).toBe(true)
+    expect(isDetailPlaceholder({
+      open: false,
+      placeholder: true,
+      mode: 'dock',
+      direction: 'left',
+    })).toBe(true)
+    expect(isDetailPlaceholder({
+      open: false,
+      placeholder: true,
+      mode: 'dock',
+      direction: 'bottom',
+    })).toBe(false)
+    expect(isDetailPlaceholder({
+      open: false,
+      placeholder: true,
+      mode: 'modal',
+      direction: 'right',
+    })).toBe(false)
+    expect(isDetailPlaceholder({
+      open: false,
+      placeholder: false,
+      mode: 'dock',
+      direction: 'right',
+    })).toBe(false)
+    expect(isDetailPlaceholder({
+      open: true,
+      placeholder: true,
+      mode: 'dock',
+      direction: 'right',
+    })).toBe(false)
+
+    const emptyDocked = detail({
+      id: 'detail-placeholder',
+      open: false,
+      placeholder: true,
+      icon: '',
+      mode: 'dock',
+      direction: 'right',
+    })
+    expect(detail.slots.close.present?.(emptyDocked.get(), emptyDocked.part('close', { label: 'Close' }))).toBe(false)
+    expect(detail.slots.panel.attrs?.(emptyDocked.get(), emptyDocked.part('panel'))?.closedby).toBeUndefined()
+
+    const openDocked = detail({
+      id: 'detail-selected',
+      open: true,
+      placeholder: true,
+      icon: 'lucide:home',
+      mode: 'dock',
+      direction: 'right',
+    })
+    expect(detail.slots.close.present?.(openDocked.get(), openDocked.part('close', { label: 'Close' }))).toBe(true)
+  })
 })
 
 describe('bag behavior (headless)', () => {
@@ -875,6 +935,122 @@ describe('native dialog and tooltip bindings (headless)', () => {
     expect(fakeDialog.close).toHaveBeenCalledTimes(2)
     expect(fakeDialog.showModal).toHaveBeenCalledTimes(2)
     expect(fakeDialog.open).toBe(true)
+    expect(close).not.toHaveBeenCalled()
+
+    cleanup()
+  })
+
+  it('keeps the non-modal dialog open across icon select/unselect when side-docked placeholder is active', () => {
+    const close = vi.fn()
+    const instance = detail({
+      id: 'detail-placeholder-bind',
+      open: false,
+      placeholder: true,
+      icon: '',
+      mode: 'dock',
+      direction: 'right',
+      close,
+    })
+    const listeners = new Map<string, Set<(event: any) => void>>()
+    const fakeDialog = {
+      open: false,
+      isConnected: true,
+      showModal: vi.fn(function (this: { open: boolean }) {
+        this.open = true
+      }),
+      show: vi.fn(function (this: { open: boolean }) {
+        this.open = true
+      }),
+      close: vi.fn(function (this: { open: boolean }) {
+        this.open = false
+        listeners.get('close')?.forEach(fn => fn({}))
+      }),
+      addEventListener(type: string, fn: (event: any) => void) {
+        if (!listeners.has(type))
+          listeners.set(type, new Set())
+        listeners.get(type)!.add(fn)
+      },
+      removeEventListener(type: string, fn: (event: any) => void) {
+        listeners.get(type)?.delete(fn)
+      },
+    }
+
+    const cleanup = bindDialog(
+      fakeDialog as unknown as HTMLElement,
+      instance.part('panel').store,
+      () => instance.api.close(),
+      state => state.open && state.mode === 'modal',
+      state => state.open || isDetailPlaceholder(state),
+    )
+
+    // Opens non-modally for the docked side placeholder
+    expect(fakeDialog.show).toHaveBeenCalledTimes(1)
+    expect(fakeDialog.showModal).not.toHaveBeenCalled()
+    expect(fakeDialog.open).toBe(true)
+
+    // Selecting and unselecting an icon keeps the same non-modal dialog open without closing/reopening
+    instance.setOptions({
+      id: 'detail-placeholder-bind',
+      open: true,
+      placeholder: true,
+      icon: 'mdi:home',
+      mode: 'dock',
+      direction: 'right',
+      close,
+    })
+    instance.setOptions({
+      id: 'detail-placeholder-bind',
+      open: false,
+      placeholder: true,
+      icon: '',
+      mode: 'dock',
+      direction: 'right',
+      close,
+    })
+    expect(fakeDialog.show).toHaveBeenCalledTimes(1)
+    expect(fakeDialog.close).not.toHaveBeenCalled()
+    expect(fakeDialog.open).toBe(true)
+
+    // Switching to bottom dock with no icon closes the dialog (no bottom placeholder)
+    instance.setOptions({
+      id: 'detail-placeholder-bind',
+      open: false,
+      placeholder: true,
+      icon: '',
+      mode: 'dock',
+      direction: 'bottom',
+      close,
+    })
+    expect(fakeDialog.close).toHaveBeenCalledTimes(1)
+    expect(fakeDialog.open).toBe(false)
+    expect(close).not.toHaveBeenCalled()
+
+    // Switching back to left dock reopens the placeholder non-modally
+    instance.setOptions({
+      id: 'detail-placeholder-bind',
+      open: false,
+      placeholder: true,
+      icon: '',
+      mode: 'dock',
+      direction: 'left',
+      close,
+    })
+    expect(fakeDialog.show).toHaveBeenCalledTimes(2)
+    expect(fakeDialog.open).toBe(true)
+
+    // Switching to modal with no icon closes the placeholder and does not open an empty modal
+    instance.setOptions({
+      id: 'detail-placeholder-bind',
+      open: false,
+      placeholder: true,
+      icon: '',
+      mode: 'modal',
+      direction: 'left',
+      close,
+    })
+    expect(fakeDialog.close).toHaveBeenCalledTimes(2)
+    expect(fakeDialog.showModal).not.toHaveBeenCalled()
+    expect(fakeDialog.open).toBe(false)
     expect(close).not.toHaveBeenCalled()
 
     cleanup()

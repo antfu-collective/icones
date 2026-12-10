@@ -77,6 +77,8 @@
   "detail.mode.dock": "Dock",
   "detail.mode.modal": "Modal",
   "detail.openCollection": "Open {name}",
+  "detail.placeholder.hint": "Select an icon to inspect, copy, or download it.",
+  "detail.placeholder.title": "No icon selected",
   "detail.preview": "Snippet Preview",
   "detail.previewHint": "Click the button to copy",
   "detail.removeFromBagTip": "Remove icon from bag",
