@@ -351,7 +351,7 @@ const view = computed((): CollectionView | null => {
     const active = enabledCollections.value
     categories = Object.entries(rawCategories).map(([name, list]) => {
       const matched = active.find(c => c.name === name)
-      const sample = matched?.samples?.[0] || matched?.sampleIcons?.[0]
+      const sample = matched?.sampleIcons?.[0] || matched?.samples?.[0]
       return {
         name,
         icon: (matched && sample)
@@ -374,7 +374,7 @@ const view = computed((): CollectionView | null => {
         name,
         icon: pickCategoryPreviewIcon(name, rawCategories[name] || [], prefix),
       }))
-    const variantIcons = pickVariantPreviewIcons(set.id, rawVariants)
+    const variantIcons = pickVariantPreviewIcons(set, rawVariants)
     variants = Object.keys(rawVariants)
       .sort()
       .map(name => ({

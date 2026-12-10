@@ -16,6 +16,12 @@ class MemoryStorage {
     this.store.clear()
   }
 
+  reset(initial: Record<string, string> = {}) {
+    this.store.clear()
+    for (const [k, v] of Object.entries(initial))
+      this.store.set(k, v)
+  }
+
   getItem(key: string) {
     return this.store.get(key) ?? null
   }
@@ -33,25 +39,46 @@ class MemoryStorage {
   }
 }
 
+class MockStorageEvent {
+  type: string
+  key: string | null
+  oldValue: string | null
+  newValue: string | null
+  storageArea: Storage | null
+
+  constructor(type: string, init: Record<string, any> = {}) {
+    this.type = type
+    this.key = init.key ?? null
+    this.oldValue = init.oldValue ?? null
+    this.newValue = init.newValue ?? null
+    this.storageArea = init.storageArea ?? null
+  }
+}
+
+const sharedLocalStorage = new MemoryStorage()
+const sharedWindow = {
+  localStorage: sharedLocalStorage,
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
+  dispatchEvent: vi.fn(),
+  matchMedia: vi.fn(() => ({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  })),
+}
+
 function stubBrowser(initialStorage: Record<string, string> = {}) {
-  const localStorage = new MemoryStorage(initialStorage)
+  sharedLocalStorage.reset(initialStorage)
   vi.stubGlobal('Storage', MemoryStorage)
-  vi.stubGlobal('localStorage', localStorage)
+  vi.stubGlobal('StorageEvent', MockStorageEvent)
+  vi.stubGlobal('localStorage', sharedLocalStorage)
   vi.stubGlobal('location', {
     protocol: 'https:',
     origin: 'https://icones.js.org',
     href: 'https://icones.js.org/',
   })
-  vi.stubGlobal('window', {
-    localStorage,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    matchMedia: vi.fn(() => ({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })),
-  })
+  vi.stubGlobal('window', sharedWindow)
   vi.stubGlobal('document', {
     documentElement: {
       classList: {
@@ -60,7 +87,7 @@ function stubBrowser(initialStorage: Record<string, string> = {}) {
       setAttribute: vi.fn(),
     },
   })
-  return localStorage
+  return sharedLocalStorage
 }
 
 describe('deprecated icon sets', () => {
@@ -261,12 +288,17 @@ describe('deprecated icon sets', () => {
     expect(current.value?.icons).toEqual(['carbon:home', 'lucide:house'])
   })
 
-  it('excludes deprecated sets from sketch search lists and filtered indexes', async () => {
+  it('excludes deprecated and archived sets from sketch search lists and filtered indexes', async () => {
     const data = await import('../src/data')
+    const storage = await import('../src/store/localstorage')
     const { filterSketchIndexByCollections, POPULAR_SKETCH_COLLECTIONS } = await import('../src/utils/sketch-search')
-    const deprecatedIds = new Set(data.collections.filter(c => c.hidden).map(c => c.id))
-    for (const id of POPULAR_SKETCH_COLLECTIONS)
-      expect(deprecatedIds.has(id)).toBe(false)
+    const byId = new Map(data.collections.map(c => [c.id, c]))
+    for (const id of POPULAR_SKETCH_COLLECTIONS) {
+      const info = byId.get(id)
+      expect(info, `unknown sketch collection ${id}`).toBeDefined()
+      expect(info?.hidden, `deprecated sketch collection ${id}`).not.toBe(true)
+      expect(storage.isExcludedCollection(info!), `excluded sketch collection ${id}`).toBe(false)
+    }
 
     const index = buildIndexFromIcons([
       {

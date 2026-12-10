@@ -234,14 +234,14 @@ describe('resolveCollectionUiIcons', () => {
     expect(resolved.starred).toBe('custom:star-bold-duotone')
   })
 
-  it('validates every manual override exists in collection metadata and major sets meet coverage', async () => {
+  it('validates every manual override exists as a visible icon in collection metadata and major sets meet coverage', async () => {
     for (const [collectionId, overrides] of Object.entries(COLLECTION_ICON_OVERRIDES)) {
       const { default: meta } = await import(`../public/collections/${collectionId}-meta.json`)
       const icons: string[] = meta.icons
       const iconSet = new Set(icons)
 
       for (const [uiIcon, name] of Object.entries(overrides))
-        expect(iconSet.has(name!), `missing override ${collectionId}.${uiIcon} -> ${name}`).toBe(true)
+        expect(iconSet.has(name!), `missing or hidden override ${collectionId}.${uiIcon} -> ${name}`).toBe(true)
 
       const resolved = resolveCollectionUiIcons({ id: collectionId, icons })
       expect(Object.keys(resolved).length, `${collectionId} should meet 80% coverage`).toBeGreaterThanOrEqual(

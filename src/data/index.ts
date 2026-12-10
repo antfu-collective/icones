@@ -41,11 +41,14 @@ export interface CollectionInfo {
 export interface CollectionMeta extends CollectionInfo {
   icons: string[]
   categories?: Record<string, string[]>
+  prefixes?: Record<string, string>
+  suffixes?: Record<string, string>
   variants?: Record<string, string[]>
 }
 
 const loadedMeta = shallowRef<readonly CollectionMeta[]>([])
 const loadedMetaMap = new Map<string, CollectionMeta>()
+const variantsComputed = new Set<string>()
 const installed = shallowRef<string[]>([])
 const installedSet = new Set<string>()
 const localInstallInFlight = new Map<string, Promise<boolean>>()
@@ -168,12 +171,21 @@ function buildMetaFromCollectionData(id: string, data: IconifyJSON): CollectionM
   const info = collectionMap.get(id)
   if (!info || !data || typeof data.icons !== 'object' || !data.icons)
     return null
+  const ext = data as IconifyJSON & {
+    categories?: Record<string, string[]>
+    prefixes?: Record<string, string>
+    suffixes?: Record<string, string>
+  }
+  const icons = Object.keys(data.icons).filter(name => !(data.icons[name] as { hidden?: boolean } | undefined)?.hidden)
   const meta: CollectionMeta = {
     ...info,
-    icons: Object.keys(data.icons),
-    categories: (data as IconifyJSON & { categories?: Record<string, string[]> }).categories,
+    icons,
+    categories: ext.categories,
+    prefixes: ext.prefixes,
+    suffixes: ext.suffixes,
   }
   meta.variants ||= getVariantCategories(meta)
+  variantsComputed.add(id)
   return meta
 }
 
@@ -360,8 +372,18 @@ export function setupFavoriteCollectionAutoCache() {
 
 export async function getCollectionMeta(id: string): Promise<CollectionMeta | null> {
   let meta: CollectionMeta | undefined | null = loadedMetaMap.get(id)
-  if (meta)
+  if (meta) {
+    if (!variantsComputed.has(id)) {
+      variantsComputed.add(id)
+      const variants = meta.variants ?? getVariantCategories(meta)
+      if (variants && variants !== meta.variants) {
+        const updated = markRaw(Object.freeze({ ...meta, variants }))
+        loadedMetaMap.set(id, updated)
+        return updated
+      }
+    }
     return meta
+  }
 
   try {
     const res = await fetch(`${staticPath}/collections/${id}-meta.json`)
@@ -382,6 +404,7 @@ export async function getCollectionMeta(id: string): Promise<CollectionMeta | nu
     return null
 
   meta.variants ||= getVariantCategories(meta)
+  variantsComputed.add(id)
 
   const frozen = markRaw(Object.freeze(meta))
   registerMeta(frozen)

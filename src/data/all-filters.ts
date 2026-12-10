@@ -1,5 +1,6 @@
 import type { CollectionInfo, CollectionMeta } from './index'
-import { variantCategories } from './variant-category'
+import type { VariantRuleCollection } from './variant-category'
+import { getVariantRules } from './variant-category'
 
 export const ALL_VARIANT_ORDER = [
   'Line',
@@ -25,6 +26,7 @@ const PIXEL_COLLECTIONS = new Set([
 const DUOTONE_COLLECTIONS = new Set([
   'icon-park-twotone',
   'duo-icons',
+  'kubai-duotone',
   'uim',
   'pepicons-print',
 ])
@@ -103,16 +105,40 @@ const FILLED_DEFAULT_COLLECTIONS = new Set([
   'icons8',
   'iwwa',
   'et',
+  'uiw',
 ])
 
 /** Collections whose `-duo` suffix denotes a duotone variant (not the "Google Duo" icon). */
 const DUO_SUFFIX_COLLECTIONS = new Set([
   'glyphs',
+  'iconaut',
   'withicons',
 ])
 
+/** Collections whose `-o` suffix denotes an outline variant. */
+const OUTLINE_O_SUFFIX_COLLECTIONS = new Set([
+  'fa',
+  'gis',
+  'uiw',
+  'vaadin',
+])
+
+/** Animated icons in `eos-icons` (the set has no `Contains Animations` tag). */
+const EOS_ANIMATED_ICONS = new Set([
+  'arrow-rotate',
+  'atom-electron',
+  'bubble-loading',
+  'compass',
+  'hourglass',
+  'installing',
+  'loading',
+  'rotating-gear',
+  'three-dots-loading',
+  'typing',
+])
+
 const RE_DUOTONE_SUFFIX = /-(?:duotone|twotone|two-tone|duocolor)(?:-|$)/
-const RE_LINE_SUFFIX = /-(?:outline|outlined|line|lines|linear|stroke)(?:-\d+)?$|-(?:outline|thin|light|broken)-/
+const RE_LINE_SUFFIX = /-(?:outline|outlined|line|lines|linear|stroke)(?:-\d+(?:px)?)?$|-(?:outline|thin|light|broken)-/
 const RE_FILLED_SUFFIX = /-(?:fill|filled|solid|bulk)(?:-\d+)?$|-bold(?:-|$)/
 const RE_LEADING_DIGIT = /^(?:baseline-|outline-|round-|sharp-|twotone-)?\d/
 
@@ -162,7 +188,7 @@ export const ALL_CATEGORY_PREVIEW_ICONS: Record<string, string> = {
   'Logos': 'logos:vue',
   'Emoji': 'twemoji:grinning-face',
   'Location': 'maki:marker',
-  'Flags': 'circle-flags:un',
+  'Flags': 'circle-flags:united-nations',
   'Holiday / Seasonal': 'withicons-christmas:gift',
   'Apps': 'withicons-dock:compass',
   'Thematic': 'game-icons:crossed-swords',
@@ -181,18 +207,39 @@ export const ALL_VARIANT_PREVIEW_ICONS: Record<AllVariantName, string> = {
   Animated: 'line-md:loading-twotone-loop',
 }
 
+function isAnimatedIcon(
+  collectionId: string,
+  name: string,
+  hasAnimatedTag: boolean,
+): boolean {
+  if (collectionId === 'eos-icons')
+    return EOS_ANIMATED_ICONS.has(name) || name.endsWith('loading')
+  if (collectionId === 'struq')
+    return name.endsWith('-draw') || name === 'loader-spin'
+  return hasAnimatedTag
+}
+
 function classifyRuleVariantName(
   collectionId: string,
   variantName: string,
   defaultStyle: 'Line' | 'Filled',
-): 'Line' | 'Filled' | 'Duotone' {
+): 'Line' | 'Filled' | 'Duotone' | undefined {
   const lower = variantName.toLowerCase()
-  if (lower.includes('duotone') || lower.includes('twotone'))
+  if (
+    lower.includes('duotone')
+    || lower.includes('twotone')
+    || lower.includes('two-tone')
+    || lower.includes('two tone')
+    || lower.includes('duocolor')
+    || /\bduo\b/.test(lower)
+  ) {
     return 'Duotone'
+  }
   if (
     lower.includes('outline')
     || lower.includes('line')
     || lower.includes('linear')
+    || lower.includes('stroke')
     || lower.includes('broken')
     || lower.includes('thin')
     || lower.includes('light')
@@ -202,12 +249,16 @@ function classifyRuleVariantName(
   if (
     lower.includes('fill')
     || lower.includes('solid')
+    || lower.includes('bulk')
     || lower.includes('thick')
+    || lower.includes('block')
     || (collectionId === 'solar' && lower === 'bold')
   ) {
     return 'Filled'
   }
-  return defaultStyle
+  if (/\bbold\b/.test(lower))
+    return defaultStyle
+  return undefined
 }
 
 function classifyMonochromeIcon(
@@ -219,7 +270,7 @@ function classifyMonochromeIcon(
     return 'Duotone'
   if (
     RE_LINE_SUFFIX.test(name)
-    || (collectionId === 'fa' && name.endsWith('-o'))
+    || (OUTLINE_O_SUFFIX_COLLECTIONS.has(collectionId) && name.endsWith('-o'))
     || (collectionId === 'fluent' && name.endsWith('-regular'))
     || (collectionId === 'stash' && name.endsWith('-light'))
     || (collectionId === 'lets-icons' && name.endsWith('-light'))
@@ -281,12 +332,19 @@ export function getAllCollectionVariants(
     const defaultStyle: 'Line' | 'Filled' = FILLED_DEFAULT_COLLECTIONS.has(c.id)
       ? 'Filled'
       : 'Line'
-    const rules = variantCategories[c.id]
+    const resolvedRules = getVariantRules(c)
+    const rules = resolvedRules?.rules
+    const ruleStyleCache = rules
+      ? rules.map(r => classifyRuleVariantName(c.id, r[0], defaultStyle))
+      : undefined
+    const fallbackStyle = resolvedRules
+      ? classifyRuleVariantName(c.id, resolvedRules.fallbackName, defaultStyle)
+      : undefined
 
     for (const name of c.icons) {
       const id = `${c.id}:${name}`
 
-      if (isAnimatedCol || (c.id === 'eos-icons' && name.endsWith('loading')))
+      if (isAnimatedIcon(c.id, name, isAnimatedCol))
         buckets.Animated.push(id)
 
       if (isPixel)
@@ -302,11 +360,18 @@ export function getAllCollectionVariants(
         continue
       }
 
-      if (rules) {
-        const matched = rules.find(r => typeof r[1] === 'string'
-          ? name.endsWith(r[1])
-          : r[1].test(name))?.[0] || 'Regular'
-        buckets[classifyRuleVariantName(c.id, matched, defaultStyle)].push(id)
+      if (rules && ruleStyleCache) {
+        let bucket = fallbackStyle
+        for (let r = 0; r < rules.length; r++) {
+          const matcher = rules[r][1]
+          if (typeof matcher === 'string'
+            ? name.endsWith(matcher)
+            : matcher.test(name)) {
+            bucket = ruleStyleCache[r]
+            break
+          }
+        }
+        buckets[bucket ?? classifyMonochromeIcon(c.id, name, defaultStyle)].push(id)
       }
       else {
         buckets[classifyMonochromeIcon(c.id, name, defaultStyle)].push(id)
@@ -357,11 +422,14 @@ export function buildAllIconsCollection(
     const defaultStyle: 'Line' | 'Filled' = FILLED_DEFAULT_COLLECTIONS.has(c.id)
       ? 'Filled'
       : 'Line'
-    const rules = variantCategories[c.id]
+    const resolvedRules = getVariantRules(c)
+    const rules = resolvedRules?.rules
     const ruleStyleCache = rules
       ? rules.map(r => classifyRuleVariantName(c.id, r[0], defaultStyle))
       : undefined
-    const isEos = c.id === 'eos-icons'
+    const fallbackStyle = resolvedRules
+      ? classifyRuleVariantName(c.id, resolvedRules.fallbackName, defaultStyle)
+      : undefined
 
     for (let i = 0; i < iconNames.length; i++) {
       const name = iconNames[i]
@@ -370,7 +438,7 @@ export function buildAllIconsCollection(
       if (catList)
         catList.push(id)
 
-      if (isAnimatedCol || (isEos && name.endsWith('loading')))
+      if (isAnimatedIcon(c.id, name, isAnimatedCol))
         buckets.Animated.push(id)
 
       if (isPixel)
@@ -387,7 +455,7 @@ export function buildAllIconsCollection(
       }
 
       if (rules && ruleStyleCache) {
-        let bucket: 'Line' | 'Filled' | 'Duotone' = defaultStyle
+        let bucket = fallbackStyle
         for (let r = 0; r < rules.length; r++) {
           const matcher = rules[r][1]
           if (typeof matcher === 'string'
@@ -397,7 +465,7 @@ export function buildAllIconsCollection(
             break
           }
         }
-        buckets[bucket].push(id)
+        buckets[bucket ?? classifyMonochromeIcon(c.id, name, defaultStyle)].push(id)
       }
       else {
         buckets[classifyMonochromeIcon(c.id, name, defaultStyle)].push(id)
@@ -489,14 +557,19 @@ export function pickCategoryPreviewIcon(
  * styles can be compared side by side.
  */
 export function pickVariantPreviewIcons(
-  collectionId: string,
+  collection: string | VariantRuleCollection,
   variants: Record<string, string[]>,
 ): Record<string, string> {
   const variantNames = Object.keys(variants)
   if (!variantNames.length)
     return {}
 
-  const rules = variantCategories[collectionId]
+  const collectionId = typeof collection === 'string'
+    ? collection
+    : collection.id
+  const rules = getVariantRules(typeof collection === 'string'
+    ? { id: collection }
+    : collection)?.rules
   const stemMaps = new Map<string, Map<string, string>>()
 
   for (const variantName of variantNames) {
@@ -580,7 +653,7 @@ export function pickAllCategoryPreviewIcon(
   }
 
   const firstCollection = collections.find(c => c.category === category)
-  const sample = firstCollection?.samples?.[0] || firstCollection?.sampleIcons?.[0]
+  const sample = firstCollection?.sampleIcons?.[0] || firstCollection?.samples?.[0]
   if (firstCollection && sample)
     return `${firstCollection.id}:${sample}`
 
