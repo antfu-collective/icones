@@ -15,6 +15,8 @@ export interface IconGraphNode {
   semanticScore: number
   visualScore: number
   kind: RelationKind | 'root'
+  /** True when this icon matches the active search or sketch query. */
+  isSearchMatch: boolean
   isSearchHint: boolean
   worldX: number
   worldY: number
@@ -52,6 +54,14 @@ export interface BuildIconGraphOptions {
   sketchIndex?: SketchIndex | null
   categories?: Record<string, string[]>
   searchHints?: readonly string[]
+  /**
+   * Ordered list of icons matching the active search or sketch query.
+   * When provided alongside a broader `pool` (and `searchOnly` is false), search matches
+   * are prioritized ahead of non-matching related icons from `pool`.
+   */
+  searchMatches?: readonly string[]
+  /** When true and `searchMatches` is provided, restrict the graph strictly to `searchMatches`. */
+  searchOnly?: boolean
   relationMode?: RelationMode
   maxDepth?: number
   maxNodes?: number
@@ -65,6 +75,8 @@ export interface ExpandIconGraphOptions {
   pool: readonly string[]
   sketchIndex?: SketchIndex | null
   categories?: Record<string, string[]>
+  searchMatches?: readonly string[]
+  searchOnly?: boolean
   relationMode?: RelationMode
   aliasIndex?: AliasIndex | null
   branchCap?: number
@@ -298,6 +310,8 @@ export function pickCenterMatches(
     isSketch?: boolean
     searchDriven?: boolean
     maxCenters?: number
+    /** Broader pool (e.g. full collection) allowed for explicit focus/current when showing related icons with search. */
+    fallbackPool?: readonly string[]
   } = {},
 ): string[] {
   if (!pool.length)
@@ -305,15 +319,14 @@ export function pickCenterMatches(
 
   const maxCenters = Math.max(1, Math.min(7, options.maxCenters ?? 6))
   const hasQuery = Boolean(options.search?.trim() || options.isSketch)
+  const inAllowedPool = (id: string) => pool.includes(id) || Boolean(options.fallbackPool?.includes(id))
 
   // Explicit user click/focus always centers on that single icon
-  if (options.focus) {
-    if (pool.includes(options.focus))
-      return [options.focus]
-  }
+  if (options.focus && inAllowedPool(options.focus))
+    return [options.focus]
 
   // Active search or sketch drawing: place the most confident top matches in the center cluster
-  if (hasQuery && (options.searchDriven || !options.current || !pool.includes(options.current))) {
+  if (hasQuery && (options.searchDriven || !options.current || !inAllowedPool(options.current))) {
     if (options.isSketch)
       return pool.slice(0, Math.min(maxCenters, pool.length))
 
@@ -334,6 +347,9 @@ export function pickCenterMatches(
     }
     return centers
   }
+
+  if (options.current && inAllowedPool(options.current))
+    return [options.current]
 
   const single = pickDefaultGraphRoot(pool, {
     focus: options.focus,
@@ -539,8 +555,8 @@ function queryNodeNeighbors(
     }
   }
 
-  // Category fallback when a node still has sparse neighbors
-  if (depth <= 1 && results.length < Math.min(4, limit) && ctx.categories && ctx.iconToCats) {
+  // Category fallback when a node still has sparse neighbors (semantic/all modes only)
+  if (relationMode !== 'visual' && depth <= 1 && results.length < Math.min(4, limit) && ctx.categories && ctx.iconToCats) {
     const exclude = new Set<string>([
       sourceId,
       ...results.map(r => r.id),
@@ -566,6 +582,70 @@ function queryNodeNeighbors(
   return results
 }
 
+function buildSearchMatchRank(
+  searchMatches: readonly string[] | undefined,
+  filterIds: ReadonlySet<string> | undefined,
+): Map<string, number> {
+  const rank = new Map<string, number>()
+  if (!searchMatches?.length)
+    return rank
+  for (let i = 0; i < searchMatches.length; i++) {
+    const id = searchMatches[i]
+    if (!rank.has(id) && (!filterIds || filterIds.has(id)))
+      rank.set(id, rank.size)
+  }
+  return rank
+}
+
+function mergeNeighborLists(
+  primary: readonly RelatedIconDetail[],
+  extra: readonly RelatedIconDetail[],
+): RelatedIconDetail[] {
+  if (!extra.length)
+    return primary.slice()
+  if (!primary.length)
+    return extra.slice()
+  const byId = new Map<string, RelatedIconDetail>()
+  for (let i = 0; i < primary.length; i++)
+    byId.set(primary[i].id, primary[i])
+  for (let i = 0; i < extra.length; i++) {
+    const item = extra[i]
+    const existing = byId.get(item.id)
+    if (!existing || item.score > existing.score)
+      byId.set(item.id, item)
+  }
+  return Array.from(byId.values())
+}
+
+/**
+ * Prioritize icons matching the active search ahead of non-matching related icons,
+ * while keeping related icons available in remaining slots and outer rings.
+ */
+function prioritizeSearchNeighbors(
+  neighbors: readonly RelatedIconDetail[],
+  searchMatchRank: ReadonlyMap<string, number>,
+): RelatedIconDetail[] {
+  if (!searchMatchRank.size || neighbors.length <= 1)
+    return neighbors.slice()
+  return neighbors.slice().sort((a, b) => {
+    const rankA = searchMatchRank.get(a.id)
+    const rankB = searchMatchRank.get(b.id)
+    const matchA = rankA !== undefined
+    const matchB = rankB !== undefined
+    if (matchA !== matchB) {
+      return matchA
+        ? -1
+        : 1
+    }
+    if (matchA && matchB) {
+      const prioA = a.score + Math.max(0, 0.25 - rankA * 0.005)
+      const prioB = b.score + Math.max(0, 0.25 - rankB * 0.005)
+      return prioB - prioA
+    }
+    return b.score - a.score
+  })
+}
+
 /**
  * Build a multi-level semantic & visual icon relation network centered on one or more
  * root icons (`rootId` / `rootIds`) and compute a deterministic, collision-free radial layout.
@@ -577,20 +657,34 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
     sketchIndex = null,
     categories,
     searchHints,
+    searchMatches,
     relationMode = 'all',
     aliasIndex,
   } = options
   const maxDepth = Math.max(1, Math.min(5, options.maxDepth ?? 4))
   const maxNodes = Math.max(8, Math.min(260, options.maxNodes ?? LEVEL_TOTAL_CAPS[maxDepth] ?? 175))
 
-  const rawRoots = options.rootIds?.length
+  const searchOnly = Boolean(options.searchOnly && searchMatches !== undefined)
+  const effectivePool = searchOnly
+    ? searchMatches!
+    : pool
+
+  const requestedRoots = options.rootIds?.length
     ? Array.from(new Set(options.rootIds.filter(Boolean)))
     : (rootId
         ? [rootId]
         : [])
+  const effectivePoolSet = searchOnly
+    ? new Set(effectivePool)
+    : null
+  let rawRoots = effectivePoolSet
+    ? requestedRoots.filter(id => effectivePoolSet.has(id))
+    : requestedRoots
+  if (searchOnly && !rawRoots.length && effectivePool.length > 0)
+    rawRoots = [effectivePool[0]]
   const primaryRoot = rawRoots[0] ?? ''
 
-  if (!primaryRoot || !pool.length) {
+  if (!primaryRoot || !effectivePool.length) {
     return {
       rootId: primaryRoot,
       rootIds: [],
@@ -604,19 +698,24 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
   const effectiveSketch = sketchIndex && sketchIndex.ids.length > 0
     ? sketchIndex
     : null
-  const needsFilter = options.isFiltered ?? Boolean(effectiveSketch && pool.length < effectiveSketch.ids.length * 0.96)
+  const needsFilter = searchOnly
+    ? true
+    : (options.isFiltered ?? Boolean(effectiveSketch && effectivePool.length < effectiveSketch.ids.length * 0.96))
   const filterIds = needsFilter
-    ? new Set(pool)
+    ? (effectivePoolSet ?? new Set(effectivePool))
     : undefined
   if (filterIds) {
     for (const r of rawRoots)
       filterIds.add(r)
   }
 
-  const namePool = getPoolSlice(pool)
+  const searchMatchRank = buildSearchMatchRank(searchMatches, filterIds)
+  const hasSearchPriority = !searchOnly && searchMatchRank.size > 0
+
+  const namePool = getPoolSlice(effectivePool)
   const iconToCats = getCategoryLookup(categories)
   const cacheOwner = effectiveSketch ?? namePool
-  const canCache = !needsFilter && !searchHints?.length
+  const canCache = !needsFilter && !searchHints?.length && !searchMatches?.length && !searchOnly
   const graphCacheMap = canCache
     ? getBuiltGraphCacheMap(cacheOwner)
     : null
@@ -635,7 +734,7 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
     : getNeighborCacheMap(cacheOwner)
 
   const queryCtx: NeighborQueryContext = {
-    pool,
+    pool: effectivePool,
     namePool,
     effectiveSketch,
     sketchFilterIds: filterIds,
@@ -653,11 +752,41 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
   }
 
   const rootSet = new Set(rawRoots)
-  const searchHintSet = new Set(
-    (searchHints ?? [])
-      .filter(id => !rootSet.has(id) && (!filterIds || filterIds.has(id)))
-      .slice(0, 12),
-  )
+  let searchQueryCtx: NeighborQueryContext | null = null
+  if (hasSearchPriority) {
+    const topSearchPool: string[] = []
+    for (const id of searchMatchRank.keys()) {
+      topSearchPool.push(id)
+      if (topSearchPool.length >= 200)
+        break
+    }
+    const searchFilterIds = new Set(topSearchPool)
+    for (const r of rawRoots)
+      searchFilterIds.add(r)
+    searchQueryCtx = {
+      pool: topSearchPool,
+      namePool: topSearchPool,
+      effectiveSketch,
+      sketchFilterIds: searchFilterIds,
+      categories,
+      iconToCats,
+      relationMode,
+      aliasIndex,
+      cacheMap: null,
+      hasAliases: Boolean(aliasIndex),
+      visualBudget: {
+        remaining: rawRoots.length > 1
+          ? 8
+          : 4,
+      },
+    }
+  }
+
+  const rawHints = searchHints ?? searchMatches?.slice(0, 16)
+  const searchHintList = (rawHints ?? [])
+    .filter(id => !rootSet.has(id) && (!filterIds || filterIds.has(id)))
+    .slice(0, 16)
+  const searchHintSet = new Set(searchHintList)
 
   const nodeMap = new Map<string, IconGraphNode>()
   const edges: IconGraphEdge[] = []
@@ -667,6 +796,9 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
   const rootNodes: IconGraphNode[] = []
   for (let i = 0; i < rawRoots.length; i++) {
     const id = rawRoots[i]
+    const isMatch = searchMatchRank.size > 0
+      ? searchMatchRank.has(id)
+      : Boolean(searchHints?.includes(id))
     const node: IconGraphNode = {
       id,
       depth: 0,
@@ -675,7 +807,8 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
       semanticScore: 1 - i * 0.04,
       visualScore: 1 - i * 0.04,
       kind: 'root',
-      isSearchHint: Boolean(searchHints?.includes(id)),
+      isSearchMatch: isMatch,
+      isSearchHint: isMatch,
       worldX: 0,
       worldY: 0,
       angle: 0,
@@ -695,6 +828,17 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
       : baseBranchCap
     const levelTotalCap = Math.min(maxNodes, (LEVEL_TOTAL_CAPS[depth + 1] ?? maxNodes) + (rootNodes.length - 1))
 
+    if (hasSearchPriority && depth > 0 && frontier.length > 1) {
+      frontier.sort((a, b) => {
+        if (a.isSearchMatch !== b.isSearchMatch) {
+          return a.isSearchMatch
+            ? -1
+            : 1
+        }
+        return b.score - a.score
+      })
+    }
+
     for (let fIdx = 0; fIdx < frontier.length; fIdx++) {
       const parent = frontier[fIdx]
       if (nodeMap.size >= levelTotalCap && depth > 0)
@@ -702,19 +846,42 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
 
       let neighbors = queryNodeNeighbors(queryCtx, parent.id, branchCap, depth)
 
-      // Blend top remaining search hits around the primary center match
-      if (depth === 0 && fIdx === 0 && searchHintSet.size > 0) {
+      // When showing search results alongside related icons, ensure related search matches
+      // aren't crowded out of top neighbors in large collections
+      if (searchQueryCtx && (depth === 0 || (depth === 1 && parent.isSearchMatch))) {
+        let unvisitedSearchNeighbors = 0
+        for (let i = 0; i < neighbors.length; i++) {
+          const id = neighbors[i].id
+          if (!nodeMap.has(id) && searchMatchRank.has(id))
+            unvisitedSearchNeighbors++
+        }
+        if (unvisitedSearchNeighbors < branchCap) {
+          const searchNeighbors = queryNodeNeighbors(searchQueryCtx, parent.id, branchCap, depth)
+          neighbors = mergeNeighborLists(neighbors, searchNeighbors)
+        }
+      }
+
+      // Blend top remaining search hits around center match(es) (except in pure visual mode)
+      if (depth === 0 && relationMode !== 'visual' && searchHintList.length > 0 && (fIdx === 0 || rootNodes.length > 1)) {
         const byId = new Map<string, RelatedIconDetail>()
         for (const r of neighbors)
           byId.set(r.id, r)
-        const hintList = Array.from(searchHintSet)
-        for (let i = 0; i < Math.min(hintList.length, 8); i++) {
-          const hintId = hintList[i]
-          const boost = Math.max(0.55, 0.88 - i * 0.04)
+        const maxHintsForParent = rootNodes.length === 1
+          ? 8
+          : Math.min(branchCap, 4)
+        let blended = 0
+        for (let i = 0; i < searchHintList.length && blended < maxHintsForParent; i++) {
+          const hintId = searchHintList[i]
+          if (nodeMap.has(hintId))
+            continue
+          const boost = Math.max(0.55, 0.88 - i * 0.035)
           const existing = byId.get(hintId)
           if (existing) {
-            existing.score = Math.max(existing.score, boost)
-            existing.semanticScore = Math.max(existing.semanticScore, boost)
+            byId.set(hintId, {
+              ...existing,
+              score: Math.max(existing.score, boost),
+              semanticScore: Math.max(existing.semanticScore, boost),
+            })
           }
           else {
             byId.set(hintId, {
@@ -725,22 +892,26 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
               kind: 'semantic',
             })
           }
+          blended++
         }
         neighbors = Array.from(byId.values()).sort((a, b) => b.score - a.score)
       }
 
+      if (hasSearchPriority)
+        neighbors = prioritizeSearchNeighbors(neighbors, searchMatchRank)
+
       // Last-resort pool fallback only if the primary center has almost no neighbors
-      if (depth === 0 && fIdx === 0 && neighbors.length < Math.min(6, pool.length - rawRoots.length)) {
+      if (relationMode !== 'visual' && depth === 0 && fIdx === 0 && neighbors.length < Math.min(6, effectivePool.length - rawRoots.length)) {
         const exclude = new Set<string>([
           ...rawRoots,
           ...neighbors.map(r => r.id),
         ])
-        const rootIdx = pool.indexOf(parent.id)
+        const rootIdx = effectivePool.indexOf(parent.id)
         const extras: RelatedIconDetail[] = []
-        for (let step = 1; step < pool.length && neighbors.length + extras.length < Math.min(8, branchCap); step++) {
+        for (let step = 1; step < effectivePool.length && neighbors.length + extras.length < Math.min(8, branchCap); step++) {
           const candidates = rootIdx >= 0
-            ? [pool[rootIdx + step], pool[rootIdx - step]]
-            : [pool[step - 1]]
+            ? [effectivePool[rootIdx + step], effectivePool[rootIdx - step]]
+            : [effectivePool[step - 1]]
           for (const candidate of candidates) {
             if (!candidate || exclude.has(candidate))
               continue
@@ -761,6 +932,8 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
             ...neighbors,
             ...extras,
           ]
+          if (hasSearchPriority)
+            neighbors = prioritizeSearchNeighbors(neighbors, searchMatchRank)
         }
       }
 
@@ -805,6 +978,9 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
         if (addedForParent >= branchCap || nodeMap.size >= levelTotalCap)
           continue
 
+        const isMatch = searchMatchRank.size > 0
+          ? searchMatchRank.has(neighbor.id)
+          : searchHintSet.has(neighbor.id)
         const child: IconGraphNode = {
           id: neighbor.id,
           depth: depth + 1,
@@ -813,7 +989,8 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
           semanticScore: neighbor.semanticScore,
           visualScore: neighbor.visualScore,
           kind: neighbor.kind,
-          isSearchHint: searchHintSet.has(neighbor.id),
+          isSearchMatch: isMatch,
+          isSearchHint: isMatch,
           worldX: 0,
           worldY: 0,
           angle: 0,
@@ -879,13 +1056,19 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
     pool,
     sketchIndex = null,
     categories,
+    searchMatches,
     relationMode = 'all',
     aliasIndex,
     branchCap = 4,
     maxTotalNodes = 420,
   } = options
 
-  if (!frontierIds.length || !graph.nodes.length || graph.nodes.length >= maxTotalNodes)
+  const searchOnly = Boolean(options.searchOnly && searchMatches !== undefined)
+  const effectivePool = searchOnly
+    ? searchMatches!
+    : pool
+
+  if (!frontierIds.length || !graph.nodes.length || !effectivePool.length || graph.nodes.length >= maxTotalNodes)
     return null
 
   const nodeMap = new Map<string, IconGraphNode>()
@@ -906,11 +1089,15 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
   const effectiveSketch = sketchIndex && sketchIndex.ids.length > 0
     ? sketchIndex
     : null
-  const needsFilter = Boolean(effectiveSketch && pool.length < effectiveSketch.ids.length * 0.96)
+  const needsFilter = searchOnly
+    ? true
+    : Boolean(effectiveSketch && effectivePool.length < effectiveSketch.ids.length * 0.96)
   const filterIds = needsFilter
-    ? new Set(pool)
+    ? new Set(effectivePool)
     : undefined
-  const namePool = getPoolSlice(pool)
+  const searchMatchRank = buildSearchMatchRank(searchMatches, filterIds)
+  const hasSearchPriority = !searchOnly && searchMatchRank.size > 0
+  const namePool = getPoolSlice(effectivePool)
   const iconToCats = getCategoryLookup(categories)
   const cacheOwner = effectiveSketch ?? namePool
   const cacheMap = needsFilter
@@ -918,7 +1105,7 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
     : getNeighborCacheMap(cacheOwner)
 
   const queryCtx: NeighborQueryContext = {
-    pool,
+    pool: effectivePool,
     namePool,
     effectiveSketch,
     sketchFilterIds: filterIds,
@@ -946,7 +1133,9 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
       continue
     expandedIds.add(frontierId)
 
-    const results = queryNodeNeighbors(queryCtx, frontierId, branchCap, Math.max(2, parent.depth))
+    let results = queryNodeNeighbors(queryCtx, frontierId, branchCap, Math.max(2, parent.depth))
+    if (hasSearchPriority)
+      results = prioritizeSearchNeighbors(results, searchMatchRank)
 
     const newForParent: RelatedIconDetail[] = []
     for (let i = 0; i < results.length; i++) {
@@ -1005,6 +1194,7 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
         : -fanSpread * 0.5 + (i / (count - 1)) * fanSpread
       const angle = outAngle + offset
       const step = 128 + (1 - Math.min(1, neighbor.score)) * 20
+      const isMatch = searchMatchRank.has(neighbor.id)
       const child: IconGraphNode = {
         id: neighbor.id,
         depth: parent.depth + 1,
@@ -1013,7 +1203,8 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
         semanticScore: neighbor.semanticScore,
         visualScore: neighbor.visualScore,
         kind: neighbor.kind,
-        isSearchHint: false,
+        isSearchMatch: isMatch,
+        isSearchHint: isMatch,
         worldX: parent.worldX + Math.cos(angle) * step,
         worldY: parent.worldY + Math.sin(angle) * step,
         angle,
@@ -1354,14 +1545,24 @@ export function layoutIconGraph(
     : (rootCount > 1
         ? 26
         : 0)
+  const hasMixedSearch = nodes.some(n => n.isSearchMatch) && nodes.some(n => !n.isSearchMatch)
 
   function placeSubtree(parent: IconGraphNode, startAngle: number, endAngle: number): void {
     const kids = childrenMap.get(parent.id)
     if (!kids?.length)
       return
 
-    if (parent.depth === 0)
-      kids.sort((a, b) => (kindOrder[a.kind] ?? 1) - (kindOrder[b.kind] ?? 1) || b.score - a.score)
+    if (parent.depth === 0) {
+      kids.sort((a, b) =>
+        (a.isSearchMatch === b.isSearchMatch
+          ? 0
+          : a.isSearchMatch
+            ? -1
+            : 1)
+          || (kindOrder[a.kind] ?? 1) - (kindOrder[b.kind] ?? 1)
+          || b.score - a.score,
+      )
+    }
 
     let totalWeight = 0
     for (let i = 0; i < kids.length; i++)
@@ -1377,7 +1578,12 @@ export function layoutIconGraph(
       const mid = cursor + share / 2
       const baseRadius = (RING_RADII[child.depth] ?? (146 * child.depth)) + ringOffset
       const strengthPull = (1 - Math.min(1, child.score)) * 18
-      const radius = baseRadius + strengthPull
+      const searchRadiusOffset = hasMixedSearch
+        ? (child.isSearchMatch
+            ? -8
+            : 14)
+        : 0
+      const radius = baseRadius + strengthPull + searchRadiusOffset
       child.angle = mid
       child.worldX = Math.cos(mid) * radius
       child.worldY = Math.sin(mid) * radius

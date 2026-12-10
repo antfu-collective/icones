@@ -9,6 +9,8 @@ export interface SketchWrapSpacer {
 /** What the outlets of the icon set's page read from the page. */
 export interface IconSetContext {
   icons: Readonly<Ref<string[]>>
+  /** Collection icons filtered by category/variant, before text search or sketch matching. */
+  iconSource: Readonly<Ref<string[]>>
   max: Ref<number>
   namespace: ComputedRef<string>
   search: Ref<string>
@@ -17,6 +19,7 @@ export interface IconSetContext {
   collectionCategories: ComputedRef<Record<string, string[]> | undefined>
   viewMode: ComputedRef<CollectionListType>
   graphFocus: Ref<string>
+  graphSearchOnly: Ref<boolean>
   detailDocked: ComputedRef<boolean>
   sketchMatches: Ref<string[] | null>
   sketchQuery: Ref<string>

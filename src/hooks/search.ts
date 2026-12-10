@@ -240,6 +240,7 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
     search,
     categories,
     variants,
+    iconSource,
     icons,
     sketchMatches,
   }
