@@ -146,6 +146,10 @@ onBeforeUnmount(() => {
   contain: layout style;
 }
 
+.collection-samples > .ic-svg {
+  width: 1em;
+}
+
 @media (min-width: 768px) {
   .collection-samples {
     min-height: 84px;

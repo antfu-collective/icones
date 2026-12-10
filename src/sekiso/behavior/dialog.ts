@@ -15,6 +15,7 @@ export function bindDialog<State extends { open: boolean }>(
   store: Store<State>,
   close: () => void,
   isModal: (state: State) => boolean = () => true,
+  isOpen: (state: State) => boolean = state => state.open,
 ): () => void {
   const dialog = el as HTMLDialogElement
   let frame = 0
@@ -53,7 +54,7 @@ export function bindDialog<State extends { open: boolean }>(
 
   const sync = () => {
     const state = store.get()
-    if (state.open) {
+    if (isOpen(state)) {
       const wantModal = isModal(state)
       if (!dialog.isConnected) {
         if (typeof requestAnimationFrame === 'function')

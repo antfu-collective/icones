@@ -3,6 +3,7 @@ import type { AliasIndex, RelatedIconDetail, RelationKind, RelationMode } from '
 import {
   findRelatedIconsDetailed,
   matchRelatedByNameDetailed,
+  parseIconName,
 } from './related-icons'
 
 export type { RelationKind, RelationMode }
@@ -42,12 +43,16 @@ export interface IconGraphData {
   edges: IconGraphEdge[]
   maxDepth: number
   worldRadius: number
+  /** True when showing a multi-cluster collection overview with no icon selected. */
+  isOverview?: boolean
 }
 
 export interface BuildIconGraphOptions {
   rootId: string
   /** Optional list of multiple confident center icon IDs (e.g. for search or sketch results). */
   rootIds?: readonly string[]
+  /** When true and multiple roots are provided, arrange roots in an open symmetrical ring (no single selected icon at origin). */
+  overview?: boolean
   pool: readonly string[]
   /** True when `pool` is filtered by search, category, variant, or sketch matches. */
   isFiltered?: boolean
@@ -66,6 +71,8 @@ export interface BuildIconGraphOptions {
   maxDepth?: number
   maxNodes?: number
   aliasIndex?: AliasIndex | null
+  /** Optional wall-clock budget (ms) for neighbor discovery to prevent main-thread freezes on huge sets. */
+  timeBudgetMs?: number
 }
 
 export interface ExpandIconGraphOptions {
@@ -81,6 +88,8 @@ export interface ExpandIconGraphOptions {
   aliasIndex?: AliasIndex | null
   branchCap?: number
   maxTotalNodes?: number
+  /** Optional wall-clock budget (ms) for frontier expansion. */
+  timeBudgetMs?: number
 }
 
 export interface ExpandIconGraphResult {
@@ -178,11 +187,21 @@ const RING_RADII = [0, 146, 282, 418, 554, 690]
 const LEVEL_BRANCH_CAPS = [14, 5, 3, 2, 2]
 const LEVEL_TOTAL_CAPS = [1, 14, 56, 118, 175, 230]
 const NEIGHBOR_CACHE_LIMIT = 2400
+const VISUAL_CACHE_LIMIT = 1200
 const BUILT_GRAPH_CACHE_LIMIT = 64
+const DEFAULT_BUILD_TIME_BUDGET_MS = 45
+const DEFAULT_EXPAND_TIME_BUDGET_MS = 16
+
+function nowMs(): number {
+  return typeof performance !== 'undefined'
+    ? performance.now()
+    : Date.now()
+}
 
 // WeakMap caches so repeated navigations, expansions, and searches avoid re-indexing
 const categoryLookupCache = new WeakMap<Record<string, string[]>, Map<string, string[]>>()
 const neighborCache = new WeakMap<object, Map<string, RelatedIconDetail[]>>()
+const visualNeighborCache = new WeakMap<SketchIndex, Map<string, RelatedIconDetail[]>>()
 const builtGraphCache = new WeakMap<object, Map<string, IconGraphData>>()
 const poolSliceCache = new WeakMap<readonly string[], readonly string[]>()
 
@@ -234,6 +253,72 @@ function getNeighborCacheMap(owner: object): Map<string, RelatedIconDetail[]> {
     map.clear()
   }
   return map
+}
+
+function getVisualCacheMap(index: SketchIndex): Map<string, RelatedIconDetail[]> {
+  let map = visualNeighborCache.get(index)
+  if (!map) {
+    map = new Map()
+    visualNeighborCache.set(index, map)
+  }
+  else if (map.size > VISUAL_CACHE_LIMIT) {
+    map.clear()
+  }
+  return map
+}
+
+function queryVisualNeighborsCached(
+  index: SketchIndex,
+  sourceId: string,
+  minVisualScore: number,
+  limit: number,
+  filterIds: ReadonlySet<string> | undefined,
+  aliasIndex: AliasIndex | null | undefined,
+  visualBudget: { remaining: number },
+  deadline: number,
+): RelatedIconDetail[] {
+  const cache = getVisualCacheMap(index)
+  const key = `${aliasIndex ? 1 : 0}:${sourceId}`
+  let full = cache.get(key)
+
+  if (!full) {
+    if (visualBudget.remaining <= 0 || nowMs() > deadline)
+      return []
+    visualBudget.remaining--
+    full = findRelatedIconsDetailed(index, sourceId, {
+      limit: 48,
+      minVisualScore: 0.44,
+      aliasIndex,
+      relationMode: 'visual',
+      skipVisualRescore: true,
+    })
+    cache.set(key, full)
+  }
+
+  const out: RelatedIconDetail[] = []
+  for (let i = 0; i < full.length && out.length < limit; i++) {
+    const item = full[i]
+    if (item.visualScore < minVisualScore)
+      continue
+    if (filterIds && !filterIds.has(item.id))
+      continue
+    out.push(item)
+  }
+
+  // If filtering reduced cached hits to nothing and we still have budget, run a targeted filtered query
+  if (filterIds && out.length === 0 && visualBudget.remaining > 0 && nowMs() <= deadline) {
+    visualBudget.remaining--
+    return findRelatedIconsDetailed(index, sourceId, {
+      limit,
+      minVisualScore,
+      filterIds,
+      aliasIndex,
+      relationMode: 'visual',
+      skipVisualRescore: true,
+    })
+  }
+
+  return out
 }
 
 function stripPrefix(id: string): string {
@@ -296,10 +381,136 @@ export function pickDefaultGraphRoot(
   return pool[0]
 }
 
+const HUB_CONCEPT_ALIASES: Record<string, string> = {
+  house: 'home',
+  cog: 'setting',
+  gear: 'setting',
+  envelope: 'mail',
+  magnifying: 'search',
+  person: 'user',
+  account: 'user',
+}
+
+function hubConceptKey(id: string): string {
+  const stem = parseIconName(id).coreStems[0] ?? stripPrefix(id).toLowerCase()
+  return HUB_CONCEPT_ALIASES[stem] ?? stem
+}
+
+/**
+ * Pick a diverse set of representative landmark icons across a collection for the
+ * unselected overview constellation (spanning categories or distinct concepts).
+ */
+export function pickCollectionHubs(
+  pool: readonly string[],
+  options: {
+    categories?: Record<string, string[]>
+    maxHubs?: number
+  } = {},
+): string[] {
+  if (!pool.length)
+    return []
+
+  const maxHubs = Math.max(1, Math.min(7, options.maxHubs ?? 6))
+  if (pool.length <= maxHubs)
+    return pool.slice()
+
+  const poolSet = new Set(pool)
+  const picked: string[] = []
+  const pickedSet = new Set<string>()
+  const usedConcepts = new Set<string>()
+
+  const tryAdd = (id: string, enforceDistinctConcept = true): boolean => {
+    if (!id || pickedSet.has(id) || !poolSet.has(id))
+      return false
+    const concept = hubConceptKey(id)
+    if (enforceDistinctConcept && usedConcepts.has(concept))
+      return false
+    picked.push(id)
+    pickedSet.add(id)
+    usedConcepts.add(concept)
+    return true
+  }
+
+  // 1. Prefer one recognizable landmark icon from each of the largest categories
+  const categories = options.categories
+  if (categories) {
+    const entries = Object.entries(categories)
+      .filter(([, members]) => members.length >= 4)
+      .sort((a, b) => b[1].length - a[1].length)
+
+    if (entries.length >= 2) {
+      const hubSet = new Set(DEFAULT_HUB_CANDIDATES)
+      for (let i = 0; i < entries.length && picked.length < maxHubs; i++) {
+        const members = entries[i][1]
+        let chosen: string | null = null
+        let bestScore = Number.POSITIVE_INFINITY
+        const scanLimit = Math.min(members.length, 60)
+
+        for (let j = 0; j < scanLimit; j++) {
+          const candidate = members[j]
+          if (!poolSet.has(candidate) || pickedSet.has(candidate))
+            continue
+          const concept = hubConceptKey(candidate)
+          if (usedConcepts.has(concept))
+            continue
+          const bare = stripPrefix(candidate)
+          if (hubSet.has(bare)) {
+            chosen = candidate
+            break
+          }
+          // Prefer clean, short, single-concept icon names as category landmarks
+          const segments = bare.split('-').length
+          const score = segments * 10 + bare.length
+          if (score < bestScore) {
+            bestScore = score
+            chosen = candidate
+          }
+        }
+        if (chosen)
+          tryAdd(chosen, true)
+      }
+    }
+  }
+
+  // 2. Fill remaining slots with diverse recognizable hub candidates
+  if (picked.length < maxHubs) {
+    for (const candidate of DEFAULT_HUB_CANDIDATES) {
+      if (picked.length >= maxHubs)
+        break
+      tryAdd(candidate, true)
+    }
+  }
+
+  if (picked.length < maxHubs) {
+    const hubSet = new Set(DEFAULT_HUB_CANDIDATES)
+    const scanLimit = Math.min(pool.length, 600)
+    for (let i = 0; i < scanLimit && picked.length < maxHubs; i++) {
+      const bare = stripPrefix(pool[i])
+      if (hubSet.has(bare))
+        tryAdd(pool[i], true)
+    }
+  }
+
+  // 3. Evenly sample across the pool (distinct concepts first, then any remaining)
+  if (picked.length < maxHubs) {
+    const step = Math.max(1, Math.floor(pool.length / (maxHubs * 3)))
+    for (let i = 0; i < pool.length && picked.length < maxHubs; i += step)
+      tryAdd(pool[i], true)
+  }
+  if (picked.length < maxHubs) {
+    const step = Math.max(1, Math.floor(pool.length / maxHubs))
+    for (let i = 0; i < pool.length && picked.length < maxHubs; i += step)
+      tryAdd(pool[i], false)
+  }
+
+  return picked
+}
+
 /**
  * Select the most confident center icon(s) for the current browsing, search, or drawing state.
  * Returns multiple top matches (up to 6) for active text search or sketch drawing results,
- * and a single focal icon for direct selection or unfiltered browsing.
+ * diverse landmark hubs for an unselected collection overview (`overview: true`),
+ * and a single focal icon for direct selection.
  */
 export function pickCenterMatches(
   pool: readonly string[],
@@ -310,6 +521,9 @@ export function pickCenterMatches(
     isSketch?: boolean
     searchDriven?: boolean
     maxCenters?: number
+    /** When true and nothing is selected or searched, return diverse landmark hubs for an overview constellation. */
+    overview?: boolean
+    categories?: Record<string, string[]>
     /** Broader pool (e.g. full collection) allowed for explicit focus/current when showing related icons with search. */
     fallbackPool?: readonly string[]
   } = {},
@@ -350,6 +564,13 @@ export function pickCenterMatches(
 
   if (options.current && inAllowedPool(options.current))
     return [options.current]
+
+  if (options.overview) {
+    return pickCollectionHubs(pool, {
+      categories: options.categories,
+      maxHubs: maxCenters,
+    })
+  }
 
   const single = pickDefaultGraphRoot(pool, {
     focus: options.focus,
@@ -452,6 +673,7 @@ interface NeighborQueryContext {
   cacheMap: Map<string, RelatedIconDetail[]> | null
   hasAliases: boolean
   visualBudget: { remaining: number }
+  deadline: number
 }
 
 function queryNodeNeighbors(
@@ -469,6 +691,7 @@ function queryNodeNeighbors(
     cacheMap,
     hasAliases,
     visualBudget,
+    deadline,
   } = ctx
 
   const wantsVisual = Boolean(effectiveSketch && relationMode !== 'semantic')
@@ -490,27 +713,69 @@ function queryNodeNeighbors(
   let results: RelatedIconDetail[]
 
   if (relationMode === 'visual' && effectiveSketch) {
-    results = findRelatedIconsDetailed(effectiveSketch, sourceId, {
-      limit: fetchLimit,
-      minVisualScore: 0.44,
-      filterIds: sketchFilterIds,
+    results = queryVisualNeighborsCached(
+      effectiveSketch,
+      sourceId,
+      0.44,
+      fetchLimit,
+      sketchFilterIds,
       aliasIndex,
-      relationMode: 'visual',
-      skipVisualRescore: true,
-    })
+      visualBudget,
+      deadline,
+    )
   }
   else if (depth === 0 && effectiveSketch && relationMode === 'all') {
-    // Center node(s): single semantic + visual fusion pass (no secondary rescore)
-    visualBudget.remaining = Math.max(0, visualBudget.remaining - 1)
-    results = findRelatedIconsDetailed(effectiveSketch, sourceId, {
+    // Center node(s): fast semantic lookup + cached visual neighbors (avoids redundant full-index scans)
+    const semanticMatches = findRelatedIconsDetailed(effectiveSketch, sourceId, {
       limit: fetchLimit,
-      minVisualScore: 0.50,
       minNameScore: 0.42,
       filterIds: sketchFilterIds,
       aliasIndex,
-      relationMode: 'all',
-      skipVisualRescore: true,
+      relationMode: 'semantic',
     })
+    const visualMatches = queryVisualNeighborsCached(
+      effectiveSketch,
+      sourceId,
+      0.50,
+      fetchLimit,
+      sketchFilterIds,
+      aliasIndex,
+      visualBudget,
+      deadline,
+    )
+    if (visualMatches.length > 0) {
+      const byId = new Map<string, RelatedIconDetail>()
+      for (let i = 0; i < semanticMatches.length; i++)
+        byId.set(semanticMatches[i].id, semanticMatches[i])
+      for (let i = 0; i < visualMatches.length; i++) {
+        const v = visualMatches[i]
+        const existing = byId.get(v.id)
+        if (existing) {
+          const score = 0.68 * existing.semanticScore + 0.32 * v.visualScore
+          byId.set(v.id, {
+            id: v.id,
+            score,
+            semanticScore: existing.semanticScore,
+            visualScore: v.visualScore,
+            kind: existing.semanticScore >= 0.45 && v.visualScore >= 0.56
+              ? 'both'
+              : 'semantic',
+          })
+        }
+        else {
+          byId.set(v.id, {
+            ...v,
+            score: 0.58 * v.visualScore,
+          })
+        }
+      }
+      results = Array.from(byId.values())
+        .sort((a, b) => b.score - a.score)
+        .slice(0, fetchLimit)
+    }
+    else {
+      results = semanticMatches
+    }
   }
   else {
     // Fast semantic-first path via cached inverted NameIndex (sub-0.1ms per node)
@@ -529,20 +794,22 @@ function queryNodeNeighbors(
           minNameScore: depth === 0
             ? 0.40
             : 0.48,
+          filterIds: sketchFilterIds,
           aliasIndex,
         })
 
     // Only pay for a visual SketchIndex scan on deeper nodes when semantic results are sparse
-    if (wantsVisual && effectiveSketch && results.length < Math.min(limit, 3) && visualBudget.remaining > 0) {
-      visualBudget.remaining--
-      const visualMatches = findRelatedIconsDetailed(effectiveSketch, sourceId, {
-        limit: Math.max(limit * 2, 10),
-        minVisualScore: 0.56,
-        filterIds: sketchFilterIds,
+    if (wantsVisual && effectiveSketch && results.length < Math.min(limit, 3) && visualBudget.remaining > 0 && nowMs() <= deadline) {
+      const visualMatches = queryVisualNeighborsCached(
+        effectiveSketch,
+        sourceId,
+        0.56,
+        Math.max(limit * 2, 10),
+        sketchFilterIds,
         aliasIndex,
-        relationMode: 'visual',
-        skipVisualRescore: true,
-      })
+        visualBudget,
+        deadline,
+      )
       if (visualMatches.length > 0) {
         const seen = new Set(results.map(r => r.id))
         for (const v of visualMatches) {
@@ -719,8 +986,9 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
   const graphCacheMap = canCache
     ? getBuiltGraphCacheMap(cacheOwner)
     : null
+  const isOverview = Boolean(options.overview && rawRoots.length > 1)
   const graphCacheKey = graphCacheMap
-    ? `${relationMode}:${maxDepth}:${maxNodes}:${aliasIndex ? 1 : 0}:${rawRoots.join(',')}`
+    ? `${relationMode}:${maxDepth}:${maxNodes}:${aliasIndex ? 1 : 0}:${isOverview ? 1 : 0}:${rawRoots.join(',')}`
     : ''
   if (graphCacheMap) {
     const cachedGraph = graphCacheMap.get(graphCacheKey)
@@ -732,6 +1000,11 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
   const cacheMap = needsFilter
     ? null
     : getNeighborCacheMap(cacheOwner)
+
+  const timeBudgetMs = options.timeBudgetMs ?? DEFAULT_BUILD_TIME_BUDGET_MS
+  const deadline = Number.isFinite(timeBudgetMs)
+    ? nowMs() + timeBudgetMs
+    : Number.POSITIVE_INFINITY
 
   const queryCtx: NeighborQueryContext = {
     pool: effectivePool,
@@ -745,10 +1018,15 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
     cacheMap,
     hasAliases: Boolean(aliasIndex),
     visualBudget: {
-      remaining: rawRoots.length > 1
-        ? 14
-        : 12,
+      remaining: relationMode === 'visual'
+        ? (rawRoots.length > 1
+            ? 10
+            : 8)
+        : (rawRoots.length > 1
+            ? 8
+            : 6),
     },
+    deadline,
   }
 
   const rootSet = new Set(rawRoots)
@@ -765,7 +1043,7 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
       searchFilterIds.add(r)
     searchQueryCtx = {
       pool: topSearchPool,
-      namePool: topSearchPool,
+      namePool,
       effectiveSketch,
       sketchFilterIds: searchFilterIds,
       categories,
@@ -776,9 +1054,10 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
       hasAliases: Boolean(aliasIndex),
       visualBudget: {
         remaining: rawRoots.length > 1
-          ? 8
-          : 4,
+          ? 4
+          : 2,
       },
+      deadline,
     }
   }
 
@@ -789,6 +1068,7 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
   const searchHintSet = new Set(searchHintList)
 
   const nodeMap = new Map<string, IconGraphNode>()
+  const nodeCluster = new Map<string, number>()
   const edges: IconGraphEdge[] = []
   const seenEdges = new Set<string>()
   const crossLinkCount = new Map<string, number>()
@@ -814,19 +1094,28 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
       angle: 0,
     }
     nodeMap.set(id, node)
+    nodeCluster.set(id, i)
     rootNodes.push(node)
   }
 
   let frontier: IconGraphNode[] = rootNodes
+  let timedOut = false
 
   for (let depth = 0; depth < maxDepth; depth++) {
+    if (depth > 0 && nowMs() > deadline) {
+      timedOut = true
+      break
+    }
     const nextFrontier: IconGraphNode[] = []
     const baseBranchCap = LEVEL_BRANCH_CAPS[depth] ?? 2
-    // Distribute level-1 branch budget cleanly when multiple center matches share depth 0
+    // Distribute level-1 branch budget evenly when multiple center roots share depth 0
     const branchCap = depth === 0 && rootNodes.length > 1
-      ? Math.max(3, Math.ceil(16 / rootNodes.length))
+      ? Math.max(3, Math.ceil(18 / rootNodes.length))
       : baseBranchCap
-    const levelTotalCap = Math.min(maxNodes, (LEVEL_TOTAL_CAPS[depth + 1] ?? maxNodes) + (rootNodes.length - 1))
+    const baseLevelTotalCap = Math.min(maxNodes, (LEVEL_TOTAL_CAPS[depth + 1] ?? maxNodes) + (rootNodes.length - 1))
+    const levelTotalCap = depth === 0 && rootNodes.length > 1
+      ? Math.min(maxNodes, Math.max(baseLevelTotalCap, rootNodes.length * (1 + branchCap)))
+      : baseLevelTotalCap
 
     if (hasSearchPriority && depth > 0 && frontier.length > 1) {
       frontier.sort((a, b) => {
@@ -841,8 +1130,12 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
 
     for (let fIdx = 0; fIdx < frontier.length; fIdx++) {
       const parent = frontier[fIdx]
-      if (nodeMap.size >= levelTotalCap && depth > 0)
+      if (depth > 0 && nodeMap.size >= levelTotalCap)
         break
+      if (depth > 0 && nowMs() > deadline) {
+        timedOut = true
+        break
+      }
 
       let neighbors = queryNodeNeighbors(queryCtx, parent.id, branchCap, depth)
 
@@ -996,6 +1289,7 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
           angle: 0,
         }
         nodeMap.set(child.id, child)
+        nodeCluster.set(child.id, nodeCluster.get(parent.id) ?? 0)
         nextFrontier.push(child)
         addedForParent++
 
@@ -1015,13 +1309,35 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
       }
     }
 
-    frontier = nextFrontier
+    // Interleave multi-root frontier round-robin by cluster so all sectors expand evenly around 360deg
+    if (rootNodes.length > 1 && nextFrontier.length > 1) {
+      const buckets: IconGraphNode[][] = Array.from({ length: rootNodes.length }, () => [])
+      for (let i = 0; i < nextFrontier.length; i++) {
+        const node = nextFrontier[i]
+        buckets[nodeCluster.get(node.id) ?? 0].push(node)
+      }
+      const interleaved: IconGraphNode[] = []
+      let more = true
+      for (let idx = 0; more; idx++) {
+        more = false
+        for (let c = 0; c < buckets.length; c++) {
+          if (idx < buckets[c].length) {
+            interleaved.push(buckets[c][idx])
+            more = true
+          }
+        }
+      }
+      frontier = interleaved
+    }
+    else {
+      frontier = nextFrontier
+    }
     if (!frontier.length || nodeMap.size >= maxNodes)
       break
   }
 
   const nodes = Array.from(nodeMap.values())
-  layoutIconGraph(nodes, edges, maxDepth)
+  layoutIconGraph(nodes, edges, maxDepth, isOverview)
 
   let worldRadius = RING_RADII[Math.min(maxDepth, RING_RADII.length - 1)]
   for (let i = 0; i < nodes.length; i++) {
@@ -1037,8 +1353,9 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
     edges,
     maxDepth,
     worldRadius,
+    isOverview,
   }
-  if (graphCacheMap && graphCacheKey)
+  if (graphCacheMap && graphCacheKey && !timedOut)
     graphCacheMap.set(graphCacheKey, built)
   return built
 }
@@ -1104,6 +1421,11 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
     ? null
     : getNeighborCacheMap(cacheOwner)
 
+  const timeBudgetMs = options.timeBudgetMs ?? DEFAULT_EXPAND_TIME_BUDGET_MS
+  const deadline = Number.isFinite(timeBudgetMs)
+    ? nowMs() + timeBudgetMs
+    : Number.POSITIVE_INFINITY
+
   const queryCtx: NeighborQueryContext = {
     pool: effectivePool,
     namePool,
@@ -1116,6 +1438,7 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
     cacheMap,
     hasAliases: Boolean(aliasIndex),
     visualBudget: { remaining: 2 },
+    deadline,
   }
 
   const addedNodes: IconGraphNode[] = []
@@ -1124,7 +1447,7 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
 
   for (let fIdx = 0; fIdx < frontierIds.length; fIdx++) {
     const frontierId = frontierIds[fIdx]
-    if (totalCount >= maxTotalNodes)
+    if (totalCount >= maxTotalNodes || (fIdx > 0 && nowMs() > deadline))
       break
     if (expandedIds.has(frontierId))
       continue
@@ -1347,6 +1670,7 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
       edges: nextEdges,
       maxDepth,
       worldRadius,
+      isOverview: graph.isOverview,
     },
     addedNodes,
     addedEdges,
@@ -1441,6 +1765,7 @@ export function pruneDistantGraphNodes(options: PruneGraphOptions): PruneGraphRe
       edges: nextEdges,
       maxDepth,
       worldRadius,
+      isOverview: graph.isOverview,
     },
     removedCount: removedIds.size,
   }
@@ -1454,6 +1779,7 @@ export function layoutIconGraph(
   nodes: IconGraphNode[],
   edges: IconGraphEdge[],
   _maxDepth: number,
+  overviewRing = false,
 ): void {
   if (!nodes.length)
     return
@@ -1490,6 +1816,18 @@ export function layoutIconGraph(
     roots[1].worldX = 46
     roots[1].worldY = 0
     roots[1].angle = 0
+  }
+  else if (overviewRing) {
+    // Open symmetrical ring with no single "selected" icon at the origin
+    const ringR = rootCount <= 3
+      ? 64
+      : 96
+    for (let i = 0; i < rootCount; i++) {
+      const a = -Math.PI * 0.5 + (i * Math.PI * 2) / rootCount
+      roots[i].worldX = Math.cos(a) * ringR
+      roots[i].worldY = Math.sin(a) * ringR
+      roots[i].angle = a
+    }
   }
   else if (rootCount === 3) {
     const r = 54
@@ -1597,7 +1935,14 @@ export function layoutIconGraph(
   if (rootCount === 1) {
     placeSubtree(roots[0], -Math.PI * 0.62, Math.PI * 1.38)
   }
-  else if (rootCount >= 4) {
+  else if (overviewRing || rootCount < 4) {
+    const span = (Math.PI * 2) / rootCount
+    for (let i = 0; i < rootCount; i++) {
+      const root = roots[i]
+      placeSubtree(root, root.angle - span * 0.46, root.angle + span * 0.46)
+    }
+  }
+  else {
     // Keep outer-ring center peers evenly spaced; fan each peer's subtree around its own angle
     const ringCount = rootCount - 1
     const peerSpan = (Math.PI * 2) / ringCount
@@ -1607,13 +1952,6 @@ export function layoutIconGraph(
     }
     // Primary root's own children weave cleanly around the full circle
     placeSubtree(roots[0], -Math.PI * 0.5 + peerSpan * 0.5, Math.PI * 1.5 + peerSpan * 0.5)
-  }
-  else {
-    const span = (Math.PI * 2) / rootCount
-    for (let i = 0; i < rootCount; i++) {
-      const root = roots[i]
-      placeSubtree(root, root.angle - span * 0.48, root.angle + span * 0.48)
-    }
   }
 
   // O(N) spatial-hashed force relaxation (14 iterations + 4 overlap passes)

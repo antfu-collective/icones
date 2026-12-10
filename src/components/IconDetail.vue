@@ -15,6 +15,9 @@ import { cleanupQuery } from '../utils/query'
 const props = defineProps<{
   icon: string
   showCollection: boolean
+  mode?: DetailMode
+  placeholder?: boolean
+  disableArrowNav?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -60,14 +63,14 @@ function isTyping(e: KeyboardEvent) {
 }
 
 onKeyStroke('ArrowLeft', (e) => {
-  if (!props.icon || showHelp.value || isTyping(e) || e.ctrlKey || e.metaKey || e.altKey)
+  if (!props.icon || props.disableArrowNav || showHelp.value || isTyping(e) || e.ctrlKey || e.metaKey || e.altKey)
     return
   emit('prev')
   e.preventDefault()
 })
 
 onKeyStroke('ArrowRight', (e) => {
-  if (!props.icon || showHelp.value || isTyping(e) || e.ctrlKey || e.metaKey || e.altKey)
+  if (!props.icon || props.disableArrowNav || showHelp.value || isTyping(e) || e.ctrlKey || e.metaKey || e.altKey)
     return
   emit('next')
   e.preventDefault()
@@ -171,7 +174,8 @@ const options = computed(() => {
   const set = collection.value
   return {
     open: Boolean(icon),
-    mode: detailMode.value,
+    placeholder: Boolean(props.placeholder),
+    mode: props.mode ?? detailMode.value,
     direction: detailDirection.value,
     icon,
     name: icon

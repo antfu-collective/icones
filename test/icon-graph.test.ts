@@ -10,6 +10,7 @@ import {
   expandIconGraphFromNodes,
   isGraphViewSupported,
   pickCenterMatches,
+  pickCollectionHubs,
   pickDefaultGraphRoot,
   projectFisheye,
   pruneDistantGraphNodes,
@@ -121,6 +122,39 @@ describe('pickCenterMatches', () => {
       search: 'zzz',
       fallbackPool: pool,
     })).toEqual([])
+  })
+
+  it('picks diverse collection overview hubs across categories or concepts when overview is true', () => {
+    const hubs = pickCollectionHubs(
+      [
+        'home',
+        'house',
+        'arrow-right',
+        'arrow-left',
+        'star',
+        'mail',
+        'user',
+        'settings',
+        'folder',
+      ],
+      {
+        categories: {
+          Navigation: ['arrow-right', 'arrow-left'],
+          Home: ['home', 'house'],
+          Social: ['user', 'star'],
+          Communication: ['mail'],
+          System: ['settings', 'folder'],
+        },
+        maxHubs: 5,
+      },
+    )
+    expect(hubs.length).toBe(5)
+    // Should not pick both `home` and `house` or both `arrow-right` and `arrow-left`
+    expect(hubs.includes('home') && hubs.includes('house')).toBe(false)
+    expect(hubs.includes('arrow-right') && hubs.includes('arrow-left')).toBe(false)
+
+    const overviewCenters = pickCenterMatches(pool, { overview: true, maxCenters: 4 })
+    expect(overviewCenters.length).toBe(4)
   })
 })
 
@@ -301,6 +335,30 @@ describe('buildIconRelationGraph', () => {
       expect(dist).toBeGreaterThan(40)
       expect(dist).toBeLessThan(120)
     }
+
+    // In overview mode, all depth-0 hubs sit on an open symmetrical ring with no fake root at origin
+    const overviewGraph = buildIconRelationGraph({
+      rootId: 'home',
+      rootIds: [
+        'home',
+        'arrow-right',
+        'star',
+        'tent',
+      ],
+      overview: true,
+      pool,
+      sketchIndex,
+      aliasIndex: realAliasIndex,
+      maxDepth: 2,
+    })
+    expect(overviewGraph.isOverview).toBe(true)
+    const overviewRoots = overviewGraph.nodes.filter(n => n.depth === 0)
+    expect(overviewRoots.length).toBe(4)
+    for (const hub of overviewRoots) {
+      const dist = Math.hypot(hub.worldX, hub.worldY)
+      expect(dist).toBeGreaterThan(70)
+      expect(dist).toBeLessThan(120)
+    }
   })
 
   it('supports semantic-only and visual-only relation modes', () => {
@@ -323,6 +381,19 @@ describe('buildIconRelationGraph', () => {
     })
     for (const edge of semanticGraph.edges)
       expect(edge.kind).toBe('semantic')
+
+    // Visual mode completes cleanly with strict budget/deadline without hanging
+    const visualGraph = buildIconRelationGraph({
+      rootId: 'tent',
+      pool,
+      sketchIndex,
+      aliasIndex: realAliasIndex,
+      relationMode: 'visual',
+      maxDepth: 4,
+      timeBudgetMs: 50,
+    })
+    expect(visualGraph.rootId).toBe('tent')
+    expect(visualGraph.nodes.some(n => n.id === 'triangle')).toBe(true)
   })
 
   it('expands outward from frontier nodes while keeping existing node positions fixed', () => {
