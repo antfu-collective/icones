@@ -1,6 +1,6 @@
 import type { CollectionInfo } from '../src/data'
 import { describe, expect, it } from 'vitest'
-import { getCollectionLicenseId, resolveLicenseUrl } from '../src/utils/collection-license'
+import { getCollectionLicenseId, getLicenseGroup, resolveLicenseUrl, UNKNOWN_LICENSE } from '../src/utils/collection-license'
 import { getLicenseComment } from '../src/utils/svg/loader'
 
 const collections = [
@@ -57,5 +57,28 @@ describe('collection licenses', () => {
   it('groups differently titled licenses by SPDX ID', () => {
     expect(getCollectionLicenseId({ title: 'CC0', spdx: 'CC0-1.0' }))
       .toBe(getCollectionLicenseId({ title: 'CC0 1.0', spdx: 'CC0-1.0' }))
+  })
+
+  it('classifies licenses by usage group', () => {
+    expect(getLicenseGroup('MIT')).toBe('permissive')
+    expect(getLicenseGroup('Apache-2.0')).toBe('permissive')
+    expect(getLicenseGroup('ISC')).toBe('permissive')
+    expect(getLicenseGroup('BSD-3-Clause')).toBe('permissive')
+    expect(getLicenseGroup('CC0-1.0')).toBe('permissive')
+    expect(getLicenseGroup('Unlicense')).toBe('permissive')
+
+    expect(getLicenseGroup('CC-BY-4.0')).toBe('attribution')
+    expect(getLicenseGroup('CC-BY-3.0')).toBe('attribution')
+    expect(getLicenseGroup('OFL-1.1')).toBe('attribution')
+
+    expect(getLicenseGroup('GPL-3.0-or-later')).toBe('copyleft')
+    expect(getLicenseGroup('MPL-2.0')).toBe('copyleft')
+    expect(getLicenseGroup('CC-BY-SA-4.0')).toBe('copyleft')
+
+    expect(getLicenseGroup('CC-BY-NC-4.0')).toBe('non-commercial')
+    expect(getLicenseGroup('CC-BY-NC-SA-4.0')).toBe('non-commercial')
+
+    expect(getLicenseGroup(UNKNOWN_LICENSE)).toBe('other')
+    expect(getLicenseGroup('Custom-License')).toBe('other')
   })
 })

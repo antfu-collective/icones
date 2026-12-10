@@ -559,4 +559,40 @@ describe('automatic caching of favorited collections', () => {
     expect(data.isCached('carbon')).toBe(false)
     expect(clearCollectionsMock).toHaveBeenCalledTimes(1)
   })
+
+  it('resets preferences to defaults while keeping favorites and bag intact', async () => {
+    const storage = await import('../src/store/localstorage')
+
+    storage.iconSize.value = 64
+    storage.listType.value = 'list'
+    storage.detailMode.value = 'dock'
+    storage.detailDirection.value = 'right'
+    storage.useCollectionIcons.value = false
+    storage.autoCacheFavorites.value = false
+    storage.preferFullCollectionCache.value = true
+    storage.sketchAlgorithm.value = 'hog'
+    storage.savedLicenseIds.value = ['MIT']
+    storage.excludedCollectionIds.value = ['lucide']
+    storage.showDeprecated.value = true
+    storage.favoritedCollectionIds.value = ['lucide']
+    storage.bags.value = ['lucide:home']
+
+    storage.resetSettings()
+
+    expect(storage.iconSize.value).toBe(storage.ICON_SIZE_DEFAULT)
+    expect(storage.listType.value).toBe('grid')
+    expect(storage.detailMode.value).toBe('modal')
+    expect(storage.detailDirection.value).toBe('bottom')
+    expect(storage.useCollectionIcons.value).toBe(true)
+    expect(storage.autoCacheFavorites.value).toBe(true)
+    expect(storage.preferFullCollectionCache.value).toBe(false)
+    expect(storage.sketchAlgorithm.value).toBe('hybrid')
+    expect(storage.savedLicenseIds.value).toBeNull()
+    expect(storage.excludedCollectionIds.value).toEqual([])
+    expect(storage.showDeprecated.value).toBe(false)
+    expect(storage.excludedCategories.value).toEqual([...storage.DEFAULT_EXCLUDED_CATEGORIES])
+    // Favorites and bag are preserved
+    expect(storage.favoritedCollectionIds.value).toEqual(['lucide'])
+    expect(storage.bags.value).toEqual(['lucide:home'])
+  })
 })
