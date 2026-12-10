@@ -1,14 +1,20 @@
 <script setup lang="ts">
 // The icons of the icon set's page, for the `icons` outlet of `collectionView`
 import type { SketchIndex } from 'sketch-svg-match'
-import { matchById } from 'sketch-svg-match'
 import { IconSetKey } from '../hooks'
 import { activeMode, bags, iconSize, listType, sketchAlgorithm } from '../store'
+import {
+  ensureAliasIndex,
+  findRelatedIconsInIndex,
+  getCachedAliasIndex,
+  matchRelatedByName,
+} from '../utils/related-icons'
 import { getCollectionSketchIndex } from '../utils/sketch-search'
 
-const RELATED_LIMIT = 12
-const RELATED_MIN_SCORE = 0.65
+const RELATED_LIMIT = 20
+const RELATED_MIN_VISUAL_SCORE = 0.65
 const HOVER_LOAD_DELAY = 120
+const MULTI_COLLECTION_NAME_POOL_LIMIT = 2000
 
 const { icons, max, namespace, search, current, sketchWrap, select, loadMore } = inject(IconSetKey)!
 
@@ -24,8 +30,10 @@ const singleCollectionId = computed(() => namespace.value.endsWith(':')
 
 const selectedIconName = computed(() => {
   const icon = current.value
-  if (!icon || !singleCollectionId.value)
+  if (!icon)
     return null
+  if (!singleCollectionId.value)
+    return icon
   return icon.startsWith(namespace.value)
     ? icon.slice(namespace.value.length)
     : null
@@ -36,41 +44,97 @@ const focusIcon = computed(() => hoveredIcon.value ?? selectedIconName.value)
 const relatedIcons = shallowRef<string[]>([])
 const collectionIndex = shallowRef<SketchIndex | null>(null)
 const relatedCache = new Map<string, string[]>()
+let cachedFilterIconsRef: readonly string[] | null = null
+let cachedFilterSet: ReadonlySet<string> | undefined
 let hoverTimer: ReturnType<typeof setTimeout> | undefined
 let loadSeq = 0
 
+function getVisibleFilterIds(index: SketchIndex): ReadonlySet<string> | undefined {
+  const list = icons.value
+  if (list.length >= index.ids.length)
+    return undefined
+  if (cachedFilterIconsRef !== list) {
+    cachedFilterIconsRef = list
+    cachedFilterSet = new Set(list)
+  }
+  return cachedFilterSet
+}
+
 function computeRelated(iconName: string, index: SketchIndex): string[] {
-  const key = `${singleCollectionId.value}:${sketchAlgorithm.value}:${iconName}`
+  const filterIds = getVisibleFilterIds(index)
+  const hasAliases = getCachedAliasIndex() !== null
+    ? 1
+    : 0
+  const key = `${singleCollectionId.value}:${sketchAlgorithm.value}:${hasAliases}:${filterIds ? 1 : 0}:${iconName}`
   const cached = relatedCache.get(key)
   if (cached)
     return cached
-  const ids = matchById(index, iconName, {
+  const ids = findRelatedIconsInIndex(index, iconName, {
     limit: RELATED_LIMIT,
-    minScore: RELATED_MIN_SCORE,
+    minVisualScore: RELATED_MIN_VISUAL_SCORE,
+    filterIds,
   }).map(m => m.id)
   relatedCache.set(key, ids)
   return ids
 }
 
+function computeNameOnlyRelated(iconName: string): string[] {
+  const list = icons.value
+  if (!list.length)
+    return []
+  const pool = singleCollectionId.value
+    ? list
+    : list.slice(0, Math.min(max.value, MULTI_COLLECTION_NAME_POOL_LIMIT))
+  return matchRelatedByName(pool, iconName, {
+    limit: RELATED_LIMIT,
+  }).map(m => m.id)
+}
+
+function refreshWithAliases(iconName: string, colId: string, seq: number) {
+  if (getCachedAliasIndex())
+    return
+  void ensureAliasIndex().then((aliasIdx) => {
+    if (!aliasIdx || seq !== loadSeq || singleCollectionId.value !== colId || focusIcon.value !== iconName)
+      return
+    relatedCache.clear()
+    relatedIcons.value = collectionIndex.value && colId
+      ? computeRelated(iconName, collectionIndex.value)
+      : computeNameOnlyRelated(iconName)
+  })
+}
+
 function resolveRelated(iconName: string | null, immediate: boolean) {
   clearTimeout(hoverTimer)
 
-  const colId = singleCollectionId.value
-  if (!iconName || !colId) {
+  if (!iconName) {
     if (relatedIcons.value.length)
       relatedIcons.value = []
+    return
+  }
+
+  const colId = singleCollectionId.value
+  if (!colId) {
+    relatedIcons.value = computeNameOnlyRelated(iconName)
+    refreshWithAliases(iconName, colId, loadSeq)
     return
   }
 
   // Fast path: index is already ready in memory -> highlight immediately
   if (collectionIndex.value) {
     relatedIcons.value = computeRelated(iconName, collectionIndex.value)
+    refreshWithAliases(iconName, colId, loadSeq)
     return
   }
 
   const load = async (seq: number) => {
+    if (focusIcon.value === iconName && !collectionIndex.value)
+      relatedIcons.value = computeNameOnlyRelated(iconName)
+
     try {
-      const idx = await getCollectionSketchIndex(colId, sketchAlgorithm.value, false)
+      const [idx] = await Promise.all([
+        getCollectionSketchIndex(colId, sketchAlgorithm.value, false),
+        ensureAliasIndex(),
+      ])
       if (seq !== loadSeq || singleCollectionId.value !== colId)
         return
       collectionIndex.value = idx
@@ -78,7 +142,7 @@ function resolveRelated(iconName: string | null, immediate: boolean) {
         relatedIcons.value = computeRelated(iconName, idx)
     }
     catch {
-      // Ignore fetch/index failures
+      // Ignore fetch/index failures; name-only highlights remain active
     }
   }
 
@@ -110,8 +174,18 @@ watch([singleCollectionId, sketchAlgorithm], () => {
   relatedIcons.value = []
   collectionIndex.value = null
   relatedCache.clear()
+  cachedFilterIconsRef = null
+  cachedFilterSet = undefined
   if (selectedIconName.value)
     resolveRelated(selectedIconName.value, true)
+})
+
+watch(icons, () => {
+  relatedCache.clear()
+  cachedFilterIconsRef = null
+  cachedFilterSet = undefined
+  if (focusIcon.value)
+    resolveRelated(focusIcon.value, focusIcon.value === selectedIconName.value)
 })
 
 watch(namespace, () => {
