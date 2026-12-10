@@ -22,6 +22,7 @@ declare module 'vue' {
     HomeCollections: typeof import('./components/HomeCollections.vue')['default']
     Icon: typeof import('./components/Icon.vue')['default']
     IconDetail: typeof import('./components/IconDetail.vue')['default']
+    IconFisheyeGraph: typeof import('./components/IconFisheyeGraph.vue')['default']
     IconGrid: typeof import('./components/IconGrid.vue')['default']
     Icons: typeof import('./components/Icons.vue')['default']
     IconSet: typeof import('./components/IconSet.vue')['default']

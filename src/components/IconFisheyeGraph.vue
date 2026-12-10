@@ -1,0 +1,1831 @@
+<script setup lang="ts">
+import type { SketchIndex } from 'sketch-svg-match'
+import type { Directive } from 'vue'
+import type {
+  GraphCamera,
+  GraphViewport,
+  IconGraphData,
+  IconGraphNode,
+  RelationMode,
+} from '../utils/icon-graph'
+import { IconSetKey } from '../hooks'
+import { activeMode, bags, iconSize, sketchAlgorithm } from '../store'
+import {
+  buildFisheyeDomeGrid,
+  buildIconRelationGraph,
+  pickDefaultGraphRoot,
+  projectFisheye,
+  sampleFisheyeEdgePath,
+} from '../utils/icon-graph'
+import {
+  acquireIconSvg,
+  releaseIconSvg,
+  requestIconLoad,
+} from '../utils/icon-render'
+import { ensureAliasIndex, getCachedAliasIndex } from '../utils/related-icons'
+import { getCollectionSketchIndex } from '../utils/sketch-search'
+
+interface AnimNode {
+  x: number
+  y: number
+  tx: number
+  ty: number
+  alpha: number
+}
+
+interface TrailItem {
+  id: string
+  label: string
+}
+
+const MAX_TRAIL = 6
+const DEFAULT_DISTORTION = 2.2
+const DRAG_THRESHOLD_PX = 5
+const ZOOM_MIN = 0.55
+const ZOOM_MAX = 1.85
+
+const {
+  icons,
+  namespace,
+  search,
+  current,
+  collectionCategories,
+  graphFocus,
+  detailDocked,
+  sketchMatches,
+  select,
+  inspectIcon,
+} = inject(IconSetKey)!
+
+const stageRef = ref<HTMLElement>()
+const domeRingsRef = ref<SVGGElement>()
+const domeMeridiansRef = ref<SVGGElement>()
+
+const singleCollectionId = computed(() => namespace.value.endsWith(':')
+  ? namespace.value.slice(0, -1)
+  : '')
+
+const relationMode = ref<RelationMode>('all')
+const maxDepth = ref(3)
+const distortion = ref(DEFAULT_DISTORTION)
+const hoveredId = ref<string | null>(null)
+const trail = ref<TrailItem[]>([])
+const isDragging = ref(false)
+const zoomPercent = ref(100)
+const aliasReady = ref(getCachedAliasIndex() !== null)
+const visualLoading = ref(false)
+const collectionIndex = shallowRef<SketchIndex | null>(null)
+const searchDriven = ref(false)
+const prefersReducedMotion = usePreferredReducedMotion()
+
+const viewport = ref<GraphViewport>({ width: 960, height: 640 })
+const topInset = ref(0)
+
+// Non-reactive animation state driven inside rAF for 60fps smooth transforms
+const animNodes = new Map<string, AnimNode>()
+const nodeElMap = new Map<string, HTMLElement>()
+const edgePathMap = new Map<string, SVGPathElement>()
+const edgeArrowMap = new Map<string, SVGPathElement>()
+
+const camera: GraphCamera = { x: 0, y: 0, zoom: 1 }
+const targetCamera: GraphCamera = { x: 0, y: 0, zoom: 1 }
+let currentDistortion = DEFAULT_DISTORTION
+let velX = 0
+let velY = 0
+let rafId: number | undefined
+let loadSeq = 0
+let suppressClickUntil = 0
+
+function stripNs(fullId: string): string {
+  const ns = namespace.value
+  if (!ns)
+    return fullId
+  return fullId.startsWith(ns)
+    ? fullId.slice(ns.length)
+    : ''
+}
+
+function toFullId(nodeId: string): string {
+  return namespace.value + nodeId
+}
+
+function shortLabel(nodeId: string): string {
+  const colon = nodeId.indexOf(':')
+  return colon >= 0
+    ? nodeId.slice(colon + 1)
+    : nodeId
+}
+
+const bagSet = computed(() => new Set(bags.value))
+
+const focusNodeName = computed(() => {
+  if (!graphFocus.value)
+    return null
+  return stripNs(graphFocus.value) || null
+})
+
+const currentNodeName = computed(() => {
+  if (!current.value)
+    return null
+  return stripNs(current.value) || null
+})
+
+const hasActiveQuery = computed(() => Boolean(search.value.trim() || sketchMatches.value !== null))
+
+const activeRoot = computed<string | null>(() => {
+  const pool = icons.value
+  if (!pool.length)
+    return null
+  if (searchDriven.value && hasActiveQuery.value && !focusNodeName.value)
+    return pool[0]
+  return pickDefaultGraphRoot(pool, {
+    focus: focusNodeName.value,
+    current: currentNodeName.value,
+    search: search.value,
+  })
+})
+
+const hasVisualIndex = computed(() => Boolean(singleCollectionId.value && collectionIndex.value))
+
+const effectiveRelationMode = computed<RelationMode>(() => {
+  if (relationMode.value === 'visual' && !hasVisualIndex.value)
+    return 'all'
+  return relationMode.value
+})
+
+const graph = computed<IconGraphData>(() => {
+  // Re-evaluate once aliases load
+  void aliasReady.value
+  const root = activeRoot.value
+  const pool = icons.value
+  if (!root || !pool.length) {
+    return {
+      rootId: '',
+      nodes: [],
+      edges: [],
+      maxDepth: maxDepth.value,
+      worldRadius: 540,
+    }
+  }
+
+  return buildIconRelationGraph({
+    rootId: root,
+    pool,
+    sketchIndex: singleCollectionId.value ? collectionIndex.value : null,
+    categories: collectionCategories.value,
+    searchHints: hasActiveQuery.value
+      ? pool.slice(0, 12)
+      : undefined,
+    relationMode: effectiveRelationMode.value,
+    maxDepth: maxDepth.value,
+    aliasIndex: getCachedAliasIndex(),
+  })
+})
+
+const nodeById = computed(() => {
+  const map = new Map<string, IconGraphNode>()
+  for (const node of graph.value.nodes)
+    map.set(node.id, node)
+  return map
+})
+
+const adjacency = computed(() => {
+  const map = new Map<string, Set<string>>()
+  for (const edge of graph.value.edges) {
+    let a = map.get(edge.source)
+    if (!a) {
+      a = new Set()
+      map.set(edge.source, a)
+    }
+    a.add(edge.target)
+    let b = map.get(edge.target)
+    if (!b) {
+      b = new Set()
+      map.set(edge.target, b)
+    }
+    b.add(edge.source)
+  }
+  return map
+})
+
+const hoveredNode = computed(() => hoveredId.value
+  ? nodeById.value.get(hoveredId.value) ?? null
+  : null)
+
+const rootNode = computed(() => graph.value.rootId
+  ? nodeById.value.get(graph.value.rootId) ?? null
+  : null)
+
+const relationStats = computed(() => {
+  let semantic = 0
+  let visual = 0
+  let both = 0
+  for (const edge of graph.value.edges) {
+    if (edge.kind === 'both')
+      both++
+    else if (edge.kind === 'visual')
+      visual++
+    else
+      semantic++
+  }
+  return { semantic, visual, both }
+})
+
+const baseIconPx = computed(() => Math.max(20, Math.min(34, Math.round(iconSize.value * 0.92))))
+
+function pushTrail(nodeId: string) {
+  if (!nodeId)
+    return
+  const label = shortLabel(nodeId)
+  const existingIdx = trail.value.findIndex(item => item.id === nodeId)
+  if (existingIdx >= 0) {
+    trail.value = trail.value.slice(0, existingIdx + 1)
+    return
+  }
+  trail.value = [
+    ...trail.value,
+    { id: nodeId, label },
+  ].slice(-MAX_TRAIL)
+}
+
+function clampCamera(cam: GraphCamera) {
+  const limit = Math.max(420, graph.value.worldRadius * 1.05)
+  cam.x = Math.max(-limit, Math.min(limit, cam.x))
+  cam.y = Math.max(-limit, Math.min(limit, cam.y))
+  cam.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, cam.zoom))
+}
+
+function recenterCamera(resetZoom = false) {
+  velX = 0
+  velY = 0
+  targetCamera.x = 0
+  targetCamera.y = 0
+  if (resetZoom) {
+    targetCamera.zoom = 1
+    zoomPercent.value = 100
+  }
+  scheduleFrame()
+}
+
+function adjustZoom(factor: number) {
+  targetCamera.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, targetCamera.zoom * factor))
+  zoomPercent.value = Math.round(targetCamera.zoom * 100)
+  scheduleFrame()
+}
+
+function navigateToNode(nodeId: string) {
+  if (!nodeId)
+    return
+  const fullId = toFullId(nodeId)
+  searchDriven.value = false
+  hoveredId.value = null
+  pushTrail(nodeId)
+  graphFocus.value = fullId
+  if (detailDocked.value)
+    inspectIcon(fullId)
+  recenterCamera(false)
+}
+
+function stepBackTrail() {
+  if (trail.value.length < 2)
+    return
+  const prev = trail.value[trail.value.length - 2]
+  if (prev)
+    navigateToNode(prev.id)
+}
+
+function onNodeClick(node: IconGraphNode, event: MouseEvent) {
+  if (performance.now() < suppressClickUntil)
+    return
+  const fullId = toFullId(node.id)
+  if (event.shiftKey || activeMode.value === 'select' || activeMode.value === 'copy') {
+    select(fullId, event)
+    return
+  }
+  if (node.depth === 0) {
+    inspectIcon(fullId)
+    return
+  }
+  navigateToNode(node.id)
+}
+
+function onNodeDoubleClick(node: IconGraphNode) {
+  const fullId = toFullId(node.id)
+  if (node.depth > 0)
+    navigateToNode(node.id)
+  inspectIcon(fullId)
+}
+
+function onStageDoubleClick(event: MouseEvent) {
+  if ((event.target as HTMLElement)?.closest('[data-graph-node], [data-graph-hud]'))
+    return
+  recenterCamera(true)
+}
+
+// --- Icon SVG pooling directive (reuses Icônes' fast SVG cache) ---
+interface IconSlotBinding {
+  name: string
+  svg: SVGSVGElement | null
+  cancel: (() => void) | null
+}
+const slotBindings = new WeakMap<HTMLElement, IconSlotBinding>()
+
+function mountSlotIcon(el: HTMLElement, fullId: string) {
+  const prev = slotBindings.get(el)
+  if (prev?.name === fullId)
+    return
+  unmountSlotIcon(el)
+  const binding: IconSlotBinding = { name: fullId, svg: null, cancel: null }
+  slotBindings.set(el, binding)
+
+  const syncSvg = acquireIconSvg(fullId)
+  if (syncSvg) {
+    binding.svg = syncSvg
+    el.replaceChildren(syncSvg)
+    return
+  }
+
+  el.replaceChildren()
+  binding.cancel = requestIconLoad(fullId, (compiled) => {
+    if (!el.isConnected || slotBindings.get(el) !== binding)
+      return
+    const loadedSvg = acquireIconSvg(fullId, compiled)
+    if (loadedSvg) {
+      binding.svg = loadedSvg
+      el.replaceChildren(loadedSvg)
+    }
+  })
+}
+
+function unmountSlotIcon(el: HTMLElement) {
+  const binding = slotBindings.get(el)
+  if (!binding)
+    return
+  binding.cancel?.()
+  if (binding.svg) {
+    binding.svg.remove()
+    releaseIconSvg(binding.name, binding.svg)
+  }
+  slotBindings.delete(el)
+}
+
+const vGraphIcon: Directive<HTMLElement, string> = {
+  mounted: (el, binding) => mountSlotIcon(el, binding.value),
+  updated: (el, binding) => mountSlotIcon(el, binding.value),
+  beforeUnmount: el => unmountSlotIcon(el),
+}
+
+// --- Element ref registration ---
+function setNodeRef(id: string, el: unknown) {
+  if (el instanceof HTMLElement) {
+    nodeElMap.set(id, el)
+    scheduleFrame()
+  }
+  else {
+    nodeElMap.delete(id)
+  }
+}
+
+function setEdgePathRef(id: string, el: unknown) {
+  if (el instanceof SVGPathElement) {
+    edgePathMap.set(id, el)
+    scheduleFrame()
+  }
+  else {
+    edgePathMap.delete(id)
+  }
+}
+
+function setEdgeArrowRef(id: string, el: unknown) {
+  if (el instanceof SVGPathElement) {
+    edgeArrowMap.set(id, el)
+    scheduleFrame()
+  }
+  else {
+    edgeArrowMap.delete(id)
+  }
+}
+
+// --- Render & spring physics loop ---
+function effectiveViewport(): GraphViewport {
+  return {
+    width: viewport.value.width,
+    height: Math.max(260, viewport.value.height),
+  }
+}
+
+function lensViewportOffsetY(): number {
+  // Shift the fisheye center slightly below the desktop frosted top bar
+  return topInset.value * 0.42
+}
+
+function renderFrame(): boolean {
+  const vp = effectiveViewport()
+  const offsetY = lensViewportOffsetY()
+  const reduced = prefersReducedMotion.value === 'reduce'
+  const lerp = reduced ? 1 : 0.16
+  const camLerp = reduced
+    ? 1
+    : (isDragging.value ? 0.55 : 0.18)
+
+  let moving = false
+
+  // Apply inertia when released from drag
+  if (!isDragging.value && (Math.abs(velX) > 0.05 || Math.abs(velY) > 0.05)) {
+    targetCamera.x += velX
+    targetCamera.y += velY
+    clampCamera(targetCamera)
+    velX *= 0.89
+    velY *= 0.89
+    if (Math.abs(velX) <= 0.05)
+      velX = 0
+    if (Math.abs(velY) <= 0.05)
+      velY = 0
+    moving = true
+  }
+
+  // Smooth camera & distortion interpolation
+  const camDx = targetCamera.x - camera.x
+  const camDy = targetCamera.y - camera.y
+  const camDz = targetCamera.zoom - camera.zoom
+  const distDelta = distortion.value - currentDistortion
+
+  if (Math.abs(camDx) > 0.08 || Math.abs(camDy) > 0.08 || Math.abs(camDz) > 0.001 || Math.abs(distDelta) > 0.003) {
+    camera.x += camDx * camLerp
+    camera.y += camDy * camLerp
+    camera.zoom += camDz * camLerp
+    currentDistortion += distDelta * lerp
+    moving = true
+  }
+  else {
+    camera.x = targetCamera.x
+    camera.y = targetCamera.y
+    camera.zoom = targetCamera.zoom
+    currentDistortion = distortion.value
+  }
+
+  // Smooth node position & fade-in springs
+  for (const node of graph.value.nodes) {
+    const anim = animNodes.get(node.id)
+    if (!anim)
+      continue
+    const dx = anim.tx - anim.x
+    const dy = anim.ty - anim.y
+    const da = 1 - anim.alpha
+    if (Math.abs(dx) > 0.08 || Math.abs(dy) > 0.08 || Math.abs(da) > 0.01) {
+      anim.x += dx * lerp
+      anim.y += dy * lerp
+      anim.alpha += da * (reduced ? 1 : 0.18)
+      moving = true
+    }
+    else {
+      anim.x = anim.tx
+      anim.y = anim.ty
+      anim.alpha = 1
+    }
+  }
+
+  // Shift projected screen coordinates slightly downward to balance the floating top bar
+  const projectionViewport: GraphViewport = {
+    width: vp.width,
+    height: Math.max(260, vp.height - topInset.value * 0.35),
+  }
+
+  // Update subtle fisheye dome latitude/meridian backdrop
+  const dome = buildFisheyeDomeGrid(camera, projectionViewport, currentDistortion)
+  if (domeRingsRef.value) {
+    const children = domeRingsRef.value.children
+    for (let i = 0; i < dome.rings.length && i < children.length; i++)
+      children[i].setAttribute('d', dome.rings[i])
+  }
+  if (domeMeridiansRef.value) {
+    const children = domeMeridiansRef.value.children
+    for (let i = 0; i < dome.meridians.length && i < children.length; i++)
+      children[i].setAttribute('d', dome.meridians[i])
+  }
+
+  const activeHover = hoveredId.value
+  const hoveredNeighbors = activeHover
+    ? adjacency.value.get(activeHover)
+    : undefined
+
+  // Update geodesic curved edges
+  for (const edge of graph.value.edges) {
+    const pathEl = edgePathMap.get(edge.id)
+    const arrowEl = edgeArrowMap.get(edge.id)
+    const sAnim = animNodes.get(edge.source)
+    const tAnim = animNodes.get(edge.target)
+    if (!pathEl || !sAnim || !tAnim)
+      continue
+
+    const targetNode = nodeById.value.get(edge.target)
+    const targetRadius = targetNode?.depth === 0
+      ? 42
+      : targetNode?.depth === 1
+        ? 30
+        : 24
+
+    const geom = sampleFisheyeEdgePath(
+      sAnim.x,
+      sAnim.y,
+      tAnim.x,
+      tAnim.y,
+      camera,
+      projectionViewport,
+      currentDistortion,
+      7,
+      targetRadius,
+    )
+
+    if (!geom.visible) {
+      pathEl.setAttribute('d', '')
+      pathEl.style.opacity = '0'
+      if (arrowEl)
+        arrowEl.style.opacity = '0'
+      continue
+    }
+
+    const isHighlighted = Boolean(activeHover && (edge.source === activeHover || edge.target === activeHover))
+    const baseOpacity = edge.isCrossLink
+      ? 0.24
+      : edge.depth === 1
+        ? 0.68
+        : edge.depth === 2
+          ? 0.44
+          : 0.28
+    const focusFactor = activeHover
+      ? (isHighlighted ? 1.45 : 0.22)
+      : 1
+    const edgeAlpha = Math.min(1, geom.opacity * Math.min(sAnim.alpha, tAnim.alpha) * baseOpacity * focusFactor)
+
+    pathEl.setAttribute('d', geom.path)
+    pathEl.style.opacity = edgeAlpha.toFixed(3)
+    pathEl.toggleAttribute('data-highlighted', isHighlighted)
+
+    if (arrowEl) {
+      if (edge.isCrossLink) {
+        arrowEl.style.opacity = '0'
+      }
+      else {
+        arrowEl.setAttribute(
+          'transform',
+          `translate(${geom.tipX.toFixed(1)} ${geom.tipY.toFixed(1)}) rotate(${geom.tipAngle.toFixed(1)})`,
+        )
+        arrowEl.style.opacity = Math.min(1, edgeAlpha * 1.25).toFixed(3)
+        arrowEl.toggleAttribute('data-highlighted', isHighlighted)
+      }
+    }
+  }
+
+  // Update GPU-accelerated node transforms
+  for (const node of graph.value.nodes) {
+    const el = nodeElMap.get(node.id)
+    const anim = animNodes.get(node.id)
+    if (!el || !anim)
+      continue
+
+    const proj = projectFisheye(anim.x, anim.y, camera, projectionViewport, currentDistortion)
+    const screenX = proj.x
+    const screenY = proj.y + offsetY
+
+    if (!proj.visible) {
+      el.style.opacity = '0'
+      el.style.pointerEvents = 'none'
+      continue
+    }
+
+    const isHover = activeHover === node.id
+    const isConnected = Boolean(activeHover && hoveredNeighbors?.has(node.id))
+    const depthScaleBoost = node.depth === 0
+      ? 1.16
+      : node.depth === 1
+        ? 0.98
+        : node.depth === 2
+          ? 0.86
+          : 0.78
+    const hoverScale = isHover ? 1.12 : 1
+    const finalScale = Math.max(0.32, Math.min(1.65, proj.scale * depthScaleBoost * hoverScale))
+
+    const dimFactor = activeHover && !isHover && !isConnected
+      ? 0.42
+      : 1
+    const finalOpacity = Math.min(1, proj.opacity * anim.alpha * dimFactor)
+
+    const tiltX = isHover
+      ? proj.tiltX * 0.25
+      : proj.tiltX
+    const tiltY = isHover
+      ? proj.tiltY * 0.25
+      : proj.tiltY
+    const zIndex = isHover
+      ? 500
+      : node.depth === 0
+        ? 300
+        : Math.max(10, Math.round(200 - proj.radialDist * 140 - node.depth * 15))
+
+    el.style.transform = `translate3d(${screenX.toFixed(1)}px, ${screenY.toFixed(1)}px, 0) translate(-50%, -50%) perspective(900px) rotateX(${tiltX.toFixed(1)}deg) rotateY(${tiltY.toFixed(1)}deg) scale(${finalScale.toFixed(3)})`
+    el.style.opacity = finalOpacity.toFixed(3)
+    el.style.zIndex = String(zIndex)
+    el.style.pointerEvents = finalOpacity > 0.14
+      ? 'auto'
+      : 'none'
+    el.toggleAttribute('data-compact', finalScale < 0.64 && node.depth > 0 && !isHover)
+    el.toggleAttribute('data-connected', isConnected)
+    el.toggleAttribute('data-hovered', isHover)
+  }
+
+  return moving
+}
+
+function tick() {
+  rafId = undefined
+  const stillMoving = renderFrame()
+  if (stillMoving)
+    rafId = requestAnimationFrame(tick)
+}
+
+function scheduleFrame() {
+  if (rafId === undefined)
+    rafId = requestAnimationFrame(tick)
+}
+
+// --- Sync graph changes into spring targets ---
+watch(graph, (nextGraph, prevGraph) => {
+  const prevPositions = new Map<string, { x: number, y: number }>()
+  for (const [id, anim] of animNodes)
+    prevPositions.set(id, { x: anim.x, y: anim.y })
+
+  // If root shifted to an existing node, shift camera inversely so the world feels continuous!
+  if (prevGraph && prevGraph.rootId && nextGraph.rootId && prevGraph.rootId !== nextGraph.rootId) {
+    const oldSpot = prevPositions.get(nextGraph.rootId)
+    if (oldSpot) {
+      camera.x -= oldSpot.x * 0.45
+      camera.y -= oldSpot.y * 0.45
+      targetCamera.x = 0
+      targetCamera.y = 0
+    }
+  }
+
+  const nextIds = new Set(nextGraph.nodes.map(n => n.id))
+  for (const id of Array.from(animNodes.keys())) {
+    if (!nextIds.has(id))
+      animNodes.delete(id)
+  }
+
+  for (const node of nextGraph.nodes) {
+    const existing = animNodes.get(node.id)
+    if (existing) {
+      existing.tx = node.worldX
+      existing.ty = node.worldY
+    }
+    else {
+      const parentPos = node.parentId
+        ? (prevPositions.get(node.parentId) ?? animNodes.get(node.parentId))
+        : null
+      const spawnX = parentPos
+        ? parentPos.x
+        : node.worldX * 0.4
+      const spawnY = parentPos
+        ? parentPos.y
+        : node.worldY * 0.4
+      animNodes.set(node.id, {
+        x: spawnX,
+        y: spawnY,
+        tx: node.worldX,
+        ty: node.worldY,
+        alpha: 0,
+      })
+    }
+  }
+
+  if (nextGraph.rootId)
+    pushTrail(nextGraph.rootId)
+
+  nextTick(scheduleFrame)
+}, { immediate: true })
+
+watch([
+  hoveredId,
+  distortion,
+  viewport,
+  topInset,
+], scheduleFrame)
+
+// --- Pointer drag & wheel scroll/zoom navigation ---
+interface DragState {
+  pointerId: number
+  startX: number
+  startY: number
+  lastX: number
+  lastY: number
+  lastTime: number
+  moved: boolean
+}
+let dragState: DragState | null = null
+
+function onPointerDown(event: PointerEvent) {
+  if (event.button !== 0)
+    return
+  if ((event.target as HTMLElement)?.closest('[data-graph-hud]'))
+    return
+  velX = 0
+  velY = 0
+  dragState = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    lastX: event.clientX,
+    lastY: event.clientY,
+    lastTime: performance.now(),
+    moved: false,
+  }
+}
+
+function onPointerMove(event: PointerEvent) {
+  if (!dragState || event.pointerId !== dragState.pointerId)
+    return
+
+  const totalDx = event.clientX - dragState.startX
+  const totalDy = event.clientY - dragState.startY
+  if (!dragState.moved) {
+    if (Math.hypot(totalDx, totalDy) < DRAG_THRESHOLD_PX)
+      return
+    dragState.moved = true
+    isDragging.value = true
+    hoveredId.value = null
+    try {
+      stageRef.value?.setPointerCapture(event.pointerId)
+    }
+    catch {
+      // Ignore synthetic events without active pointer capture
+    }
+  }
+
+  const now = performance.now()
+  const dt = Math.max(8, now - dragState.lastTime)
+  const stepX = (event.clientX - dragState.lastX) / Math.max(0.4, camera.zoom)
+  const stepY = (event.clientY - dragState.lastY) / Math.max(0.4, camera.zoom)
+
+  targetCamera.x -= stepX
+  targetCamera.y -= stepY
+  clampCamera(targetCamera)
+
+  // Exponentially smoothed release velocity (scaled to ~16ms frame)
+  const frameFactor = 16 / dt
+  velX = velX * 0.45 + (-stepX * frameFactor) * 0.55
+  velY = velY * 0.45 + (-stepY * frameFactor) * 0.55
+
+  dragState.lastX = event.clientX
+  dragState.lastY = event.clientY
+  dragState.lastTime = now
+  scheduleFrame()
+}
+
+function finishDrag(event: PointerEvent) {
+  if (!dragState || event.pointerId !== dragState.pointerId)
+    return
+  const wasDragging = dragState.moved
+  dragState = null
+  isDragging.value = false
+  if (wasDragging) {
+    suppressClickUntil = performance.now() + 180
+    // Clamp inertia speed
+    const speed = Math.hypot(velX, velY)
+    if (speed > 34) {
+      velX = (velX / speed) * 34
+      velY = (velY / speed) * 34
+    }
+    scheduleFrame()
+  }
+}
+
+function onWheel(event: WheelEvent) {
+  if ((event.target as HTMLElement)?.closest('[data-graph-hud]'))
+    return
+  event.preventDefault()
+
+  if (event.ctrlKey || event.metaKey) {
+    const zoomFactor = Math.exp(-event.deltaY * 0.0045)
+    adjustZoom(zoomFactor)
+    return
+  }
+
+  velX = 0
+  velY = 0
+  const scale = 1 / Math.max(0.5, camera.zoom)
+  targetCamera.x += event.deltaX * scale
+  targetCamera.y += event.deltaY * scale
+  clampCamera(targetCamera)
+  scheduleFrame()
+}
+
+// --- Keyboard navigation (when not typing in inputs) ---
+function isTypingElement(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null
+  return Boolean(el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)))
+}
+
+function onKeyDown(event: KeyboardEvent) {
+  if (isTypingElement(event.target) || event.metaKey || event.ctrlKey)
+    return
+  const step = 90 / Math.max(0.5, camera.zoom)
+  switch (event.key) {
+    case 'ArrowLeft':
+      event.preventDefault()
+      targetCamera.x -= step
+      clampCamera(targetCamera)
+      scheduleFrame()
+      break
+    case 'ArrowRight':
+      event.preventDefault()
+      targetCamera.x += step
+      clampCamera(targetCamera)
+      scheduleFrame()
+      break
+    case 'ArrowUp':
+      event.preventDefault()
+      targetCamera.y -= step
+      clampCamera(targetCamera)
+      scheduleFrame()
+      break
+    case 'ArrowDown':
+      event.preventDefault()
+      targetCamera.y += step
+      clampCamera(targetCamera)
+      scheduleFrame()
+      break
+    case '0':
+    case 'Home':
+      event.preventDefault()
+      recenterCamera(true)
+      break
+    case 'Backspace':
+      if (trail.value.length > 1) {
+        event.preventDefault()
+        stepBackTrail()
+      }
+      break
+  }
+}
+
+// --- Sync external selection & search ---
+watch([search, sketchMatches], () => {
+  searchDriven.value = true
+  recenterCamera(false)
+})
+
+watch(current, (next, prev) => {
+  if (!next || next === prev)
+    return
+  const stripped = stripNs(next)
+  if (!stripped)
+    return
+  searchDriven.value = false
+  if (graphFocus.value && graphFocus.value !== next)
+    graphFocus.value = ''
+  recenterCamera(false)
+})
+
+watch(singleCollectionId, () => {
+  trail.value = []
+  hoveredId.value = null
+  recenterCamera(true)
+})
+
+// --- Load semantic alias table & visual sketch index ---
+async function loadIndices() {
+  const seq = ++loadSeq
+  const colId = singleCollectionId.value
+
+  if (!aliasReady.value) {
+    void ensureAliasIndex().then((idx) => {
+      if (idx)
+        aliasReady.value = true
+    })
+  }
+
+  if (!colId) {
+    collectionIndex.value = null
+    visualLoading.value = false
+    return
+  }
+
+  visualLoading.value = true
+  try {
+    const [idx] = await Promise.all([
+      getCollectionSketchIndex(colId, sketchAlgorithm.value, false),
+      ensureAliasIndex(),
+    ])
+    if (seq !== loadSeq || singleCollectionId.value !== colId)
+      return
+    collectionIndex.value = idx
+    aliasReady.value = getCachedAliasIndex() !== null
+  }
+  catch {
+    if (seq === loadSeq)
+      collectionIndex.value = null
+  }
+  finally {
+    if (seq === loadSeq)
+      visualLoading.value = false
+  }
+}
+
+watch([singleCollectionId, sketchAlgorithm], () => {
+  collectionIndex.value = null
+  void loadIndices()
+}, { immediate: true })
+
+// --- Stage size & top bar inset measurement ---
+let resizeObserver: ResizeObserver | undefined
+
+function measureStage() {
+  const el = stageRef.value
+  if (!el)
+    return
+  const rect = el.getBoundingClientRect()
+  if (rect.width > 0 && rect.height > 0) {
+    viewport.value = {
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    }
+  }
+  const main = el.closest<HTMLElement>('[data-slot="collection-main"]')
+  if (main) {
+    const raw = getComputedStyle(main).getPropertyValue('--top-bar-height')
+    const parsed = Number.parseFloat(raw)
+    topInset.value = Number.isFinite(parsed) && window.innerWidth >= 768
+      ? parsed
+      : 0
+  }
+  else {
+    topInset.value = 0
+  }
+  scheduleFrame()
+}
+
+onMounted(() => {
+  measureStage()
+  if (typeof ResizeObserver !== 'undefined' && stageRef.value) {
+    resizeObserver = new ResizeObserver(measureStage)
+    resizeObserver.observe(stageRef.value)
+  }
+  window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('resize', measureStage, { passive: true })
+})
+
+onBeforeUnmount(() => {
+  if (rafId !== undefined)
+    cancelAnimationFrame(rafId)
+  resizeObserver?.disconnect()
+  window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('resize', measureStage)
+})
+
+function formatPercent(score: number): string {
+  return `${Math.round(Math.max(0, Math.min(1, score)) * 100)}%`
+}
+
+function relationLabel(kind: IconGraphNode['kind']): string {
+  if (kind === 'root')
+    return 'Center'
+  if (kind === 'both')
+    return 'Semantic + Visual'
+  if (kind === 'visual')
+    return 'Visual'
+  return 'Semantic'
+}
+
+const domeRingIndices = [0, 1, 2, 3]
+const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
+</script>
+
+<template>
+  <div
+    ref="stageRef"
+    class="fisheye-stage"
+    :class="{ 'is-dragging': isDragging }"
+    :style="{ '--graph-top-inset': `${topInset}px`, '--graph-icon-px': `${baseIconPx}px` }"
+    role="region"
+    aria-label="Interactive fisheye icon relation graph"
+    @pointerdown="onPointerDown"
+    @pointermove="onPointerMove"
+    @pointerup="finishDrag"
+    @pointercancel="finishDrag"
+    @wheel="onWheel"
+    @dblclick="onStageDoubleClick"
+  >
+    <!-- Spherical dome backdrop & curved geodesic relation edges -->
+    <svg
+      class="fisheye-svg"
+      :viewBox="`0 0 ${viewport.width} ${viewport.height}`"
+      aria-hidden="true"
+    >
+      <g :transform="`translate(0 ${lensViewportOffsetY().toFixed(1)})`">
+        <g ref="domeMeridiansRef" class="dome-meridians">
+          <path v-for="m in domeMeridianIndices" :key="`m-${m}`" class="dome-line" />
+        </g>
+        <g ref="domeRingsRef" class="dome-rings">
+          <path v-for="r in domeRingIndices" :key="`r-${r}`" class="dome-ring" />
+        </g>
+
+        <g class="graph-edges">
+          <path
+            v-for="edge in graph.edges"
+            :key="edge.id"
+            :ref="el => setEdgePathRef(edge.id, el)"
+            class="graph-edge"
+            :class="[
+              `edge-${edge.kind}`,
+              { 'is-cross': edge.isCrossLink },
+            ]"
+          />
+        </g>
+
+        <g class="graph-arrows">
+          <path
+            v-for="edge in graph.edges"
+            :key="`a-${edge.id}`"
+            :ref="el => setEdgeArrowRef(edge.id, el)"
+            d="M -6 -3.2 L 0 0 L -6 3.2 Z"
+            class="graph-arrow"
+            :class="`arrow-${edge.kind}`"
+          />
+        </g>
+      </g>
+    </svg>
+
+    <!-- GPU-transformed interactive icon nodes -->
+    <div class="fisheye-nodes">
+      <p v-if="!graph.nodes.length" class="fisheye-empty">
+        No matching icons to display in the graph.
+      </p>
+      <button
+        v-for="node in graph.nodes"
+        :key="node.id"
+        :ref="el => setNodeRef(node.id, el)"
+        type="button"
+        data-graph-node
+        class="graph-node"
+        :class="[
+          `depth-${node.depth}`,
+          `kind-${node.kind}`,
+          {
+            'is-root': node.depth === 0,
+            'is-bag': bagSet.has(toFullId(node.id)),
+            'is-current': current === toFullId(node.id),
+            'is-search': node.isSearchHint,
+          },
+        ]"
+        :aria-label="node.depth === 0 ? `${toFullId(node.id)} (centered, click for details)` : `${toFullId(node.id)} (${relationLabel(node.kind)}, click to focus)`"
+        :aria-pressed="activeMode === 'select' ? bagSet.has(toFullId(node.id)) : undefined"
+        @click="onNodeClick(node, $event)"
+        @dblclick.stop="onNodeDoubleClick(node)"
+        @pointerenter="hoveredId = node.id"
+        @pointerleave="hoveredId === node.id && (hoveredId = null)"
+        @focus="hoveredId = node.id"
+        @blur="hoveredId === node.id && (hoveredId = null)"
+      >
+        <span
+          v-if="node.depth > 0"
+          class="node-kind-dot"
+          :class="`dot-${node.kind}`"
+          aria-hidden="true"
+        />
+        <span
+          v-graph-icon="toFullId(node.id)"
+          class="node-icon"
+          aria-hidden="true"
+        />
+        <span class="node-label">{{ shortLabel(node.id) }}</span>
+      </button>
+    </div>
+
+    <!-- Top-left floating trail & experimental badge -->
+    <div class="hud-top-left" data-graph-hud>
+      <div class="hud-pill hud-meta">
+        <span class="hud-badge">Experimental</span>
+        <span class="hud-stat">
+          {{ graph.nodes.length }} icons · {{ graph.edges.length }} links
+        </span>
+        <span v-if="visualLoading" class="hud-indexing">
+          Indexing shapes…
+        </span>
+      </div>
+
+      <nav
+        v-if="trail.length > 1"
+        class="hud-pill hud-trail"
+        aria-label="Graph navigation history"
+      >
+        <button
+          type="button"
+          class="hud-icon-btn"
+          aria-label="Previous centered icon"
+          title="Back (Backspace)"
+          @click="stepBackTrail"
+        >
+          ←
+        </button>
+        <template v-for="(item, idx) in trail" :key="item.id">
+          <span v-if="idx > 0" class="trail-sep" aria-hidden="true">/</span>
+          <button
+            type="button"
+            class="trail-btn"
+            :class="{ 'is-active': item.id === graph.rootId }"
+            :aria-current="item.id === graph.rootId ? 'location' : undefined"
+            @click="navigateToNode(item.id)"
+          >
+            {{ item.label }}
+          </button>
+        </template>
+      </nav>
+    </div>
+
+    <!-- Bottom floating HUD bar: controls, inspector, and zoom -->
+    <div class="hud-bottom-bar" data-graph-hud>
+      <div class="hud-pill hud-controls">
+        <div class="hud-group" role="group" aria-label="Relation type">
+          <button
+            type="button"
+            class="hud-seg"
+            :aria-pressed="relationMode === 'all'"
+            @click="relationMode = 'all'"
+          >
+            All
+          </button>
+          <button
+            type="button"
+            class="hud-seg"
+            :aria-pressed="relationMode === 'semantic'"
+            @click="relationMode = 'semantic'"
+          >
+            <span class="legend-dot dot-semantic" aria-hidden="true" />
+            Semantic
+          </button>
+          <button
+            type="button"
+            class="hud-seg"
+            :disabled="!hasVisualIndex && !visualLoading"
+            :title="singleCollectionId ? 'Connect visually similar shapes' : 'Visual shape matching is available inside a single collection'"
+            :aria-pressed="relationMode === 'visual'"
+            @click="relationMode = 'visual'"
+          >
+            <span class="legend-dot dot-visual" aria-hidden="true" />
+            Visual
+          </button>
+        </div>
+
+        <span class="hud-divider" aria-hidden="true" />
+
+        <div class="hud-group" role="group" aria-label="Network depth">
+          <span class="hud-field-label">Levels</span>
+          <button
+            v-for="d in [2, 3, 4]"
+            :key="d"
+            type="button"
+            class="hud-seg hud-seg-num"
+            :aria-pressed="maxDepth === d"
+            @click="maxDepth = d"
+          >
+            {{ d }}
+          </button>
+        </div>
+
+        <span class="hud-divider" aria-hidden="true" />
+
+        <label class="hud-slider-wrap">
+          <span class="hud-field-label">Fisheye</span>
+          <input
+            v-model.number="distortion"
+            type="range"
+            min="0"
+            max="3.4"
+            step="0.1"
+            class="hud-slider"
+            aria-label="Fisheye lens distortion strength"
+          >
+        </label>
+      </div>
+
+      <div v-if="hoveredNode || rootNode" class="hud-pill hud-inspector">
+        <template v-if="hoveredNode">
+          <code class="inspector-id">{{ toFullId(hoveredNode.id) }}</code>
+          <span class="inspector-kind" :class="`kind-tag-${hoveredNode.kind}`">
+            {{ relationLabel(hoveredNode.kind) }}
+          </span>
+          <span v-if="hoveredNode.depth > 0" class="inspector-scores">
+            <template v-if="hoveredNode.semanticScore > 0">
+              Sem {{ formatPercent(hoveredNode.semanticScore) }}
+            </template>
+            <template v-if="hoveredNode.semanticScore > 0 && hoveredNode.visualScore > 0">
+              ·
+            </template>
+            <template v-if="hoveredNode.visualScore > 0">
+              Vis {{ formatPercent(hoveredNode.visualScore) }}
+            </template>
+          </span>
+          <span class="inspector-hint">
+            {{ hoveredNode.depth === 0 ? 'Click for details' : 'Click to center · Double-click for details' }}
+          </span>
+        </template>
+        <template v-else-if="rootNode">
+          <code class="inspector-id">{{ toFullId(rootNode.id) }}</code>
+          <span class="inspector-scores">
+            <template v-if="relationStats.both + relationStats.semantic > 0">
+              {{ relationStats.both + relationStats.semantic }} semantic
+            </template>
+            <template v-if="(relationStats.both + relationStats.semantic > 0) && relationStats.visual > 0">
+              ·
+            </template>
+            <template v-if="relationStats.visual > 0">
+              {{ relationStats.visual }} visual
+            </template>
+          </span>
+          <button
+            type="button"
+            class="hud-action-btn"
+            @click="inspectIcon(toFullId(rootNode.id))"
+          >
+            Inspect
+          </button>
+        </template>
+      </div>
+
+      <div class="hud-pill hud-zoom">
+        <button
+          type="button"
+          class="hud-icon-btn"
+          aria-label="Zoom out"
+          title="Zoom out"
+          @click="adjustZoom(0.84)"
+        >
+          −
+        </button>
+        <button
+          type="button"
+          class="hud-zoom-val"
+          aria-label="Reset zoom and center graph"
+          title="Recenter canvas (0)"
+          @click="recenterCamera(true)"
+        >
+          {{ zoomPercent }}%
+        </button>
+        <button
+          type="button"
+          class="hud-icon-btn"
+          aria-label="Zoom in"
+          title="Zoom in"
+          @click="adjustZoom(1.19)"
+        >
+          +
+        </button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.fisheye-stage {
+  --graph-semantic: var(--k-accent);
+  --graph-visual: light-dark(#6366f1, #818cf8);
+  --graph-both: color-mix(in srgb, var(--k-accent) 72%, light-dark(#0ea5e9, #38bdf8));
+
+  position: relative;
+  flex: 1 1 0;
+  width: 100%;
+  min-height: max(540px, calc(100dvh - 180px));
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  cursor: grab;
+  background:
+    radial-gradient(
+      ellipse 68% 62% at 50% calc(50% + var(--graph-top-inset, 0px) * 0.42),
+      color-mix(in srgb, var(--k-accent) 6%, transparent) 0%,
+      transparent 72%
+    ),
+    var(--k-surface);
+}
+
+@media (min-width: 768px) {
+  .fisheye-stage {
+    min-height: 100%;
+  }
+}
+
+.fisheye-stage.is-dragging {
+  cursor: grabbing;
+}
+
+.fisheye-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.dome-ring,
+.dome-line {
+  fill: none;
+  stroke: var(--k-line);
+  stroke-width: 1;
+  opacity: 0.42;
+}
+
+.dome-ring {
+  stroke-dasharray: 4 6;
+}
+
+.dome-line {
+  opacity: 0.24;
+}
+
+.graph-edge {
+  fill: none;
+  stroke-linecap: round;
+  transition: stroke-width 0.14s ease;
+}
+
+.graph-edge.edge-semantic {
+  stroke: var(--graph-semantic);
+  stroke-width: 1.5;
+}
+
+.graph-edge.edge-visual {
+  stroke: var(--graph-visual);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+
+.graph-edge.edge-both {
+  stroke: var(--graph-both);
+  stroke-width: 2;
+}
+
+.graph-edge.is-cross {
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+}
+
+.graph-edge[data-highlighted] {
+  stroke-width: 2.5;
+}
+
+.graph-arrow.arrow-semantic {
+  fill: var(--graph-semantic);
+}
+
+.graph-arrow.arrow-visual {
+  fill: var(--graph-visual);
+}
+
+.graph-arrow.arrow-both {
+  fill: var(--graph-both);
+}
+
+.fisheye-nodes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.fisheye-empty {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  color: var(--k-muted);
+  font-size: 0.9rem;
+}
+
+.graph-node {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 72px;
+  max-width: 124px;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--k-line);
+  border-radius: calc(var(--k-radius) * 1.4);
+  background: color-mix(in srgb, var(--k-raised) 92%, transparent);
+  color: var(--k-icon);
+  box-shadow:
+    0 2px 10px rgb(0 0 0 / 7%),
+    0 1px 2px rgb(0 0 0 / 5%);
+  cursor: pointer;
+  pointer-events: auto;
+  will-change: transform, opacity;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.graph-node:hover,
+.graph-node[data-hovered],
+.graph-node:focus-visible {
+  border-color: var(--k-accent);
+  color: var(--k-accent);
+  background: var(--k-raised);
+  box-shadow:
+    0 8px 24px color-mix(in srgb, var(--k-accent) 18%, rgb(0 0 0 / 14%)),
+    0 0 0 2px color-mix(in srgb, var(--k-accent) 28%, transparent);
+  outline: none;
+}
+
+.graph-node[data-connected] {
+  border-color: color-mix(in srgb, var(--k-accent) 60%, var(--k-line));
+  color: var(--k-fg);
+}
+
+.graph-node.is-root {
+  min-width: 104px;
+  max-width: 158px;
+  padding: 14px 16px 11px;
+  border: 2px solid var(--k-accent);
+  border-radius: calc(var(--k-radius) * 1.85);
+  background: var(--k-raised);
+  color: var(--k-fg);
+  box-shadow:
+    0 12px 32px color-mix(in srgb, var(--k-accent) 22%, rgb(0 0 0 / 16%)),
+    0 0 0 4px color-mix(in srgb, var(--k-accent) 14%, transparent);
+}
+
+.graph-node.is-bag {
+  border-color: var(--k-accent);
+  background: color-mix(in srgb, var(--k-accent) 12%, var(--k-raised));
+  color: var(--k-accent);
+}
+
+.graph-node.is-current:not(.is-root) {
+  border-color: var(--k-accent);
+}
+
+.graph-node.depth-2,
+.graph-node.depth-3,
+.graph-node.depth-4 {
+  min-width: 58px;
+  padding: 8px 9px 7px;
+}
+
+.graph-node[data-compact] {
+  min-width: 44px;
+  padding: 8px;
+  gap: 0;
+}
+
+.graph-node[data-compact] .node-label {
+  display: none;
+}
+
+.node-kind-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+}
+
+.dot-semantic {
+  background: var(--graph-semantic);
+}
+
+.dot-visual {
+  background: var(--graph-visual);
+}
+
+.dot-both {
+  background: var(--graph-both);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--graph-both) 28%, transparent);
+}
+
+.node-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--graph-icon-px, 26px);
+  line-height: 1;
+  min-width: 1em;
+  min-height: 1em;
+}
+
+.graph-node.is-root .node-icon {
+  font-size: calc(var(--graph-icon-px, 26px) * 1.45);
+  color: var(--k-accent);
+}
+
+.node-icon :deep(svg) {
+  display: block;
+  width: 1em;
+  height: 1em;
+}
+
+.node-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--k-font-mono);
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  color: var(--k-muted);
+}
+
+.graph-node.is-root .node-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--k-fg);
+}
+
+.graph-node:hover .node-label,
+.graph-node[data-hovered] .node-label {
+  color: var(--k-fg);
+}
+
+/* Floating frosted HUD */
+.hud-top-left,
+.hud-bottom-bar {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.hud-top-left {
+  top: calc(var(--graph-top-inset, 0px) + 12px);
+  left: 16px;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: calc(100% - 32px);
+}
+
+.hud-bottom-bar {
+  right: 16px;
+  bottom: 16px;
+  left: 16px;
+  justify-content: space-between;
+}
+
+.hud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--k-line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--k-surface) 84%, transparent);
+  backdrop-filter: blur(14px) saturate(150%);
+  color: var(--k-fg);
+  font-size: 0.75rem;
+  line-height: 1.2;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 8%);
+  pointer-events: auto;
+}
+
+.hud-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--k-accent) 16%, transparent);
+  color: var(--k-accent);
+  font-weight: 600;
+  font-size: 0.6875rem;
+  letter-spacing: 0.02em;
+}
+
+.hud-stat {
+  color: var(--k-muted);
+}
+
+.hud-indexing {
+  color: var(--graph-visual);
+  font-weight: 500;
+}
+
+.hud-trail {
+  gap: 4px;
+  padding-inline: 6px 10px;
+  max-width: min(520px, calc(100vw - 40px));
+  overflow-x: auto;
+}
+
+.trail-sep {
+  color: var(--k-muted);
+  opacity: 0.5;
+}
+
+.trail-btn {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--k-muted);
+  font-family: var(--k-font-mono);
+  font-size: 0.7rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.trail-btn:hover {
+  background: color-mix(in srgb, var(--k-accent) 12%, transparent);
+  color: var(--k-fg);
+}
+
+.trail-btn.is-active {
+  color: var(--k-accent);
+  font-weight: 600;
+}
+
+.hud-controls {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 8px;
+}
+
+.hud-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.hud-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--k-line);
+}
+
+.hud-field-label {
+  margin-inline: 4px 2px;
+  color: var(--k-muted);
+  font-size: 0.7rem;
+}
+
+.hud-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--k-muted);
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition:
+    background-color 0.14s,
+    color 0.14s;
+}
+
+.hud-seg:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--k-accent) 10%, transparent);
+  color: var(--k-fg);
+}
+
+.hud-seg[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--k-accent) 18%, transparent);
+  color: var(--k-accent);
+  font-weight: 600;
+}
+
+.hud-seg:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.hud-seg-num {
+  min-width: 24px;
+  justify-content: center;
+  padding-inline: 6px;
+}
+
+.legend-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+}
+
+.hud-slider-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-slider {
+  width: 74px;
+  accent-color: var(--k-accent);
+  cursor: pointer;
+}
+
+.hud-inspector {
+  gap: 8px;
+  padding: 5px 12px;
+  max-width: 100%;
+}
+
+.inspector-id {
+  font-family: var(--k-font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--k-fg);
+}
+
+.inspector-kind {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.kind-tag-root,
+.kind-tag-semantic {
+  background: color-mix(in srgb, var(--graph-semantic) 16%, transparent);
+  color: var(--graph-semantic);
+}
+
+.kind-tag-visual {
+  background: color-mix(in srgb, var(--graph-visual) 18%, transparent);
+  color: var(--graph-visual);
+}
+
+.kind-tag-both {
+  background: color-mix(in srgb, var(--graph-both) 18%, transparent);
+  color: var(--graph-both);
+}
+
+.inspector-scores,
+.inspector-hint {
+  color: var(--k-muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .inspector-hint {
+    display: none;
+  }
+}
+
+.hud-action-btn {
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--k-accent) 45%, var(--k-line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--k-accent) 12%, transparent);
+  color: var(--k-accent);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hud-action-btn:hover {
+  background: color-mix(in srgb, var(--k-accent) 22%, transparent);
+}
+
+.hud-zoom {
+  gap: 2px;
+  padding: 3px 5px;
+}
+
+.hud-icon-btn,
+.hud-zoom-val {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--k-fg);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.hud-icon-btn {
+  width: 26px;
+}
+
+.hud-zoom-val {
+  min-width: 44px;
+  padding-inline: 6px;
+  font-family: var(--k-font-mono);
+  font-size: 0.72rem;
+  color: var(--k-muted);
+}
+
+.hud-icon-btn:hover,
+.hud-zoom-val:hover {
+  background: color-mix(in srgb, var(--k-accent) 12%, transparent);
+  color: var(--k-accent);
+}
+</style>

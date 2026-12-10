@@ -468,19 +468,27 @@ export function createAgentTools(router: Router): AgentTool[] {
     {
       name: 'open_icon',
       title: 'Show icon',
-      description: 'Open the page of an icon in Icônes, so the user can see it.',
+      description: 'Open the page of an icon in Icônes, so the user can see it. Pass view="graph" to open the experimental interactive fisheye relation graph centered on the icon.',
       inputSchema: {
         type: 'object',
         properties: {
           id: { type: 'string', description: 'Icon id in the "prefix:name" form, for example "mdi:home"' },
+          view: {
+            type: 'string',
+            enum: ['grid', 'list', 'graph'],
+            description: 'Optional view mode. Pass "graph" for the experimental fisheye relation graph.',
+          },
         },
         required: ['id'],
       },
-      execute: async ({ id }) => {
+      execute: async ({ id, view }) => {
         const icon = parseIconId(id)
+        const query: Record<string, string> = { icon }
+        if (view === 'graph')
+          query.view = 'graph'
         await router.push({
           path: `/collection/${icon.split(':')[0]}`,
-          query: { icon },
+          query,
         })
         return { opened: icon, url: location.href }
       },
