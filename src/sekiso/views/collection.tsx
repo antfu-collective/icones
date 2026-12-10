@@ -32,6 +32,7 @@ const COLLECTION_PARTS = {
     'input': 'input',
     'clear': 'button.icon-button',
     'draw-toggle': 'button.toggle',
+    'graph-toggle': 'button.toggle',
     'sketch-panel': 'div',
     'help-toggle': 'button.icon-button',
     'help': 'div.popover',
@@ -113,6 +114,7 @@ export const collectionSearchView = defineView(collection, {
 export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state, t }, s) => {
   const set = state.collection
   const hasIcons = state.showIcons && !state.iconsLoading && state.total > 0
+  const isGraph = state.list === 'graph'
   return (
     <s.Root
       data={{
@@ -121,6 +123,7 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
         'resizing': state.resizing,
         'home': state.isHome,
         'draw': state.drawOpen,
+        'view': state.list,
         'drawer-side': state.drawerSide,
         'detail-docked': state.detailDocked,
       }}
@@ -197,6 +200,9 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                   <s.DrawToggle label={t('collection.draw')}>
                     <Icon name="draw" />
                   </s.DrawToggle>
+                  <s.GraphToggle label={t('collection.graph')}>
+                    <Icon name="graph" />
+                  </s.GraphToggle>
                   {hasIcons && (
                     <s.SizeBox>
                       <s.SizeToggle label={t('collection.size')}>
@@ -224,6 +230,7 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                         <s.MenuGroup value="view" label={t('menu.view')}>
                           <s.MenuOption value="grid">{t('menu.grid')}</s.MenuOption>
                           <s.MenuOption value="list">{t('menu.list')}</s.MenuOption>
+                          <s.MenuOption value="graph">{t('menu.graph')}</s.MenuOption>
                         </s.MenuGroup>
                         <s.MenuGroup value="modes" label={t('menu.modes')}>
                           <s.MenuOption value="select">{t('collection.mode.select')}</s.MenuOption>
@@ -324,26 +331,30 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
                         <s.Grid>
                           <Outlet name="icons" />
                         </s.Grid>
-                        <s.More>
-                          <s.LoadMore data={{
-                            tooltip: t('collection.loadMoreTip'),
-                          }}
-                          >
-                            {t('collection.loadMore')}
-                          </s.LoadMore>
-                          <s.LoadAll data={{
-                            tooltip: t('collection.loadAllTip'),
-                          }}
-                          >
-                            {t('collection.loadAll', { count: state.total - state.shown })}
-                          </s.LoadAll>
-                        </s.More>
-                        <s.Count>{t('home.total', { count: state.total })}</s.Count>
+                        {!isGraph && (
+                          <>
+                            <s.More>
+                              <s.LoadMore data={{
+                                tooltip: t('collection.loadMoreTip'),
+                              }}
+                              >
+                                {t('collection.loadMore')}
+                              </s.LoadMore>
+                              <s.LoadAll data={{
+                                tooltip: t('collection.loadAllTip'),
+                              }}
+                              >
+                                {t('collection.loadAll', { count: state.total - state.shown })}
+                              </s.LoadAll>
+                            </s.More>
+                            <s.Count>{t('home.total', { count: state.total })}</s.Count>
+                          </>
+                        )}
                       </>
                     )}
               </>
             )}
-            <Embed view={footerView} />
+            {!isGraph && <Embed view={footerView} />}
           </s.Scroller>
         </s.Main>
       )}

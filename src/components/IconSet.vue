@@ -1,5 +1,5 @@
 <script setup lang='ts'>
-import type { ActiveMode, CollectionTask, CollectionView, FilterOption } from '../sekiso/behavior/collection'
+import type { ActiveMode, CollectionListType, CollectionTask, CollectionView, FilterOption } from '../sekiso/behavior/collection'
 import type { DrawerItem } from '../sekiso/behavior/drawer'
 import { Scope, View } from '@sekiso/vue'
 import { cacheCollection, categorySearch, downloadAndInstall, enabledCollections, filteredCollections, isInstalled, sortedCollectionsInfo, specialTabs } from '../data'
@@ -145,10 +145,76 @@ const namespace = computed(() => (id.value != null && !isSpecial.value)
 const hasEncodedSketch = computed(() => sketchQuery.value !== '')
 const hasSketch = computed(() => sketchMatches.value !== null || hasEncodedSketch.value)
 const hasSearchQuery = computed(() => search.value.trim() !== '')
-const showCollections = computed(() => isHome.value && !hasSketch.value)
+const viewMode = computed<CollectionListType>(() => {
+  const raw = Array.isArray(route.query.view)
+    ? route.query.view[0]
+    : route.query.view
+  if (raw === 'graph')
+    return 'graph'
+  return listType.value === 'list'
+    ? 'list'
+    : 'grid'
+})
+const graphFocus = computed({
+  get() {
+    const raw = Array.isArray(route.query.focus)
+      ? route.query.focus[0]
+      : route.query.focus
+    return typeof raw === 'string'
+      ? raw
+      : ''
+  },
+  set(value: string) {
+    if (graphFocus.value === value)
+      return
+    router.replace({
+      query: cleanupQuery({
+        ...route.query,
+        focus: value,
+      }),
+    })
+  },
+})
+
+function setList(next: CollectionListType) {
+  if (next === 'graph') {
+    if (route.query.view !== 'graph') {
+      router.replace({
+        query: cleanupQuery({
+          ...route.query,
+          view: 'graph',
+        }),
+      })
+    }
+    return
+  }
+  listType.value = next
+  if (route.query.view || route.query.focus) {
+    router.replace({
+      query: cleanupQuery({
+        ...route.query,
+        view: '',
+        focus: '',
+      }),
+    })
+  }
+}
+
+function toggleGraph() {
+  if (viewMode.value === 'graph') {
+    setList(listType.value === 'list'
+      ? 'list'
+      : 'grid')
+  }
+  else {
+    setList('graph')
+  }
+}
+
+const showCollections = computed(() => isHome.value && !hasSketch.value && viewMode.value !== 'graph')
 const showIcons = computed(() => !isHome.value || hasSearchQuery.value || hasSketch.value)
 const isDesktop = useMediaQuery('(min-width: 768px)')
-const canWrapIcons = computed(() => showIcons.value && isDesktop.value)
+const canWrapIcons = computed(() => showIcons.value && isDesktop.value && viewMode.value !== 'graph')
 const sketchWrap = ref({ width: 0, height: 0 })
 const iconsLoading = computed(() => Boolean(
   isHome.value
@@ -174,6 +240,11 @@ watch(
 
 watch(namespace, () => {
   max.value = maxMap.get(namespace.value) || 200
+})
+
+watch(search, (next, prev) => {
+  if (next !== prev && graphFocus.value)
+    graphFocus.value = ''
 })
 
 function onCopy(status: boolean) {
@@ -232,6 +303,8 @@ async function loadAll() {
   maxMap.set(namespace.value, max.value)
 }
 
+const isDetailDocked = computed(() => Boolean(current.value) && detailMode.value === 'dock')
+
 provide(IconSetKey, {
   icons,
   max,
@@ -239,11 +312,18 @@ provide(IconSetKey, {
   search,
   current,
   collectionId: computed(() => id.value || ''),
+  collectionCategories: computed(() => collection.value?.categories),
+  viewMode,
+  graphFocus,
+  detailDocked: isDetailDocked,
   sketchMatches,
   sketchQuery,
   sketchWrap,
   canWrapIcons,
   select: onSelect,
+  inspectIcon: (icon: string) => {
+    current.value = icon
+  },
   loadMore,
 })
 
@@ -299,7 +379,6 @@ onKeyStroke(['+', '=', '-'], (e) => {
     : ICON_SIZE_STEP))
 })
 
-const isDetailDocked = computed(() => Boolean(current.value) && detailMode.value === 'dock')
 const drawerSide = computed<'left' | 'right'>(() => (isDetailDocked.value && detailDirection.value === 'left')
   ? 'right'
   : 'left')
@@ -434,9 +513,7 @@ const options = computed(() => ({
   sizeMin: ICON_SIZE_MIN,
   sizeMax: ICON_SIZE_MAX,
   sizeStep: ICON_SIZE_STEP,
-  list: listType.value === 'list'
-    ? 'list' as const
-    : 'grid' as const,
+  list: viewMode.value,
   mode: activeMode.value,
   drawerCollapsed: isDrawerCollapsed.value,
   drawerWidth: drawerWidth.value,
@@ -453,7 +530,7 @@ const options = computed(() => ({
   setCategories: (value: string[]) => categories.value = value,
   setVariants: (value: string[]) => variants.value = value,
   setSize: (size: number) => iconSize.value = clampIconSize(size),
-  setList: (list: 'grid' | 'list') => listType.value = list,
+  setList,
   setMode: (mode: ActiveMode) => activeMode.value = mode,
   run,
   loadMore,
@@ -466,6 +543,7 @@ const options = computed(() => ({
   toggleDraw: (open?: boolean) => {
     drawOpen.value = open ?? !drawOpen.value
   },
+  toggleGraph,
 }))
 
 const favoritedSetCount = computed(() => favoritedEnabledIds.value.length)
@@ -600,6 +678,9 @@ const drawerOptions = computed(() => ({
   draw: drawOpen.value
     ? (sketchQuery.value || true)
     : false,
+  view: viewMode.value === 'graph'
+    ? 'graph'
+    : '',
   home: () => router.replace('/'),
   setSearch: (value: string) => categorySearch.value = value,
   toggleFavorite: toggleFavoriteCollection,
