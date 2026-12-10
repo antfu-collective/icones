@@ -98,6 +98,22 @@ export interface ProjectedPoint {
   visible: boolean
 }
 
+export interface ScreenNodeBox {
+  id: string
+  x: number
+  y: number
+  halfW: number
+  halfH: number
+  pinned?: boolean
+}
+
+export interface EdgeEndpointOffset {
+  startDx: number
+  startDy: number
+  endDx: number
+  endDy: number
+}
+
 export interface ProjectedEdgeGeometry {
   path: string
   tipX: number
@@ -125,7 +141,7 @@ const DEFAULT_HUB_CANDIDATES = [
   'cloud',
 ]
 
-const RING_RADII = [0, 128, 250, 372, 494, 616]
+const RING_RADII = [0, 142, 278, 414, 550, 686]
 const LEVEL_BRANCH_CAPS = [14, 5, 3, 2, 2]
 const LEVEL_TOTAL_CAPS = [1, 14, 56, 118, 175, 230]
 
@@ -744,7 +760,7 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
         ? 0
         : -fanSpread * 0.5 + (i / (count - 1)) * fanSpread
       const angle = outAngle + offset
-      const step = 114 + (1 - Math.min(1, neighbor.score)) * 18
+      const step = 128 + (1 - Math.min(1, neighbor.score)) * 20
       const child: IconGraphNode = {
         id: neighbor.id,
         depth: parent.depth + 1,
@@ -790,10 +806,10 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
     const fx = new Float64Array(addedNodes.length)
     const fy = new Float64Array(addedNodes.length)
 
-    for (let iter = 0; iter < 16; iter++) {
+    for (let iter = 0; iter < 24; iter++) {
       fx.fill(0)
       fy.fill(0)
-      const damping = 0.28 * (1 - iter / 22)
+      const damping = 0.30 * (1 - iter / 30)
 
       for (let i = 0; i < addedNodes.length; i++) {
         const a = addedNodes[i]
@@ -814,9 +830,9 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
             dy = Math.sin(i + j) * 0.5
             dist = 0.5
           }
-          const minDist = 56
+          const minDist = 74
           if (dist < minDist) {
-            const push = ((minDist - dist) / dist) * 0.72
+            const push = ((minDist - dist) / dist) * 0.85
             fx[i] += dx * push
             fy[i] += dy * push
           }
@@ -827,13 +843,13 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
           const pdx = a.worldX - parent.worldX
           const pdy = a.worldY - parent.worldY
           const pdist = Math.hypot(pdx, pdy) || 1
-          const spring = ((116 - pdist) / pdist) * 0.16
+          const spring = ((130 - pdist) / pdist) * 0.14
           fx[i] += pdx * spring
           fy[i] += pdy * spring
 
           const parentR = Math.hypot(parent.worldX, parent.worldY)
           const nodeR = Math.hypot(a.worldX, a.worldY) || 1
-          const minOutR = parentR + 80
+          const minOutR = parentR + 92
           if (nodeR < minOutR) {
             const outPush = (minOutR - nodeR) * 0.22
             fx[i] += (a.worldX / nodeR) * outPush
@@ -955,9 +971,9 @@ export function layoutIconGraph(
       const w = subtreeWeight.get(child.id) ?? 1
       const share = (w / totalWeight) * span
       const mid = cursor + share / 2
-      const baseRadius = RING_RADII[child.depth] ?? (128 * child.depth)
+      const baseRadius = RING_RADII[child.depth] ?? (142 * child.depth)
       // Slight organic radius modulation by relation strength (stronger = closer)
-      const strengthPull = (1 - Math.min(1, child.score)) * 16
+      const strengthPull = (1 - Math.min(1, child.score)) * 18
       const radius = baseRadius + strengthPull
       child.angle = mid
       child.worldX = Math.cos(mid) * radius
@@ -973,8 +989,8 @@ export function layoutIconGraph(
   // Start slightly rotated (-PI/2 - offset) so the top and sides feel visually balanced
   placeSubtree(root, -Math.PI * 0.62, Math.PI * 1.38)
 
-  // Deterministic gentle force relaxation to resolve overlaps and honor cross-links
-  const iterations = 24
+  // Deterministic force relaxation to prevent overlaps and keep clean spacing
+  const iterations = 36
   const fx = new Float64Array(nodes.length)
   const fy = new Float64Array(nodes.length)
   const indexById = new Map<string, number>()
@@ -984,7 +1000,7 @@ export function layoutIconGraph(
   for (let iter = 0; iter < iterations; iter++) {
     fx.fill(0)
     fy.fill(0)
-    const damping = 0.22 * (1 - iter / (iterations * 1.35))
+    const damping = 0.28 * (1 - iter / (iterations * 1.3))
 
     // Pairwise repulsion
     for (let i = 0; i < nodes.length; i++) {
@@ -1000,12 +1016,12 @@ export function layoutIconGraph(
           dist = 0.5
         }
         const minDist = a.depth === 0 || b.depth === 0
-          ? 92
+          ? 112
           : (a.depth === 1 && b.depth === 1)
-              ? 72
-              : 54
+              ? 88
+              : 74
         if (dist < minDist) {
-          const push = ((minDist - dist) / dist) * 0.65
+          const push = ((minDist - dist) / dist) * 0.82
           const px = dx * push
           const py = dy * push
           fx[i] -= px
@@ -1028,11 +1044,11 @@ export function layoutIconGraph(
       const dy = b.worldY - a.worldY
       const dist = Math.hypot(dx, dy) || 1
       const targetLen = edge.isCrossLink
-        ? 110
-        : 120
+        ? 124
+        : 134
       const k = edge.isCrossLink
-        ? 0.045
-        : 0.08
+        ? 0.04
+        : 0.075
       const force = ((dist - targetLen) / dist) * k
       fx[si] += dx * force
       fy[si] += dy * force
@@ -1044,8 +1060,8 @@ export function layoutIconGraph(
     for (let i = 1; i < nodes.length; i++) {
       const n = nodes[i]
       const r = Math.hypot(n.worldX, n.worldY) || 1
-      const targetR = RING_RADII[n.depth] ?? (128 * n.depth)
-      const radialPull = (targetR - r) * 0.16
+      const targetR = RING_RADII[n.depth] ?? (142 * n.depth)
+      const radialPull = (targetR - r) * 0.12
       fx[i] += (n.worldX / r) * radialPull
       fy[i] += (n.worldY / r) * radialPull
 
@@ -1058,11 +1074,57 @@ export function layoutIconGraph(
     root.worldX = 0
     root.worldY = 0
   }
+
+  // Final hard overlap-separation pass so world-space neighbors keep clean minimal clearance
+  for (let pass = 0; pass < 6; pass++) {
+    let anyMoved = false
+    for (let i = 0; i < nodes.length; i++) {
+      const a = nodes[i]
+      for (let j = i + 1; j < nodes.length; j++) {
+        const b = nodes[j]
+        let dx = b.worldX - a.worldX
+        let dy = b.worldY - a.worldY
+        let dist = Math.hypot(dx, dy)
+        const minDist = a.depth === 0 || b.depth === 0
+          ? 106
+          : 72
+        if (dist >= minDist)
+          continue
+        anyMoved = true
+        if (dist < 0.01) {
+          dx = Math.cos(i + j)
+          dy = Math.sin(i + j)
+          dist = 1
+        }
+        const overlap = (minDist - dist) + 0.5
+        const ux = dx / dist
+        const uy = dy / dist
+        if (a.depth === 0) {
+          b.worldX += ux * overlap
+          b.worldY += uy * overlap
+        }
+        else if (b.depth === 0) {
+          a.worldX -= ux * overlap
+          a.worldY -= uy * overlap
+        }
+        else {
+          a.worldX -= ux * overlap * 0.5
+          a.worldY -= uy * overlap * 0.5
+          b.worldX += ux * overlap * 0.5
+          b.worldY += uy * overlap * 0.5
+        }
+      }
+    }
+    if (!anyMoved)
+      break
+  }
+  for (let i = 1; i < nodes.length; i++)
+    nodes[i].angle = Math.atan2(nodes[i].worldY, nodes[i].worldX)
 }
 
 /**
- * Project a world-space point into viewport screen coordinates using a polar
- * spherical fisheye lens (Sarkar & Brown radial distortion) centered in the viewport.
+ * Project a world-space point into viewport screen coordinates using a gentle polar
+ * fisheye lens spanning the full canvas.
  */
 export function projectFisheye(
   worldX: number,
@@ -1077,13 +1139,13 @@ export function projectFisheye(
   const dy = (worldY - camera.y) * camera.zoom
 
   const d = Math.max(0, distortion)
-  const rx = Math.max(180, viewport.width * 0.47)
-  const ry = Math.max(150, viewport.height * 0.46)
+  const rx = Math.max(220, viewport.width * 0.56)
+  const ry = Math.max(180, viewport.height * 0.56)
 
   if (d <= 0.01) {
     const x = cx + dx
     const y = cy + dy
-    const margin = 120
+    const margin = 96
     const visible = x > -margin && x < viewport.width + margin && y > -margin && y < viewport.height + margin
     return {
       x,
@@ -1097,9 +1159,9 @@ export function projectFisheye(
     }
   }
 
-  // Elliptical normalized distance into a lens slightly wider than the viewport
-  const domainX = rx * 1.32
-  const domainY = ry * 1.32
+  // Span the full canvas width and height with a gentle fisheye dome
+  const domainX = rx * 1.08
+  const domainY = ry * 1.08
   const nx = dx / domainX
   const ny = dy / domainY
   const u = Math.hypot(nx, ny)
@@ -1108,7 +1170,7 @@ export function projectFisheye(
     return {
       x: cx,
       y: cy,
-      scale: Math.min(1.55, (1 + d * 0.14) * camera.zoom ** 0.4),
+      scale: Math.min(1.45, (1 + d * 0.10) * camera.zoom ** 0.42),
       tiltX: 0,
       tiltY: 0,
       radialDist: 0,
@@ -1117,31 +1179,31 @@ export function projectFisheye(
     }
   }
 
-  // Sarkar-Brown polar distortion: smooth, monotonic, wraps outer nodes onto a dome rim
-  const mappedU = (((d + 1) * u) / (d * u + 1)) * 0.90
+  // Sarkar-Brown polar mapping calibrated for full-canvas spread and mild lens curvature
+  const mappedU = ((d + 1) * u) / (d * u + 1)
   const ux = nx / u
   const uy = ny / u
 
   const x = cx + ux * mappedU * rx
   const y = cy + uy * mappedU * ry
 
-  // Local scale: magnified near center, smoothly compressed toward the dome horizon
-  const centerBoost = 1 + d * 0.14
-  const lensCompression = (1 / (d * u * 0.88 + 1)) ** 0.78
-  const scale = Math.max(0.32, Math.min(1.55, centerBoost * lensCompression * camera.zoom ** 0.4))
+  // Gentle scale tapering from center toward outer canvas edges
+  const centerBoost = 1 + d * 0.10
+  const lensCompression = (1 / (d * u * 0.62 + 1)) ** 0.62
+  const scale = Math.max(0.42, Math.min(1.45, centerBoost * lensCompression * camera.zoom ** 0.42))
 
-  // Gentle spherical tilt toward the dome normal beyond the flat central sweet spot
-  const tiltStart = Math.max(0, u - 0.16)
-  const tiltMag = Math.min(34, tiltStart * d * 13.5)
+  // Subtle spherical tilt near the periphery while keeping central icons flat and crisp
+  const tiltStart = Math.max(0, u - 0.24)
+  const tiltMag = Math.min(18, tiltStart * d * 8.5)
   const tiltY = -ux * tiltMag
   const tiltX = uy * tiltMag
 
-  // Smooth fade-out only past the far spherical horizon
-  const opacity = u <= 1.35
+  // Smooth fade-out past the outer lens rim
+  const opacity = u <= 1.55
     ? 1
-    : Math.max(0, 1 - (u - 1.35) / 0.85)
+    : Math.max(0, 1 - (u - 1.55) / 0.9)
 
-  const margin = 90
+  const margin = 72
   const visible = opacity > 0.03
     && x > -margin
     && x < viewport.width + margin
@@ -1161,6 +1223,105 @@ export function projectFisheye(
 }
 
 /**
+ * Compute a smooth `[0, 1]` edge fade multiplier relative to the rectangular canvas bounds
+ * so nodes and links dissolve softly near all four viewport borders.
+ */
+export function computeViewportEdgeFade(
+  screenX: number,
+  screenY: number,
+  viewport: GraphViewport,
+  topInset = 0,
+  fadeMargin = 84,
+): number {
+  const leftDist = screenX
+  const rightDist = viewport.width - screenX
+  const topDist = screenY - topInset * 0.72
+  const bottomDist = viewport.height - screenY
+  const minDist = Math.min(leftDist, rightDist, topDist, bottomDist)
+  if (minDist <= 0)
+    return 0
+  if (minDist >= fadeMargin)
+    return 1
+  const t = minDist / fadeMargin
+  // Smoothstep for soft perceptual falloff
+  return t * t * (3 - 2 * t)
+}
+
+/**
+ * Resolve remaining screen-space bounding-box overlaps after fisheye projection so
+ * icons (including wide non-1:1 aspect-ratio icons) keep a clean minimum visual gap.
+ */
+export function resolveScreenOverlaps(
+  boxes: ScreenNodeBox[],
+  minGap = 10,
+  iterations = 4,
+): void {
+  const len = boxes.length
+  if (len < 2)
+    return
+
+  for (let iter = 0; iter < iterations; iter++) {
+    let anyMoved = false
+    for (let i = 0; i < len; i++) {
+      const a = boxes[i]
+      for (let j = i + 1; j < len; j++) {
+        const b = boxes[j]
+        const dx = b.x - a.x
+        const dy = b.y - a.y
+        const reqX = a.halfW + b.halfW + minGap
+        const reqY = a.halfH + b.halfH + minGap
+        const overlapX = reqX - Math.abs(dx)
+        const overlapY = reqY - Math.abs(dy)
+        if (overlapX <= 0 || overlapY <= 0)
+          continue
+
+        anyMoved = true
+        // Separate smoothly along the minimum-penetration vector
+        let pushX = 0
+        let pushY = 0
+        if (overlapX < overlapY) {
+          const sign = dx === 0
+            ? (i % 2 === 0
+                ? 1
+                : -1)
+            : (dx > 0
+                ? 1
+                : -1)
+          pushX = sign * (overlapX + 0.4)
+        }
+        else {
+          const sign = dy === 0
+            ? (j % 2 === 0
+                ? 1
+                : -1)
+            : (dy > 0
+                ? 1
+                : -1)
+          pushY = sign * (overlapY + 0.4)
+        }
+
+        if (a.pinned && !b.pinned) {
+          b.x += pushX
+          b.y += pushY
+        }
+        else if (b.pinned && !a.pinned) {
+          a.x -= pushX
+          a.y -= pushY
+        }
+        else if (!a.pinned && !b.pinned) {
+          a.x -= pushX * 0.5
+          a.y -= pushY * 0.5
+          b.x += pushX * 0.5
+          b.y += pushY * 0.5
+        }
+      }
+    }
+    if (!anyMoved)
+      break
+  }
+}
+
+/**
  * Sample an edge in world space and project each sample through the fisheye lens,
  * returning a smooth geodesic SVG path and arrowhead tip geometry.
  */
@@ -1174,6 +1335,7 @@ export function sampleFisheyeEdgePath(
   distortion: number,
   samples = 7,
   targetRadiusPx = 28,
+  offset?: EdgeEndpointOffset,
 ): ProjectedEdgeGeometry {
   const pts: ProjectedPoint[] = []
   let anyVisible = false
@@ -1184,6 +1346,10 @@ export function sampleFisheyeEdgePath(
     const wx = x1 + (x2 - x1) * t
     const wy = y1 + (y2 - y1) * t
     const p = projectFisheye(wx, wy, camera, viewport, distortion)
+    if (offset) {
+      p.x += offset.startDx * (1 - t) + offset.endDx * t
+      p.y += offset.startDy * (1 - t) + offset.endDy * t
+    }
     pts.push(p)
     if (p.visible)
       anyVisible = true
@@ -1249,7 +1415,7 @@ export function buildFisheyeDomeGrid(
   const rings: string[] = []
   const meridians: string[] = []
 
-  const ringRadii = [128, 250, 372, 494, 616]
+  const ringRadii = [142, 278, 414, 550, 686]
   const segments = 48
 
   for (const r of ringRadii) {
@@ -1265,7 +1431,7 @@ export function buildFisheyeDomeGrid(
   }
 
   const meridianCount = 8
-  const maxR = 640
+  const maxR = 720
   const radialSteps = 12
   for (let m = 0; m < meridianCount; m++) {
     const a = (m / meridianCount) * Math.PI

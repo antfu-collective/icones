@@ -6,20 +6,26 @@ import type {
   GraphViewport,
   IconGraphData,
   IconGraphNode,
+  ProjectedPoint,
   RelationMode,
+  ScreenNodeBox,
 } from '../utils/icon-graph'
 import { IconSetKey } from '../hooks'
 import { activeMode, bags, iconSize, sketchAlgorithm } from '../store'
 import {
   buildFisheyeDomeGrid,
   buildIconRelationGraph,
+  computeViewportEdgeFade,
   expandIconGraphFromNodes,
   pickDefaultGraphRoot,
   projectFisheye,
+  resolveScreenOverlaps,
   sampleFisheyeEdgePath,
 } from '../utils/icon-graph'
 import {
   acquireIconSvg,
+  getIconRatio,
+  onIconRatioChange,
   releaseIconSvg,
   requestIconLoad,
 } from '../utils/icon-render'
@@ -40,12 +46,14 @@ interface TrailItem {
 }
 
 const MAX_TRAIL = 6
-const DEFAULT_DISTORTION = 2.2
+const DEFAULT_DISTORTION = 0.85
 const DRAG_THRESHOLD_PX = 5
 const ZOOM_MIN = 0.55
 const ZOOM_MAX = 1.85
 const MAX_EXPLORED_NODES = 420
 const EXPAND_THROTTLE_MS = 140
+const SCREEN_NODE_GAP_PX = 12
+const EDGE_FADE_MARGIN_PX = 96
 
 const {
   icons,
@@ -531,77 +539,25 @@ function renderFrame(): boolean {
     ? adjacency.value.get(activeHover)
     : undefined
 
-  // Update geodesic curved edges
-  for (const edge of graph.value.edges) {
-    const pathEl = edgePathMap.get(edge.id)
-    const arrowEl = edgeArrowMap.get(edge.id)
-    const sAnim = animNodes.get(edge.source)
-    const tAnim = animNodes.get(edge.target)
-    if (!pathEl || !sAnim || !tAnim)
-      continue
-
-    const targetNode = nodeById.value.get(edge.target)
-    const targetRadius = targetNode?.depth === 0
-      ? 24
-      : targetNode?.depth === 1
-        ? 18
-        : 14
-
-    const geom = sampleFisheyeEdgePath(
-      sAnim.x,
-      sAnim.y,
-      tAnim.x,
-      tAnim.y,
-      camera,
-      projectionViewport,
-      currentDistortion,
-      7,
-      targetRadius,
-    )
-
-    if (!geom.visible) {
-      pathEl.setAttribute('d', '')
-      pathEl.style.opacity = '0'
-      if (arrowEl)
-        arrowEl.style.opacity = '0'
-      continue
-    }
-
-    const isHighlighted = Boolean(activeHover && (edge.source === activeHover || edge.target === activeHover))
-    const baseOpacity = edge.isCrossLink
-      ? 0.2
-      : edge.depth === 1
-        ? 0.6
-        : edge.depth === 2
-          ? 0.4
-          : edge.depth === 3
-            ? 0.28
-            : 0.2
-    const focusFactor = activeHover
-      ? (isHighlighted ? 1.5 : 0.18)
-      : 1
-    const edgeAlpha = Math.min(1, geom.opacity * Math.min(sAnim.alpha, tAnim.alpha) * baseOpacity * focusFactor)
-
-    pathEl.setAttribute('d', geom.path)
-    pathEl.style.opacity = edgeAlpha.toFixed(3)
-    pathEl.toggleAttribute('data-highlighted', isHighlighted)
-
-    if (arrowEl) {
-      if (edge.isCrossLink || edge.depth >= 4) {
-        arrowEl.style.opacity = '0'
-      }
-      else {
-        arrowEl.setAttribute(
-          'transform',
-          `translate(${geom.tipX.toFixed(1)} ${geom.tipY.toFixed(1)}) rotate(${geom.tipAngle.toFixed(1)})`,
-        )
-        arrowEl.style.opacity = Math.min(1, edgeAlpha * 1.15).toFixed(3)
-        arrowEl.toggleAttribute('data-highlighted', isHighlighted)
-      }
-    }
+  // 1. Project every node and compute aspect-ratio-aware screen bounding boxes
+  interface NodeFrameLayout {
+    node: IconGraphNode
+    el: HTMLElement
+    anim: AnimNode
+    proj: ProjectedPoint
+    rawX: number
+    rawY: number
+    finalScale: number
+    isHover: boolean
+    isConnected: boolean
+    box: ScreenNodeBox
+    edgeFade: number
   }
 
-  // Update GPU-accelerated node transforms
+  const nodeLayouts = new Map<string, NodeFrameLayout>()
+  const visibleBoxes: ScreenNodeBox[] = []
+  const iconPx = baseIconPx.value
+
   for (const node of graph.value.nodes) {
     const el = nodeElMap.get(node.id)
     const anim = animNodes.get(node.id)
@@ -609,8 +565,8 @@ function renderFrame(): boolean {
       continue
 
     const proj = projectFisheye(anim.x, anim.y, camera, projectionViewport, currentDistortion)
-    const screenX = proj.x
-    const screenY = proj.y + offsetY
+    const rawX = proj.x
+    const rawY = proj.y + offsetY
 
     if (!proj.visible) {
       el.style.opacity = '0'
@@ -625,34 +581,197 @@ function renderFrame(): boolean {
       : node.depth === 1
         ? 0.94
         : node.depth === 2
-          ? 0.86
+          ? 0.88
           : node.depth === 3
-            ? 0.8
-            : 0.74
-    const hoverScale = isHover ? 1.18 : 1
-    const finalScale = Math.max(0.32, Math.min(1.48, proj.scale * depthScaleBoost * hoverScale))
-
-    const dimFactor = activeHover && !isHover && !isConnected
-      ? 0.36
+            ? 0.82
+            : 0.78
+    const hoverScale = isHover
+      ? 1.15
       : 1
-    const finalOpacity = Math.min(1, proj.opacity * anim.alpha * dimFactor)
+    const finalScale = Math.max(0.42, Math.min(1.45, proj.scale * depthScaleBoost * hoverScale))
+
+    // Account for non-1:1 aspect-ratio icons when computing collision bounds
+    const rawRatio = getIconRatio(toFullId(node.id))
+    const visualRatio = Math.max(1, Math.min(2.2, rawRatio))
+    const glyphH = node.depth === 0
+      ? iconPx * 1.22
+      : iconPx
+    const padX = node.depth === 0
+      ? 10
+      : node.depth >= 2
+        ? 6
+        : 7
+    const padY = node.depth === 0
+      ? 9
+      : node.depth >= 2
+        ? 5
+        : 6
+    const halfW = ((glyphH * visualRatio) * 0.5 + padX) * finalScale
+    const halfH = (glyphH * 0.5 + padY) * finalScale
+
+    const box: ScreenNodeBox = {
+      id: node.id,
+      x: rawX,
+      y: rawY,
+      halfW,
+      halfH,
+      pinned: node.depth === 0,
+    }
+    visibleBoxes.push(box)
+    nodeLayouts.set(node.id, {
+      node,
+      el,
+      anim,
+      proj,
+      rawX,
+      rawY,
+      finalScale,
+      isHover,
+      isConnected,
+      box,
+      edgeFade: 1,
+    })
+  }
+
+  // 2. Enforce clean minimal spacing between rendered icons in screen space
+  resolveScreenOverlaps(visibleBoxes, SCREEN_NODE_GAP_PX, 5)
+
+  // Compute rectangular canvas edge fade from final resolved positions
+  for (const layout of nodeLayouts.values()) {
+    layout.edgeFade = computeViewportEdgeFade(
+      layout.box.x,
+      layout.box.y,
+      vp,
+      topInset.value,
+      EDGE_FADE_MARGIN_PX,
+    )
+  }
+
+  // 3. Draw desaturated geodesic curved edges anchored to exact overlap-resolved node centers
+  for (const edge of graph.value.edges) {
+    const pathEl = edgePathMap.get(edge.id)
+    const arrowEl = edgeArrowMap.get(edge.id)
+    const sAnim = animNodes.get(edge.source)
+    const tAnim = animNodes.get(edge.target)
+    if (!pathEl || !sAnim || !tAnim)
+      continue
+
+    const sLayout = nodeLayouts.get(edge.source)
+    const tLayout = nodeLayouts.get(edge.target)
+    if (!sLayout && !tLayout) {
+      pathEl.setAttribute('d', '')
+      pathEl.style.opacity = '0'
+      if (arrowEl)
+        arrowEl.style.opacity = '0'
+      continue
+    }
+
+    const endpointOffset = {
+      startDx: sLayout
+        ? sLayout.box.x - sLayout.rawX
+        : 0,
+      startDy: sLayout
+        ? sLayout.box.y - sLayout.rawY
+        : 0,
+      endDx: tLayout
+        ? tLayout.box.x - tLayout.rawX
+        : 0,
+      endDy: tLayout
+        ? tLayout.box.y - tLayout.rawY
+        : 0,
+    }
+
+    const targetRadius = tLayout
+      ? Math.max(tLayout.box.halfW, tLayout.box.halfH) / Math.max(0.4, tLayout.proj.scale) + 3
+      : 18
+
+    const geom = sampleFisheyeEdgePath(
+      sAnim.x,
+      sAnim.y,
+      tAnim.x,
+      tAnim.y,
+      camera,
+      projectionViewport,
+      currentDistortion,
+      7,
+      targetRadius,
+      endpointOffset,
+    )
+
+    if (!geom.visible) {
+      pathEl.setAttribute('d', '')
+      pathEl.style.opacity = '0'
+      if (arrowEl)
+        arrowEl.style.opacity = '0'
+      continue
+    }
+
+    const sFade = sLayout
+      ? sLayout.edgeFade
+      : 0
+    const tFade = tLayout
+      ? tLayout.edgeFade
+      : 0
+    const edgeFade = Math.min(sFade, tFade) * 0.65 + Math.max(sFade, tFade) * 0.35
+
+    const isHighlighted = Boolean(activeHover && (edge.source === activeHover || edge.target === activeHover))
+    const baseOpacity = edge.isCrossLink
+      ? 0.14
+      : edge.depth === 1
+        ? 0.44
+        : edge.depth === 2
+          ? 0.30
+          : edge.depth === 3
+            ? 0.22
+            : 0.16
+    const focusFactor = activeHover
+      ? (isHighlighted ? 1.9 : 0.16)
+      : 1
+    const edgeAlpha = Math.min(0.92, geom.opacity * edgeFade * Math.min(sAnim.alpha, tAnim.alpha) * baseOpacity * focusFactor)
+
+    pathEl.setAttribute('d', geom.path)
+    pathEl.style.opacity = edgeAlpha.toFixed(3)
+    pathEl.toggleAttribute('data-highlighted', isHighlighted)
+
+    if (arrowEl) {
+      if (edge.isCrossLink || edge.depth >= 4 || edgeAlpha < 0.04) {
+        arrowEl.style.opacity = '0'
+      }
+      else {
+        arrowEl.setAttribute(
+          'transform',
+          `translate(${geom.tipX.toFixed(1)} ${geom.tipY.toFixed(1)}) rotate(${geom.tipAngle.toFixed(1)})`,
+        )
+        arrowEl.style.opacity = Math.min(0.9, edgeAlpha * 1.1).toFixed(3)
+        arrowEl.toggleAttribute('data-highlighted', isHighlighted)
+      }
+    }
+  }
+
+  // 4. Apply GPU-accelerated transforms & edge fade to every visible node
+  for (const layout of nodeLayouts.values()) {
+    const { node, el, anim, proj, finalScale, isHover, isConnected, box, edgeFade } = layout
+    const dimFactor = activeHover && !isHover && !isConnected
+      ? 0.34
+      : 1
+    const finalOpacity = Math.min(1, proj.opacity * edgeFade * anim.alpha * dimFactor)
 
     const tiltX = isHover
-      ? proj.tiltX * 0.2
+      ? proj.tiltX * 0.15
       : proj.tiltX
     const tiltY = isHover
-      ? proj.tiltY * 0.2
+      ? proj.tiltY * 0.15
       : proj.tiltY
     const zIndex = isHover
       ? 500
       : node.depth === 0
         ? 300
-        : Math.max(10, Math.round(200 - proj.radialDist * 140 - node.depth * 15))
+        : Math.max(10, Math.round(200 - proj.radialDist * 120 - node.depth * 14))
 
-    el.style.transform = `translate3d(${screenX.toFixed(1)}px, ${screenY.toFixed(1)}px, 0) translate(-50%, -50%) perspective(900px) rotateX(${tiltX.toFixed(1)}deg) rotateY(${tiltY.toFixed(1)}deg) scale(${finalScale.toFixed(3)})`
+    el.style.transform = `translate3d(${box.x.toFixed(1)}px, ${box.y.toFixed(1)}px, 0) translate(-50%, -50%) perspective(1100px) rotateX(${tiltX.toFixed(1)}deg) rotateY(${tiltY.toFixed(1)}deg) scale(${finalScale.toFixed(3)})`
     el.style.opacity = finalOpacity.toFixed(3)
     el.style.zIndex = String(zIndex)
-    el.style.pointerEvents = finalOpacity > 0.14
+    el.style.pointerEvents = finalOpacity > 0.12
       ? 'auto'
       : 'none'
     el.toggleAttribute('data-connected', isConnected)
@@ -1033,6 +1152,7 @@ watch([singleCollectionId, sketchAlgorithm], () => {
 
 // --- Stage size & top bar inset measurement ---
 let resizeObserver: ResizeObserver | undefined
+let unsubRatio: (() => void) | undefined
 
 function measureStage() {
   const el = stageRef.value
@@ -1065,6 +1185,7 @@ onMounted(() => {
     resizeObserver = new ResizeObserver(measureStage)
     resizeObserver.observe(stageRef.value)
   }
+  unsubRatio = onIconRatioChange(scheduleFrame)
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('resize', measureStage, { passive: true })
 })
@@ -1073,6 +1194,7 @@ onBeforeUnmount(() => {
   if (rafId !== undefined)
     cancelAnimationFrame(rafId)
   resizeObserver?.disconnect()
+  unsubRatio?.()
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('resize', measureStage)
 })
@@ -1304,8 +1426,8 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
             v-model.number="distortion"
             type="range"
             min="0"
-            max="3.4"
-            step="0.1"
+            max="2.6"
+            step="0.05"
             class="hud-slider"
             aria-label="Fisheye lens distortion strength"
           >
@@ -1391,9 +1513,12 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 
 <style scoped>
 .fisheye-stage {
-  --graph-semantic: var(--k-accent);
-  --graph-visual: light-dark(#6366f1, #818cf8);
-  --graph-both: color-mix(in srgb, var(--k-accent) 72%, light-dark(#0ea5e9, #38bdf8));
+  --graph-semantic: color-mix(in srgb, var(--k-muted) 68%, var(--k-accent) 32%);
+  --graph-visual: color-mix(in srgb, var(--k-muted) 72%, light-dark(#6366f1, #818cf8) 28%);
+  --graph-both: color-mix(in srgb, var(--k-muted) 56%, var(--k-accent) 44%);
+  --graph-semantic-active: color-mix(in srgb, var(--k-muted) 20%, var(--k-accent) 80%);
+  --graph-visual-active: color-mix(in srgb, var(--k-muted) 22%, light-dark(#6366f1, #818cf8) 78%);
+  --graph-both-active: var(--k-accent);
 
   position: relative;
   flex: 1 1 0;
@@ -1405,9 +1530,9 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   cursor: grab;
   background:
     radial-gradient(
-      ellipse 68% 62% at 50% calc(50% + var(--graph-top-inset, 0px) * 0.42),
-      color-mix(in srgb, var(--k-accent) 6%, transparent) 0%,
-      transparent 72%
+      ellipse 78% 72% at 50% calc(50% + var(--graph-top-inset, 0px) * 0.42),
+      color-mix(in srgb, var(--k-accent) 3.5%, transparent) 0%,
+      transparent 76%
     ),
     var(--k-surface);
 }
@@ -1428,6 +1553,26 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   width: 100%;
   height: 100%;
   pointer-events: none;
+  mask-image:
+    linear-gradient(to right, transparent 0, #000 72px, #000 calc(100% - 72px), transparent 100%),
+    linear-gradient(
+      to bottom,
+      transparent 0,
+      #000 calc(var(--graph-top-inset, 0px) + 56px),
+      #000 calc(100% - 72px),
+      transparent 100%
+    );
+  mask-composite: intersect;
+  -webkit-mask-image:
+    linear-gradient(to right, transparent 0, #000 72px, #000 calc(100% - 72px), transparent 100%),
+    linear-gradient(
+      to bottom,
+      transparent 0,
+      #000 calc(var(--graph-top-inset, 0px) + 56px),
+      #000 calc(100% - 72px),
+      transparent 100%
+    );
+  -webkit-mask-composite: source-in;
 }
 
 .dome-ring,
@@ -1435,7 +1580,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   fill: none;
   stroke: var(--k-line);
   stroke-width: 1;
-  opacity: 0.42;
+  opacity: 0.28;
 }
 
 .dome-ring {
@@ -1443,38 +1588,52 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 }
 
 .dome-line {
-  opacity: 0.24;
+  opacity: 0.16;
 }
 
 .graph-edge {
   fill: none;
   stroke-linecap: round;
-  transition: stroke-width 0.14s ease;
+  transition:
+    stroke 0.14s ease,
+    stroke-width 0.14s ease;
 }
 
 .graph-edge.edge-semantic {
   stroke: var(--graph-semantic);
-  stroke-width: 1.2;
+  stroke-width: 1.15;
 }
 
 .graph-edge.edge-visual {
   stroke: var(--graph-visual);
-  stroke-width: 1.2;
+  stroke-width: 1.15;
   stroke-dasharray: 4 3.5;
 }
 
 .graph-edge.edge-both {
   stroke: var(--graph-both);
-  stroke-width: 1.5;
+  stroke-width: 1.35;
 }
 
 .graph-edge.is-cross {
-  stroke-width: 0.9;
+  stroke-width: 0.85;
   stroke-dasharray: 2 3.5;
 }
 
 .graph-edge[data-highlighted] {
-  stroke-width: 2;
+  stroke-width: 1.85;
+}
+
+.graph-edge.edge-semantic[data-highlighted] {
+  stroke: var(--graph-semantic-active);
+}
+
+.graph-edge.edge-visual[data-highlighted] {
+  stroke: var(--graph-visual-active);
+}
+
+.graph-edge.edge-both[data-highlighted] {
+  stroke: var(--graph-both-active);
 }
 
 .graph-arrow.arrow-semantic {
@@ -1487,6 +1646,18 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 
 .graph-arrow.arrow-both {
   fill: var(--graph-both);
+}
+
+.graph-arrow.arrow-semantic[data-highlighted] {
+  fill: var(--graph-semantic-active);
+}
+
+.graph-arrow.arrow-visual[data-highlighted] {
+  fill: var(--graph-visual-active);
+}
+
+.graph-arrow.arrow-both[data-highlighted] {
+  fill: var(--graph-both-active);
 }
 
 .fisheye-nodes {
@@ -1512,10 +1683,10 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 7px;
+  padding: 6px 7px;
   border: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--k-surface) 84%, transparent);
+  border-radius: calc(var(--k-radius) * 0.9);
+  background: color-mix(in srgb, var(--k-fg) 3.5%, var(--k-surface));
   color: var(--k-icon);
   cursor: pointer;
   pointer-events: auto;
@@ -1529,9 +1700,9 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 .graph-node:hover,
 .graph-node[data-hovered],
 .graph-node:focus-visible {
-  background: color-mix(in srgb, var(--k-accent) 14%, var(--k-surface));
+  background: color-mix(in srgb, var(--k-accent) 12%, var(--k-surface));
   color: var(--k-accent);
-  box-shadow: 0 0 18px color-mix(in srgb, var(--k-accent) 20%, transparent);
+  box-shadow: 0 2px 14px color-mix(in srgb, var(--k-accent) 16%, transparent);
   outline: none;
 }
 
@@ -1540,14 +1711,15 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 }
 
 .graph-node.is-root {
-  padding: 11px;
-  background: color-mix(in srgb, var(--k-accent) 12%, var(--k-surface));
+  padding: 9px 10px;
+  border-radius: calc(var(--k-radius) * 1.15);
+  background: color-mix(in srgb, var(--k-accent) 11%, var(--k-surface));
   color: var(--k-accent);
-  box-shadow: 0 0 24px color-mix(in srgb, var(--k-accent) 22%, transparent);
+  box-shadow: 0 2px 20px color-mix(in srgb, var(--k-accent) 18%, transparent);
 }
 
 .graph-node.is-bag {
-  background: color-mix(in srgb, var(--k-accent) 16%, var(--k-surface));
+  background: color-mix(in srgb, var(--k-accent) 15%, var(--k-surface));
   color: var(--k-accent);
 }
 
@@ -1559,17 +1731,17 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 .graph-node.depth-3,
 .graph-node.depth-4,
 .graph-node.depth-5 {
-  padding: 5px;
+  padding: 5px 6px;
 }
 
 .node-kind-dot {
   position: absolute;
   top: 3px;
   right: 3px;
-  width: 5px;
-  height: 5px;
+  width: 4px;
+  height: 4px;
   border-radius: 999px;
-  opacity: 0.78;
+  opacity: 0.55;
 }
 
 .dot-semantic {
@@ -1601,7 +1773,8 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 
 .node-icon :deep(svg) {
   display: block;
-  width: 1em;
+  width: auto;
+  max-width: 2.2em;
   height: 1em;
 }
 
@@ -1634,7 +1807,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 .hud-top-left,
 .hud-bottom-bar {
   position: absolute;
-  z-index: 30;
+  z-index: 600;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

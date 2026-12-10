@@ -6,9 +6,11 @@ import { describe, expect, it } from 'vitest'
 import {
   buildFisheyeDomeGrid,
   buildIconRelationGraph,
+  computeViewportEdgeFade,
   expandIconGraphFromNodes,
   pickDefaultGraphRoot,
   projectFisheye,
+  resolveScreenOverlaps,
   sampleFisheyeEdgePath,
 } from '../src/utils/icon-graph'
 import { createAliasIndex, findRelatedIconsDetailed } from '../src/utils/related-icons'
@@ -230,5 +232,57 @@ describe('fisheye projection & geodesic edge curves', () => {
     const grid = buildFisheyeDomeGrid(camera, viewport, 2.2)
     expect(grid.rings).toHaveLength(5)
     expect(grid.meridians).toHaveLength(8)
+  })
+
+  it('resolves screen-space overlaps with minimal spacing including wide non-1:1 icons', () => {
+    const boxes = [
+      {
+        id: 'root',
+        x: 500,
+        y: 350,
+        halfW: 24,
+        halfH: 24,
+        pinned: true,
+      },
+      {
+        id: 'wide',
+        x: 520,
+        y: 350,
+        halfW: 40,
+        halfH: 18,
+      },
+      {
+        id: 'near',
+        x: 530,
+        y: 354,
+        halfW: 18,
+        halfH: 18,
+      },
+    ]
+    resolveScreenOverlaps(boxes, 12, 8)
+
+    // Pinned root does not move
+    expect(boxes[0].x).toBe(500)
+    expect(boxes[0].y).toBe(350)
+
+    // Every pair must respect half-extents + minimal gap along at least one axis
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]
+        const b = boxes[j]
+        const separatedX = Math.abs(b.x - a.x) >= a.halfW + b.halfW + 11.5
+        const separatedY = Math.abs(b.y - a.y) >= a.halfH + b.halfH + 11.5
+        expect(separatedX || separatedY).toBe(true)
+      }
+    }
+  })
+
+  it('fades smoothly near all four viewport edges', () => {
+    const vp = { width: 1000, height: 700 }
+    expect(computeViewportEdgeFade(500, 350, vp, 100, 90)).toBe(1)
+    expect(computeViewportEdgeFade(45, 350, vp, 100, 90)).toBeCloseTo(0.5, 2)
+    expect(computeViewportEdgeFade(955, 350, vp, 100, 90)).toBeCloseTo(0.5, 2)
+    expect(computeViewportEdgeFade(0, 350, vp, 100, 90)).toBe(0)
+    expect(computeViewportEdgeFade(500, 700, vp, 100, 90)).toBe(0)
   })
 })
