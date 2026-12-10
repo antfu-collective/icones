@@ -487,10 +487,8 @@ export function createAgentTools(router: Router): AgentTool[] {
         const prefix = icon.split(':')[0]
         const info = findCollection(prefix)
         const query: Record<string, string> = { icon }
-        if (view === 'graph' && isGraphViewSupported({ collectionId: prefix, collectionCategory: info.category })) {
+        if (view === 'graph' && isGraphViewSupported({ collectionId: prefix, collectionCategory: info.category }))
           query.view = 'graph'
-          query.focus = icon
-        }
         await router.push({
           path: `/collection/${prefix}`,
           query,

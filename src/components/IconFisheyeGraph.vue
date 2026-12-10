@@ -82,14 +82,11 @@ const {
   search,
   current,
   collectionCategories,
-  graphFocus,
   graphSearchOnly,
-  detailDocked,
   sketchMatches,
   select,
-  inspectIcon,
-  focusGraphIcon,
-  exitGraphFocus,
+  selectIcon,
+  exitGraph,
 } = inject(IconSetKey)!
 
 const stageRef = ref<HTMLElement>()
@@ -114,7 +111,6 @@ const zoomPercent = ref(100)
 const aliasReady = ref(getCachedAliasIndex() !== null)
 const visualLoading = ref(false)
 const collectionIndex = shallowRef<SketchIndex | null>(null)
-const searchDriven = ref(false)
 const prefersReducedMotion = usePreferredReducedMotion()
 
 const viewport = ref<GraphViewport>({ width: 960, height: 640 })
@@ -177,12 +173,6 @@ function shortLabel(nodeId: string): string {
 
 const bagSet = computed(() => new Set(bags.value))
 
-const focusNodeName = computed(() => {
-  if (!graphFocus.value)
-    return null
-  return stripNs(graphFocus.value) || null
-})
-
 const currentNodeName = computed(() => {
   if (!current.value)
     return null
@@ -203,11 +193,11 @@ const activeRoots = computed<string[]>(() => {
   if (!pool.length)
     return []
   return pickCenterMatches(pool, {
-    focus: focusNodeName.value,
+    focus: currentNodeName.value,
     current: currentNodeName.value,
     search: search.value,
     isSketch: sketchMatches.value !== null,
-    searchDriven: searchDriven.value,
+    searchDriven: !currentNodeName.value,
     maxCenters: 6,
     fallbackPool: hasActiveQuery.value && !graphSearchOnly.value
       ? iconSource.value
@@ -299,9 +289,8 @@ function scheduleBaseGraphRebuild(delayMs = 0) {
 
 resetExpandedFromBase(baseGraph.value)
 
-// Immediate rebuild for explicit user controls (focus switch, mode, depth, search-only toggle)
+// Immediate rebuild for explicit user controls (selection switch, mode, depth, search-only toggle)
 watch([
-  focusNodeName,
   currentNodeName,
   effectiveRelationMode,
   maxDepth,
@@ -318,7 +307,6 @@ watch([
   collectionIndex,
   collectionCategories,
   aliasReady,
-  searchDriven,
 ], () => {
   scheduleBaseGraphRebuild(SEARCH_REBUILD_DEBOUNCE_MS)
 })
@@ -488,14 +476,10 @@ function navigateToNode(nodeId: string, pushHistory = true) {
   if (!nodeId)
     return
   const fullId = toFullId(nodeId)
-  searchDriven.value = false
   hoveredId.value = null
   if (pushHistory)
     recordHistory(nodeId)
-  focusGraphIcon(fullId, {
-    inspect: detailDocked.value,
-    transition: false,
-  })
+  selectIcon(fullId)
   recenterCamera(false)
 }
 
@@ -529,18 +513,13 @@ function onNodeClick(node: IconGraphNode, event: MouseEvent) {
     select(fullId, event)
     return
   }
-  if (node.id === graph.value.rootId) {
-    inspectIcon(fullId)
+  // Clicking the currently selected icon toggles selection off
+  if (current.value === fullId) {
+    hoveredId.value = null
+    selectIcon('')
     return
   }
   navigateToNode(node.id)
-}
-
-function onNodeDoubleClick(node: IconGraphNode) {
-  const fullId = toFullId(node.id)
-  if (node.id !== graph.value.rootId)
-    navigateToNode(node.id)
-  inspectIcon(fullId)
 }
 
 function onStageClick(event: MouseEvent) {
@@ -548,7 +527,10 @@ function onStageClick(event: MouseEvent) {
     return
   if ((event.target as HTMLElement)?.closest('[data-graph-node], [data-graph-hud]'))
     return
-  exitGraphFocus({ iconId: graph.value.rootId })
+  if (current.value)
+    selectIcon('')
+  else
+    exitGraph(graph.value.rootId)
 }
 
 function onStageDoubleClick(event: MouseEvent) {
@@ -1400,8 +1382,8 @@ watch([
 })
 
 watch(graphSearchOnly, (only) => {
-  if (only && focusNodeName.value && !icons.value.includes(focusNodeName.value))
-    graphFocus.value = ''
+  if (only && currentNodeName.value && !icons.value.includes(currentNodeName.value))
+    selectIcon('')
   geometrySettled = false
   scheduleFrame()
 })
@@ -1541,10 +1523,11 @@ function onKeyDown(event: KeyboardEvent) {
   const step = 90 / Math.max(0.5, camera.zoom)
   switch (event.key) {
     case 'Escape':
-      if (!current.value) {
-        event.preventDefault()
-        exitGraphFocus({ iconId: graph.value.rootId })
-      }
+      event.preventDefault()
+      if (current.value)
+        selectIcon('')
+      else
+        exitGraph(graph.value.rootId)
       break
     case 'ArrowLeft':
       event.preventDefault()
@@ -1590,7 +1573,6 @@ function onKeyDown(event: KeyboardEvent) {
 
 // --- Sync external selection & search ---
 watch([search, sketchMatches], () => {
-  searchDriven.value = true
   recenterCamera(false)
 })
 
@@ -1600,9 +1582,6 @@ watch(current, (next, prev) => {
   const stripped = stripNs(next)
   if (!stripped)
     return
-  searchDriven.value = false
-  if (graphFocus.value && graphFocus.value !== next)
-    graphFocus.value = ''
   recenterCamera(false)
 })
 
@@ -1847,10 +1826,9 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
             'is-search-related': hasActiveQuery && !graphSearchOnly && !node.isSearchMatch,
           },
         ]"
-        :aria-label="node.id === graph.rootId ? `${toFullId(node.id)} (centered, click for details)` : `${toFullId(node.id)} (${relationLabel(node)}, click to focus)`"
-        :aria-pressed="activeMode === 'select' ? bagSet.has(toFullId(node.id)) : undefined"
+        :aria-label="current === toFullId(node.id) ? `${toFullId(node.id)} (selected, click to deselect)` : `${toFullId(node.id)} (${relationLabel(node)}, click to select)`"
+        :aria-pressed="activeMode === 'select' ? bagSet.has(toFullId(node.id)) : current === toFullId(node.id)"
         @click="onNodeClick(node, $event)"
-        @dblclick.stop="onNodeDoubleClick(node)"
         @pointerenter="hoveredId = node.id"
         @pointerleave="hoveredId === node.id && (hoveredId = null)"
         @focus="hoveredId = node.id"
@@ -1873,7 +1851,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
           class="hud-pill hud-back-btn"
           aria-label="Back to grid view"
           title="Back to grid (Esc)"
-          @click="exitGraphFocus({ iconId: graph.rootId })"
+          @click="exitGraph(graph.rootId)"
         >
           ← Grid
         </button>
@@ -2031,7 +2009,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
             </template>
           </span>
           <span class="inspector-hint">
-            {{ hoveredNode.id === graph.rootId ? 'Click to inspect' : 'Click to focus' }}
+            {{ current === toFullId(hoveredNode.id) ? 'Click to deselect' : 'Click to select' }}
           </span>
         </template>
         <template v-else-if="rootNode">
@@ -2051,11 +2029,20 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
             </template>
           </span>
           <button
+            v-if="current !== toFullId(rootNode.id)"
             type="button"
             class="hud-action-btn"
-            @click="inspectIcon(toFullId(rootNode.id))"
+            @click="selectIcon(toFullId(rootNode.id))"
           >
-            Inspect
+            Select
+          </button>
+          <button
+            v-else
+            type="button"
+            class="hud-action-btn"
+            @click="selectIcon('')"
+          >
+            Deselect
           </button>
         </template>
       </div>

@@ -19,7 +19,6 @@ export interface IconSetContext {
   collectionCategories: ComputedRef<Record<string, string[]> | undefined>
   viewMode: ComputedRef<CollectionListType>
   graphArmed: ComputedRef<boolean>
-  graphFocus: Ref<string>
   graphSearchOnly: Ref<boolean>
   detailDocked: ComputedRef<boolean>
   sketchMatches: Ref<string[] | null>
@@ -27,9 +26,8 @@ export interface IconSetContext {
   sketchWrap: Ref<SketchWrapSpacer>
   canWrapIcons: ComputedRef<boolean>
   select: (icon: string, event?: MouseEvent) => void
-  inspectIcon: (icon: string) => void
-  focusGraphIcon: (icon: string, options?: { inspect?: boolean, transition?: boolean }) => void
-  exitGraphFocus: (options?: { iconId?: string, disableMode?: boolean }) => void
+  selectIcon: (icon: string) => void
+  exitGraph: (iconId?: string) => void
   loadMore: (step?: number) => void
 }
 

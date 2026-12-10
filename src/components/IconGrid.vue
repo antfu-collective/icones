@@ -26,7 +26,7 @@ const {
   graphArmed,
   sketchWrap,
   select,
-  exitGraphFocus,
+  exitGraph,
   loadMore,
 } = inject(IconSetKey)!
 
@@ -272,7 +272,7 @@ watch([
         type="button"
         class="graph-armed-exit"
         aria-label="Exit graph mode"
-        @click="exitGraphFocus({ disableMode: true })"
+        @click="exitGraph()"
       >
         Done
       </button>
