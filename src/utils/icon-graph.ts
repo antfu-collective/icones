@@ -54,6 +54,25 @@ export interface BuildIconGraphOptions {
   aliasIndex?: AliasIndex | null
 }
 
+export interface ExpandIconGraphOptions {
+  graph: IconGraphData
+  frontierIds: readonly string[]
+  expandedIds: Set<string>
+  pool: readonly string[]
+  sketchIndex?: SketchIndex | null
+  categories?: Record<string, string[]>
+  relationMode?: RelationMode
+  aliasIndex?: AliasIndex | null
+  branchCap?: number
+  maxTotalNodes?: number
+}
+
+export interface ExpandIconGraphResult {
+  graph: IconGraphData
+  addedNodes: IconGraphNode[]
+  addedEdges: IconGraphEdge[]
+}
+
 export interface GraphCamera {
   x: number
   y: number
@@ -555,6 +574,312 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
     edges,
     maxDepth,
     worldRadius,
+  }
+}
+
+/**
+ * Incrementally expand an existing graph outward from frontier nodes that have
+ * entered the viewport during drag/scroll navigation, keeping existing node
+ * positions fixed so the canvas stays stable while new icons bloom outward.
+ */
+export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): ExpandIconGraphResult | null {
+  const {
+    graph,
+    frontierIds,
+    expandedIds,
+    pool,
+    sketchIndex = null,
+    categories,
+    relationMode = 'all',
+    aliasIndex,
+    branchCap = 4,
+    maxTotalNodes = 420,
+  } = options
+
+  if (!frontierIds.length || !graph.nodes.length || graph.nodes.length >= maxTotalNodes)
+    return null
+
+  const nodeMap = new Map<string, IconGraphNode>()
+  for (const node of graph.nodes)
+    nodeMap.set(node.id, node)
+
+  const seenEdges = new Set<string>()
+  const crossLinkCount = new Map<string, number>()
+  for (const edge of graph.edges) {
+    seenEdges.add(edgeKey(edge.source, edge.target))
+    if (edge.isCrossLink) {
+      crossLinkCount.set(edge.source, (crossLinkCount.get(edge.source) ?? 0) + 1)
+      crossLinkCount.set(edge.target, (crossLinkCount.get(edge.target) ?? 0) + 1)
+    }
+  }
+
+  const filterIds = new Set(pool)
+  const effectiveSketch = sketchIndex && sketchIndex.ids.length > 0
+    ? sketchIndex
+    : null
+  const sketchFilterIds = effectiveSketch && pool.length < effectiveSketch.ids.length
+    ? filterIds
+    : undefined
+  const namePool = pool.length <= 4000
+    ? pool
+    : pool.slice(0, 4000)
+  const iconToCats = buildCategoryLookup(categories)
+
+  const addedNodes: IconGraphNode[] = []
+  const addedEdges: IconGraphEdge[] = []
+  let totalCount = graph.nodes.length
+
+  for (const frontierId of frontierIds) {
+    if (totalCount >= maxTotalNodes)
+      break
+    if (expandedIds.has(frontierId))
+      continue
+    const parent = nodeMap.get(frontierId)
+    if (!parent)
+      continue
+    expandedIds.add(frontierId)
+
+    const fetchLimit = Math.max(branchCap * 3, 14)
+    let results: RelatedIconDetail[]
+    if (effectiveSketch && relationMode !== 'semantic') {
+      results = findRelatedIconsDetailed(effectiveSketch, frontierId, {
+        limit: fetchLimit,
+        minVisualScore: relationMode === 'visual'
+          ? 0.44
+          : 0.58,
+        minNameScore: 0.46,
+        filterIds: sketchFilterIds,
+        aliasIndex,
+        relationMode,
+      })
+    }
+    else if (effectiveSketch) {
+      results = findRelatedIconsDetailed(effectiveSketch, frontierId, {
+        limit: fetchLimit,
+        minNameScore: 0.46,
+        filterIds: sketchFilterIds,
+        aliasIndex,
+        relationMode: 'semantic',
+      })
+    }
+    else {
+      results = matchRelatedByNameDetailed(namePool, frontierId, {
+        limit: fetchLimit,
+        minNameScore: 0.46,
+        aliasIndex,
+      })
+    }
+
+    if (results.length < branchCap && categories && iconToCats) {
+      const exclude = new Set<string>([
+        frontierId,
+        ...results.map(r => r.id),
+      ])
+      const siblings = getCategorySiblings(
+        frontierId,
+        categories,
+        iconToCats,
+        filterIds,
+        exclude,
+        branchCap - results.length,
+      )
+      results = [
+        ...results,
+        ...siblings,
+      ]
+    }
+
+    const newForParent: RelatedIconDetail[] = []
+    for (const neighbor of results) {
+      if (neighbor.id === frontierId)
+        continue
+      const existing = nodeMap.get(neighbor.id)
+      if (existing) {
+        const key = edgeKey(frontierId, existing.id)
+        const pLinks = crossLinkCount.get(frontierId) ?? 0
+        const tLinks = crossLinkCount.get(existing.id) ?? 0
+        if (
+          !seenEdges.has(key)
+          && existing.depth >= 1
+          && neighbor.score >= 0.62
+          && pLinks < 2
+          && tLinks < 2
+        ) {
+          seenEdges.add(key)
+          crossLinkCount.set(frontierId, pLinks + 1)
+          crossLinkCount.set(existing.id, tLinks + 1)
+          addedEdges.push({
+            id: `${frontierId}->${existing.id}`,
+            source: frontierId,
+            target: existing.id,
+            depth: Math.max(parent.depth, existing.depth),
+            score: neighbor.score,
+            semanticScore: neighbor.semanticScore,
+            visualScore: neighbor.visualScore,
+            kind: neighbor.kind,
+            isCrossLink: true,
+          })
+        }
+        continue
+      }
+
+      if (newForParent.length >= branchCap || totalCount + newForParent.length >= maxTotalNodes)
+        continue
+      newForParent.push(neighbor)
+    }
+
+    if (!newForParent.length)
+      continue
+
+    const parentDist = Math.hypot(parent.worldX, parent.worldY)
+    const outAngle = parentDist > 1
+      ? Math.atan2(parent.worldY, parent.worldX)
+      : parent.angle
+    const count = newForParent.length
+    const fanSpread = Math.min(1.15, (count - 1) * 0.34)
+
+    for (let i = 0; i < count; i++) {
+      const neighbor = newForParent[i]
+      const offset = count === 1
+        ? 0
+        : -fanSpread * 0.5 + (i / (count - 1)) * fanSpread
+      const angle = outAngle + offset
+      const step = 114 + (1 - Math.min(1, neighbor.score)) * 18
+      const child: IconGraphNode = {
+        id: neighbor.id,
+        depth: parent.depth + 1,
+        parentId: parent.id,
+        score: neighbor.score,
+        semanticScore: neighbor.semanticScore,
+        visualScore: neighbor.visualScore,
+        kind: neighbor.kind,
+        isSearchHint: false,
+        worldX: parent.worldX + Math.cos(angle) * step,
+        worldY: parent.worldY + Math.sin(angle) * step,
+        angle,
+      }
+      nodeMap.set(child.id, child)
+      addedNodes.push(child)
+      totalCount++
+
+      const key = edgeKey(parent.id, child.id)
+      seenEdges.add(key)
+      addedEdges.push({
+        id: `${parent.id}->${child.id}`,
+        source: parent.id,
+        target: child.id,
+        depth: child.depth,
+        score: neighbor.score,
+        semanticScore: neighbor.semanticScore,
+        visualScore: neighbor.visualScore,
+        kind: neighbor.kind,
+        isCrossLink: false,
+      })
+    }
+  }
+
+  if (!addedNodes.length && !addedEdges.length)
+    return null
+
+  // Local collision relaxation ONLY on newly added nodes so existing nodes stay completely still
+  if (addedNodes.length > 0) {
+    const allNodes = [
+      ...graph.nodes,
+      ...addedNodes,
+    ]
+    const fx = new Float64Array(addedNodes.length)
+    const fy = new Float64Array(addedNodes.length)
+
+    for (let iter = 0; iter < 16; iter++) {
+      fx.fill(0)
+      fy.fill(0)
+      const damping = 0.28 * (1 - iter / 22)
+
+      for (let i = 0; i < addedNodes.length; i++) {
+        const a = addedNodes[i]
+        const parent = a.parentId
+          ? nodeMap.get(a.parentId)
+          : undefined
+
+        // Repel from all existing + newly added nodes
+        for (let j = 0; j < allNodes.length; j++) {
+          const b = allNodes[j]
+          if (b === a)
+            continue
+          let dx = a.worldX - b.worldX
+          let dy = a.worldY - b.worldY
+          let dist = Math.hypot(dx, dy)
+          if (dist < 0.01) {
+            dx = Math.cos(i + j) * 0.5
+            dy = Math.sin(i + j) * 0.5
+            dist = 0.5
+          }
+          const minDist = 56
+          if (dist < minDist) {
+            const push = ((minDist - dist) / dist) * 0.72
+            fx[i] += dx * push
+            fy[i] += dy * push
+          }
+        }
+
+        // Spring back to parent + gentle outward radial bias
+        if (parent) {
+          const pdx = a.worldX - parent.worldX
+          const pdy = a.worldY - parent.worldY
+          const pdist = Math.hypot(pdx, pdy) || 1
+          const spring = ((116 - pdist) / pdist) * 0.16
+          fx[i] += pdx * spring
+          fy[i] += pdy * spring
+
+          const parentR = Math.hypot(parent.worldX, parent.worldY)
+          const nodeR = Math.hypot(a.worldX, a.worldY) || 1
+          const minOutR = parentR + 80
+          if (nodeR < minOutR) {
+            const outPush = (minOutR - nodeR) * 0.22
+            fx[i] += (a.worldX / nodeR) * outPush
+            fy[i] += (a.worldY / nodeR) * outPush
+          }
+        }
+      }
+
+      for (let i = 0; i < addedNodes.length; i++) {
+        const n = addedNodes[i]
+        n.worldX += fx[i] * damping
+        n.worldY += fy[i] * damping
+        n.angle = Math.atan2(n.worldY, n.worldX)
+      }
+    }
+  }
+
+  const nextNodes = [
+    ...graph.nodes,
+    ...addedNodes,
+  ]
+  const nextEdges = [
+    ...graph.edges,
+    ...addedEdges,
+  ]
+
+  let worldRadius = graph.worldRadius
+  let maxDepth = graph.maxDepth
+  for (const node of addedNodes) {
+    const r = Math.hypot(node.worldX, node.worldY)
+    if (r + 80 > worldRadius)
+      worldRadius = r + 80
+    if (node.depth > maxDepth)
+      maxDepth = node.depth
+  }
+
+  return {
+    graph: {
+      rootId: graph.rootId,
+      nodes: nextNodes,
+      edges: nextEdges,
+      maxDepth,
+      worldRadius,
+    },
+    addedNodes,
+    addedEdges,
   }
 }
 

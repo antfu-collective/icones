@@ -13,6 +13,7 @@ import { activeMode, bags, iconSize, sketchAlgorithm } from '../store'
 import {
   buildFisheyeDomeGrid,
   buildIconRelationGraph,
+  expandIconGraphFromNodes,
   pickDefaultGraphRoot,
   projectFisheye,
   sampleFisheyeEdgePath,
@@ -43,6 +44,8 @@ const DEFAULT_DISTORTION = 2.2
 const DRAG_THRESHOLD_PX = 5
 const ZOOM_MIN = 0.55
 const ZOOM_MAX = 1.85
+const MAX_EXPLORED_NODES = 420
+const EXPAND_THROTTLE_MS = 140
 
 const {
   icons,
@@ -95,6 +98,9 @@ let velY = 0
 let rafId: number | undefined
 let loadSeq = 0
 let suppressClickUntil = 0
+let lastExpandCheckAt = 0
+const expandedIds = new Set<string>()
+const extraLoadedCount = ref(0)
 
 function stripNs(fullId: string): string {
   const ns = namespace.value
@@ -153,7 +159,7 @@ const effectiveRelationMode = computed<RelationMode>(() => {
   return relationMode.value
 })
 
-const graph = computed<IconGraphData>(() => {
+const baseGraph = computed<IconGraphData>(() => {
   // Re-evaluate once aliases load
   void aliasReady.value
   const root = activeRoot.value
@@ -181,6 +187,22 @@ const graph = computed<IconGraphData>(() => {
     aliasIndex: getCachedAliasIndex(),
   })
 })
+
+const graph = shallowRef<IconGraphData>(baseGraph.value)
+
+watch(baseGraph, (nextBase) => {
+  graph.value = nextBase
+  extraLoadedCount.value = 0
+  expandedIds.clear()
+  // Mark nodes that already have tree children as expanded; leave leaf/frontier nodes expandable on drag
+  const hasChildren = new Set<string>()
+  for (const node of nextBase.nodes) {
+    if (node.parentId)
+      hasChildren.add(node.parentId)
+  }
+  for (const id of hasChildren)
+    expandedIds.add(id)
+}, { immediate: true })
 
 const nodeById = computed(() => {
   const map = new Map<string, IconGraphNode>()
@@ -640,9 +662,71 @@ function renderFrame(): boolean {
   return moving
 }
 
+function maybeExpandVisibleEdges(force = false) {
+  const currentGraph = graph.value
+  if (!currentGraph.nodes.length || currentGraph.nodes.length >= MAX_EXPLORED_NODES)
+    return
+
+  // Trigger once the user drags, scrolls, or zooms away from the initial origin
+  if (Math.hypot(targetCamera.x, targetCamera.y) < 36 && targetCamera.zoom < 1.15)
+    return
+
+  const now = performance.now()
+  if (!force && now - lastExpandCheckAt < EXPAND_THROTTLE_MS)
+    return
+  lastExpandCheckAt = now
+
+  const vp = effectiveViewport()
+  const projectionViewport: GraphViewport = {
+    width: vp.width,
+    height: Math.max(260, vp.height - topInset.value * 0.35),
+  }
+
+  const candidates: { id: string, dist: number }[] = []
+  for (const node of currentGraph.nodes) {
+    if (expandedIds.has(node.id))
+      continue
+    const proj = projectFisheye(node.worldX, node.worldY, targetCamera, projectionViewport, currentDistortion)
+    if (!proj.visible || proj.radialDist > 0.84)
+      continue
+    const dist = Math.hypot(node.worldX - targetCamera.x, node.worldY - targetCamera.y)
+    candidates.push({ id: node.id, dist })
+  }
+
+  if (!candidates.length)
+    return
+
+  candidates.sort((a, b) => a.dist - b.dist)
+  const frontierIds = candidates.slice(0, 4).map(c => c.id)
+
+  const expanded = expandIconGraphFromNodes({
+    graph: currentGraph,
+    frontierIds,
+    expandedIds,
+    pool: icons.value,
+    sketchIndex: singleCollectionId.value
+      ? collectionIndex.value
+      : null,
+    categories: collectionCategories.value,
+    relationMode: effectiveRelationMode.value,
+    aliasIndex: getCachedAliasIndex(),
+    branchCap: 4,
+    maxTotalNodes: MAX_EXPLORED_NODES,
+  })
+
+  if (!expanded)
+    return
+
+  graph.value = expanded.graph
+  extraLoadedCount.value += expanded.addedNodes.length
+  scheduleFrame()
+}
+
 function tick() {
   rafId = undefined
   const stillMoving = renderFrame()
+  if (!isDragging.value && (Math.abs(velX) > 0.2 || Math.abs(velY) > 0.2))
+    maybeExpandVisibleEdges(false)
   if (stillMoving)
     rafId = requestAnimationFrame(tick)
 }
@@ -701,7 +785,7 @@ watch(graph, (nextGraph, prevGraph) => {
     }
   }
 
-  if (nextGraph.rootId)
+  if (nextGraph.rootId && nextGraph.rootId !== prevGraph?.rootId)
     pushTrail(nextGraph.rootId)
 
   nextTick(scheduleFrame)
@@ -781,6 +865,7 @@ function onPointerMove(event: PointerEvent) {
   dragState.lastX = event.clientX
   dragState.lastY = event.clientY
   dragState.lastTime = now
+  maybeExpandVisibleEdges(false)
   scheduleFrame()
 }
 
@@ -798,6 +883,7 @@ function finishDrag(event: PointerEvent) {
       velX = (velX / speed) * 34
       velY = (velY / speed) * 34
     }
+    maybeExpandVisibleEdges(true)
     scheduleFrame()
   }
 }
@@ -810,6 +896,7 @@ function onWheel(event: WheelEvent) {
   if (event.ctrlKey || event.metaKey) {
     const zoomFactor = Math.exp(-event.deltaY * 0.0045)
     adjustZoom(zoomFactor)
+    maybeExpandVisibleEdges(false)
     return
   }
 
@@ -819,6 +906,7 @@ function onWheel(event: WheelEvent) {
   targetCamera.x += event.deltaX * scale
   targetCamera.y += event.deltaY * scale
   clampCamera(targetCamera)
+  maybeExpandVisibleEdges(false)
   scheduleFrame()
 }
 
@@ -837,24 +925,28 @@ function onKeyDown(event: KeyboardEvent) {
       event.preventDefault()
       targetCamera.x -= step
       clampCamera(targetCamera)
+      maybeExpandVisibleEdges(false)
       scheduleFrame()
       break
     case 'ArrowRight':
       event.preventDefault()
       targetCamera.x += step
       clampCamera(targetCamera)
+      maybeExpandVisibleEdges(false)
       scheduleFrame()
       break
     case 'ArrowUp':
       event.preventDefault()
       targetCamera.y -= step
       clampCamera(targetCamera)
+      maybeExpandVisibleEdges(false)
       scheduleFrame()
       break
     case 'ArrowDown':
       event.preventDefault()
       targetCamera.y += step
       clampCamera(targetCamera)
+      maybeExpandVisibleEdges(false)
       scheduleFrame()
       break
     case '0':
@@ -1116,6 +1208,9 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
         <span class="hud-badge">Experimental</span>
         <span class="hud-stat">
           {{ graph.nodes.length }} icons · {{ graph.edges.length }} links
+        </span>
+        <span v-if="extraLoadedCount > 0" class="hud-explored">
+          +{{ extraLoadedCount }} explored
         </span>
         <span v-if="visualLoading" class="hud-indexing">
           Indexing shapes…
@@ -1590,6 +1685,11 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 
 .hud-stat {
   color: var(--k-muted);
+}
+
+.hud-explored {
+  color: var(--k-accent);
+  font-weight: 500;
 }
 
 .hud-indexing {

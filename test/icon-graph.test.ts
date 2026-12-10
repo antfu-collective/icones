@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildFisheyeDomeGrid,
   buildIconRelationGraph,
+  expandIconGraphFromNodes,
   pickDefaultGraphRoot,
   projectFisheye,
   sampleFisheyeEdgePath,
@@ -135,6 +136,58 @@ describe('buildIconRelationGraph', () => {
     })
     for (const edge of semanticGraph.edges)
       expect(edge.kind).toBe('semantic')
+  })
+
+  it('expands outward from frontier nodes while keeping existing node positions fixed', () => {
+    const initial = buildIconRelationGraph({
+      rootId: 'home',
+      pool,
+      sketchIndex,
+      aliasIndex: realAliasIndex,
+      maxDepth: 1,
+      maxNodes: 8,
+    })
+    const initialCoords = new Map(initial.nodes.map(n => [
+      n.id,
+      { x: n.worldX, y: n.worldY },
+    ]))
+    const frontierIds = initial.nodes.filter(n => n.depth === 1).map(n => n.id)
+    const expandedIds = new Set<string>(['home'])
+
+    const expanded = expandIconGraphFromNodes({
+      graph: initial,
+      frontierIds,
+      expandedIds,
+      pool,
+      sketchIndex,
+      aliasIndex: realAliasIndex,
+      branchCap: 4,
+      maxTotalNodes: 40,
+    })
+
+    expect(expanded).not.toBeNull()
+    expect(expanded!.addedNodes.length).toBeGreaterThan(0)
+    expect(expanded!.graph.nodes.length).toBe(initial.nodes.length + expanded!.addedNodes.length)
+
+    // Existing nodes stay pinned at their exact coordinates
+    for (const node of expanded!.graph.nodes) {
+      const prev = initialCoords.get(node.id)
+      if (prev) {
+        expect(node.worldX).toBe(prev.x)
+        expect(node.worldY).toBe(prev.y)
+      }
+    }
+
+    // Re-expanding the same already-visited frontier yields no duplicate work
+    const repeat = expandIconGraphFromNodes({
+      graph: expanded!.graph,
+      frontierIds,
+      expandedIds,
+      pool,
+      sketchIndex,
+      aliasIndex: realAliasIndex,
+    })
+    expect(repeat).toBeNull()
   })
 })
 
