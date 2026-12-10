@@ -73,6 +73,8 @@ export default defineTheme({
     'panel-bottom': 'i-carbon-open-panel-filled-bottom',
     'panel-left': 'i-carbon-open-panel-filled-left',
     'panel-right': 'i-carbon-open-panel-filled-right',
+    'grid': 'i-carbon-grid',
+    'list': 'i-carbon-list',
     'website': 'i-la-external-link-square-alt-solid',
     'npm': 'i-la-npm',
     'size': 'i-carbon-zoom-in',

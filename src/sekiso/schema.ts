@@ -33,6 +33,8 @@ export const icons = [
   'panel-bottom',
   'panel-left',
   'panel-right',
+  'grid',
+  'list',
   'website',
   'npm',
   'size',

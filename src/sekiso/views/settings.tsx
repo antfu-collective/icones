@@ -91,6 +91,7 @@ export const settingsView = defineView(settings, {
     'license-group-body': 'span',
     'license-group-name': 'span.text',
     'license-group-hint': 'span.caption',
+    'license-group-count': 'span.caption',
     'license-options': 'div',
     'license': 'button.checkbox',
     'license-mark': 'span',
@@ -206,6 +207,7 @@ export const settingsView = defineView(settings, {
                       <s.Segmented>
                         {LIST_TYPES.map(type => (
                           <s.ListType key={type} value={type}>
+                            <Icon name={type} />
                             {t(`menu.${type}`)}
                           </s.ListType>
                         ))}
@@ -512,12 +514,12 @@ export const settingsView = defineView(settings, {
                             <s.LicenseGroupName>{t(`settings.licenses.group.${group.id}`)}</s.LicenseGroupName>
                             <s.LicenseGroupHint>{t(`settings.licenses.group.${group.id}.hint`)}</s.LicenseGroupHint>
                           </s.LicenseGroupBody>
-                          <s.LicenseCount>
+                          <s.LicenseGroupCount>
                             {t('settings.tab.licensesBadge', {
                               selected: groupSelected,
                               total: group.licenses.length,
                             })}
-                          </s.LicenseCount>
+                          </s.LicenseGroupCount>
                         </s.LicenseGroup>
 
                         <s.LicenseOptions>
