@@ -28,6 +28,19 @@ describe('utils', () => {
   })
 })
 
+describe('svgToReactNative', () => {
+  // Tabler icons carry `class="icon-tabler"` on their group. Clearing the
+  // attribute name alone left the quoted value behind, so the export contained
+  // `<G "icon-tabler">` and did not parse.
+  const classOnChild = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g class="icon-tabler" fill="none"><rect x="4" y="4" width="6" height="16"/></g></svg>'
+
+  it('removes a class attribute from a child element', async () => {
+    const code = await SvgToReactNative(classOnChild, 'TestIcon', true)
+    expect(code).not.toContain('icon-tabler')
+    expect(code).toContain('<G fill="none">')
+  })
+})
+
 for (const [key, svg] of Object.entries(fixtures)) {
   describe(`transformers: ${key}`, () => {
     const name = 'TestIcon'
