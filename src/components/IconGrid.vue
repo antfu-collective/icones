@@ -16,9 +16,22 @@ const RELATED_MIN_VISUAL_SCORE = 0.65
 const HOVER_LOAD_DELAY = 120
 const MULTI_COLLECTION_NAME_POOL_LIMIT = 2000
 
-const { icons, max, namespace, search, current, viewMode, sketchWrap, select, loadMore } = inject(IconSetKey)!
+const {
+  icons,
+  searchGroups,
+  searchScores,
+  max,
+  namespace,
+  search,
+  current,
+  viewMode,
+  sketchWrap,
+  select,
+  loadMore,
+} = inject(IconSetKey)!
 
 const isGraphView = computed(() => viewMode.value === 'graph')
+const isGrouped = computed(() => searchGroups.value !== null)
 
 const sentinel = ref<HTMLElement>()
 // On mobile the document scrolls, not the icon list (see App.vue)
@@ -216,7 +229,7 @@ function isSentinelNear() {
 
 // Expand `max` in one batch to fill the viewport + margin instead of cascading +100 renders
 function ensureFilled() {
-  if (!sentinel.value || icons.value.length <= max.value)
+  if (isGrouped.value || !sentinel.value || icons.value.length <= max.value)
     return
   const rootRect = scrollRoot.value?.getBoundingClientRect()
   const bottom = rootRect?.bottom ?? window.innerHeight
@@ -252,7 +265,9 @@ watch([
     <Icons
       :key="namespace"
       :icons="icons"
-      :limit="max"
+      :groups="searchGroups"
+      :scores="searchScores"
+      :limit="isGrouped ? undefined : max"
       :selected="bags"
       :current="current"
       :related="relatedIcons"

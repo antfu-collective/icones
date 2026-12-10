@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Directive, PropType } from 'vue'
+import type { SearchGroupId, SearchMatchDetail, SearchResultGroup } from '../utils/search-groups'
 import { getSearchHighlightHTML } from '../hooks'
 import {
   acquireIconSvg,
@@ -9,11 +10,26 @@ import {
   releaseIconSvg,
   requestIconLoad,
 } from '../utils/icon-render'
+import { buildRichTooltipPayload, formatScorePercent } from '../utils/search-groups'
 
 const props = defineProps({
   icons: {
     type: Array as PropType<string[]>,
     default: () => [],
+  },
+  /**
+   * Optional score-tiered groups (`>90%`, `>75%`, `>50%`, `>30%`) for active search/drawing results.
+   */
+  groups: {
+    type: Array as PropType<readonly SearchResultGroup[] | null>,
+    default: null,
+  },
+  /**
+   * Optional per-icon match score details (for hover tooltips and list highlights).
+   */
+  scores: {
+    type: Object as PropType<ReadonlyMap<string, SearchMatchDetail> | null>,
+    default: null,
   },
   /**
    * Optional upper bound on how many items from `icons` to display, avoiding `icons.slice(0, max)` copies.
@@ -448,13 +464,41 @@ watch(() => props.virtual, (isVirtual) => {
   }
 })
 
+const GROUP_HEADER_HEIGHT = 34
+const GROUP_HEADER_SPACED_HEIGHT = 48
+
+interface LayoutHeaderRow {
+  kind: 'header'
+  groupId: SearchGroupId
+  label: string
+  shown: number
+  total: number
+  isFirst: boolean
+  height: number
+  padRight: number
+}
+
+interface LayoutIconRow {
+  kind: 'icons'
+  height: number
+  padRight: number
+  icons: string[]
+}
+
+type GroupedLayoutRow = LayoutHeaderRow | LayoutIconRow
+
 // Row packing with incremental prefix preservation when `limit` increases
 interface PackedLayout {
   version: number
   rowStarts: number[]
   rowPadRights: number[] | null
   rowCount: number
+  /** Present in grouped mode: variable-height header + icon rows and cumulative Y offsets. */
+  groupedRows: GroupedLayoutRow[] | null
+  rowTops: number[] | null
+  totalHeight: number
   source: string[]
+  groupsRef: readonly SearchResultGroup[] | null
   packedCount: number
   width: number
   iconSize: number
@@ -470,6 +514,7 @@ let lastLayout: PackedLayout | null = null
 
 const packedLayout = computed<PackedLayout>(() => {
   const list = props.icons
+  const groups = props.groups
   const count = effectiveCount.value
   const width = containerWidth.value || fallbackContainerWidth()
   const iconPx = props.iconSize
@@ -482,13 +527,146 @@ const packedLayout = computed<PackedLayout>(() => {
   const rH = rowHeight.value
   const isList = display === 'list'
 
-  if (!props.virtual || count === 0) {
+  if (!props.virtual) {
     lastLayout = {
       version: ++layoutSeq,
       rowStarts: [0],
       rowPadRights: null,
       rowCount: 0,
+      groupedRows: null,
+      rowTops: null,
+      totalHeight: 0,
       source: list,
+      groupsRef: groups,
+      packedCount: 0,
+      width,
+      iconSize: iconPx,
+      display,
+      namespace: ns,
+      spacerW,
+      spacerH,
+      ratioVer,
+    }
+    return lastLayout
+  }
+
+  // Grouped mode: emit group headers + packed icon rows in a unified virtualized stream
+  if (groups != null) {
+    const version = ++layoutSeq
+    const groupedRows: GroupedLayoutRow[] = []
+    const rowTops: number[] = [0]
+    let y = 0
+
+    for (let gIdx = 0; gIdx < groups.length; gIdx++) {
+      const group = groups[gIdx]
+      if (!group.icons.length)
+        continue
+      const isFirst = groupedRows.length === 0
+      const headerH = isFirst
+        ? GROUP_HEADER_HEIGHT
+        : GROUP_HEADER_SPACED_HEIGHT
+      const headerPadRight = (spacerH > 0 && y < spacerH)
+        ? spacerW
+        : 0
+      groupedRows.push({
+        kind: 'header',
+        groupId: group.id,
+        label: group.label,
+        shown: group.icons.length,
+        total: group.total,
+        isFirst,
+        height: headerH,
+        padRight: headerPadRight,
+      })
+      y += headerH
+      rowTops.push(y)
+
+      const gIcons = group.icons
+      let rowIcons: string[] = []
+      let curRowWidth = 0
+      let curPadRight = (spacerH > 0 && y < spacerH)
+        ? spacerW
+        : 0
+      let curAvail = curPadRight > 0
+        ? Math.max(iconPx + sp, width - curPadRight)
+        : width
+
+      for (let i = 0; i < gIcons.length; i++) {
+        const icon = gIcons[i]
+        const ratio = getIconRatio(ns + icon)
+        const itemW = isList
+          ? Math.ceil(ratio * iconPx) + 12 + Math.ceil(icon.length * 8.6) + sp + 12
+          : Math.ceil(ratio * iconPx) + sp
+
+        if (curRowWidth > 0 && curRowWidth + itemW > curAvail) {
+          groupedRows.push({
+            kind: 'icons',
+            height: rH,
+            padRight: curPadRight,
+            icons: rowIcons,
+          })
+          y += rH
+          rowTops.push(y)
+          rowIcons = [icon]
+          curPadRight = (spacerH > 0 && y < spacerH)
+            ? spacerW
+            : 0
+          curAvail = curPadRight > 0
+            ? Math.max(itemW, width - curPadRight)
+            : width
+          curRowWidth = itemW
+        }
+        else {
+          rowIcons.push(icon)
+          curRowWidth += itemW
+        }
+      }
+
+      if (rowIcons.length > 0) {
+        groupedRows.push({
+          kind: 'icons',
+          height: rH,
+          padRight: curPadRight,
+          icons: rowIcons,
+        })
+        y += rH
+        rowTops.push(y)
+      }
+    }
+
+    lastLayout = {
+      version,
+      rowStarts: [0],
+      rowPadRights: null,
+      rowCount: groupedRows.length,
+      groupedRows,
+      rowTops,
+      totalHeight: y,
+      source: list,
+      groupsRef: groups,
+      packedCount: count,
+      width,
+      iconSize: iconPx,
+      display,
+      namespace: ns,
+      spacerW,
+      spacerH,
+      ratioVer,
+    }
+    return lastLayout
+  }
+
+  if (count === 0) {
+    lastLayout = {
+      version: ++layoutSeq,
+      rowStarts: [0],
+      rowPadRights: null,
+      rowCount: 0,
+      groupedRows: null,
+      rowTops: null,
+      totalHeight: 0,
+      source: list,
+      groupsRef: null,
       packedCount: 0,
       width,
       iconSize: iconPx,
@@ -503,6 +681,7 @@ const packedLayout = computed<PackedLayout>(() => {
 
   const canAppend = Boolean(
     lastLayout
+    && lastLayout.groupsRef === null
     && lastLayout.source === list
     && count >= lastLayout.packedCount
     && lastLayout.width === width
@@ -576,12 +755,17 @@ const packedLayout = computed<PackedLayout>(() => {
   }
   rowStarts.push(count)
 
+  const rowCount = rowStarts.length - 1
   lastLayout = {
     version,
     rowStarts,
     rowPadRights,
-    rowCount: rowStarts.length - 1,
+    rowCount,
+    groupedRows: null,
+    rowTops: null,
+    totalHeight: rowCount * rH,
     source: list,
+    groupsRef: null,
     packedCount: count,
     width,
     iconSize: iconPx,
@@ -594,40 +778,114 @@ const packedLayout = computed<PackedLayout>(() => {
   return lastLayout
 })
 
-const totalHeight = computed(() => packedLayout.value.rowCount * rowHeight.value)
+const totalHeight = computed(() => packedLayout.value.totalHeight)
+
+function findRowAtY(tops: number[], y: number): number {
+  let lo = 0
+  let hi = tops.length - 2
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (tops[mid] <= y)
+      lo = mid
+    else
+      hi = mid - 1
+  }
+  return lo
+}
 
 const visibleRange = computed(() => {
   const layout = packedLayout.value
   if (layout.rowCount === 0)
     return { start: 0, end: 0 }
-  const rH = rowHeight.value
   const relTop = Math.max(0, scrollTop.value - containerOffsetTop.value)
+  const relBottom = relTop + viewportHeight.value
+  if (layout.rowTops) {
+    const first = findRowAtY(layout.rowTops, relTop)
+    const last = findRowAtY(layout.rowTops, relBottom)
+    return {
+      start: Math.max(0, first - OVERSCAN_ROWS),
+      end: Math.min(layout.rowCount, last + 1 + OVERSCAN_ROWS),
+    }
+  }
+  const rH = rowHeight.value
   const start = Math.max(0, Math.floor(relTop / rH) - OVERSCAN_ROWS)
-  const end = Math.min(layout.rowCount, Math.ceil((relTop + viewportHeight.value) / rH) + OVERSCAN_ROWS)
+  const end = Math.min(layout.rowCount, Math.ceil(relBottom / rH) + OVERSCAN_ROWS)
   return { start, end }
 })
 
-const offsetY = computed(() => visibleRange.value.start * rowHeight.value)
+const offsetY = computed(() => {
+  const layout = packedLayout.value
+  const start = visibleRange.value.start
+  if (layout.rowTops)
+    return layout.rowTops[start] ?? 0
+  return start * rowHeight.value
+})
 
-interface VirtualRow {
-  key: string
-  padRight: number
-  icons: string[]
-}
+type VirtualRow
+  = | {
+    kind: 'header'
+    key: string
+    groupId: SearchGroupId
+    label: string
+    shown: number
+    total: number
+    isFirst: boolean
+    height: number
+    padRight: number
+  }
+  | {
+    kind: 'icons'
+    key: string
+    height: number
+    padRight: number
+    icons: string[]
+  }
 
 const visibleRows = computed<VirtualRow[]>(() => {
   if (!props.virtual)
     return []
   const layout = packedLayout.value
   const { start, end } = visibleRange.value
-  const list = props.icons
   const rows: VirtualRow[] = []
 
+  if (layout.groupedRows) {
+    for (let r = start; r < end; r++) {
+      const row = layout.groupedRows[r]
+      if (row.kind === 'header') {
+        rows.push({
+          kind: 'header',
+          key: `${layout.version}:h:${row.groupId}`,
+          groupId: row.groupId,
+          label: row.label,
+          shown: row.shown,
+          total: row.total,
+          isFirst: row.isFirst,
+          height: row.height,
+          padRight: row.padRight,
+        })
+      }
+      else {
+        rows.push({
+          kind: 'icons',
+          key: `${layout.version}:i:${r}:${row.icons.length}`,
+          height: row.height,
+          padRight: row.padRight,
+          icons: row.icons,
+        })
+      }
+    }
+    return rows
+  }
+
+  const list = props.icons
+  const rH = rowHeight.value
   for (let r = start; r < end; r++) {
     const s = layout.rowStarts[r]
     const e = layout.rowStarts[r + 1]
     rows.push({
+      kind: 'icons',
       key: `${layout.version}:${r}:${e - s}`,
+      height: rH,
       padRight: layout.rowPadRights ? layout.rowPadRights[r] : 0,
       icons: list.slice(s, e),
     })
@@ -641,7 +899,45 @@ const nonVirtualIcons = computed(() => props.virtual
       ? props.icons.slice(0, props.limit)
       : props.icons))
 
-watch(() => [props.icons, props.wrapSpacer], () => {
+const nonVirtualGroups = computed(() => (!props.virtual && props.groups)
+  ? props.groups
+  : null)
+
+function getIconTooltip(icon: string): string | undefined {
+  if (!props.tooltip)
+    return undefined
+  const detail = props.scores?.get(icon)
+  if (props.display === 'list' && !detail)
+    return undefined
+  if (detail)
+    return `${icon} · ${formatScorePercent(detail.score)}`
+  return icon
+}
+
+function getIconRichTooltip(icon: string): string | undefined {
+  if (!props.tooltip)
+    return undefined
+  const detail = props.scores?.get(icon)
+  if (props.display === 'list' && !detail)
+    return undefined
+  const payload = buildRichTooltipPayload(icon, props.search, detail)
+  return payload
+    ? JSON.stringify(payload)
+    : undefined
+}
+
+function getListLabelHTML(icon: string): string {
+  const detail = props.scores?.get(icon)
+  return getSearchHighlightHTML(icon, props.search, 'color-fade', 'text-primary', detail?.matchedTerms)
+}
+
+function formatGroupCount(shown: number, total: number): string {
+  return total > shown
+    ? `${shown} / ${total}`
+    : String(shown)
+}
+
+watch(() => [props.icons, props.groups, props.wrapSpacer], () => {
   if (props.virtual)
     nextTick(measureOffset)
 })
@@ -695,29 +991,98 @@ useEventListener('scroll', clearHover, { capture: true, passive: true })
       <div
         v-for="row of visibleRows"
         :key="row.key"
-        v-memo="[row.key, display, search, namespace, interactive, toggle, tooltip, spacing, row.padRight]"
+        v-memo="[row.key, display, search, namespace, interactive, toggle, tooltip, spacing, row.padRight, scores]"
+      >
+        <div
+          v-if="row.kind === 'header'"
+          class="icons-group-header"
+          :class="{ 'is-first': row.isFirst }"
+          :data-group="row.groupId"
+          :style="{
+            height: `${row.height}px`,
+            paddingRight: row.padRight ? `${row.padRight}px` : undefined,
+          }"
+        >
+          <span class="icons-group-badge" :data-score-tier="row.groupId">{{ row.label }}</span>
+          <span class="icons-group-count">{{ formatGroupCount(row.shown, row.total) }}</span>
+          <span class="icons-group-rule" aria-hidden="true" />
+        </div>
+        <div
+          v-else
+          v-icon-row
+          class="icons-row"
+          :style="{
+            height: `${row.height}px`,
+            paddingRight: row.padRight ? `${row.padRight}px` : undefined,
+          }"
+        >
+          <component
+            :is="interactive ? 'button' : 'div'"
+            v-for="icon of row.icons"
+            :key="icon"
+            :type="interactive ? 'button' : undefined"
+            class="non-dragging icons-item relative"
+            :class="[spacing, display === 'list' ? 'icons-item-list' : '']"
+            :data-icon="icon"
+            :data-tooltip="getIconTooltip(icon)"
+            :data-tooltip-rich="getIconRichTooltip(icon)"
+            :aria-label="interactive ? namespace + icon : undefined"
+          >
+            <span
+              v-if="display === 'list'"
+              class="text-sm px-1 m-auto whitespace-nowrap"
+              v-html="getListLabelHTML(icon)"
+            />
+          </component>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div
+    v-else-if="nonVirtualGroups"
+    :role="interactive ? 'group' : undefined"
+    :aria-label="interactive ? 'Icons' : undefined"
+    :aria-hidden="interactive ? undefined : 'true'"
+    class="non-dragging select-none"
+    :class="[`text-${size} ${colorClass}`]"
+    @click="onClick"
+    @pointerover="onPointerOver"
+    @pointerleave="clearHover"
+  >
+    <div
+      v-for="(group, gIdx) of nonVirtualGroups"
+      :key="group.id"
+      class="icons-group-block"
+    >
+      <div
+        class="icons-group-header"
+        :class="{ 'is-first': gIdx === 0 }"
+        :data-group="group.id"
+      >
+        <span class="icons-group-badge" :data-score-tier="group.id">{{ group.label }}</span>
+        <span class="icons-group-count">{{ formatGroupCount(group.icons.length, group.total) }}</span>
+        <span class="icons-group-rule" aria-hidden="true" />
+      </div>
+      <div
         v-icon-row
-        class="icons-row"
-        :style="{
-          height: `${rowHeight}px`,
-          paddingRight: row.padRight ? `${row.padRight}px` : undefined,
-        }"
+        class="flex flex-wrap justify-center"
       >
         <component
           :is="interactive ? 'button' : 'div'"
-          v-for="icon of row.icons"
+          v-for="icon of group.icons"
           :key="icon"
           :type="interactive ? 'button' : undefined"
           class="non-dragging icons-item relative"
           :class="[spacing, display === 'list' ? 'icons-item-list' : '']"
           :data-icon="icon"
-          :data-tooltip="tooltip && display !== 'list' ? icon : undefined"
+          :data-tooltip="getIconTooltip(icon)"
+          :data-tooltip-rich="getIconRichTooltip(icon)"
           :aria-label="interactive ? namespace + icon : undefined"
         >
           <span
             v-if="display === 'list'"
-            class="text-sm px-1 m-auto whitespace-nowrap"
-            v-html="getSearchHighlightHTML(icon, search)"
+            class="text-sm px-1 m-auto"
+            v-html="getListLabelHTML(icon)"
           />
         </component>
       </div>
@@ -756,13 +1121,14 @@ useEventListener('scroll', clearHover, { capture: true, passive: true })
         display === 'list' ? 'icons-item-list' : '',
       ]"
       :data-icon="icon"
-      :data-tooltip="tooltip && display !== 'list' ? icon : undefined"
+      :data-tooltip="getIconTooltip(icon)"
+      :data-tooltip-rich="getIconRichTooltip(icon)"
       :aria-label="interactive ? namespace + icon : undefined"
     >
       <span
         v-if="display === 'list'"
         class="text-sm px-1 m-auto"
-        v-html="getSearchHighlightHTML(icon, search)"
+        v-html="getListLabelHTML(icon)"
       />
     </component>
   </div>
@@ -781,6 +1147,70 @@ useEventListener('scroll', clearHover, { capture: true, passive: true })
   left: 0;
   right: 0;
   will-change: transform;
+}
+
+.icons-group-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 8px;
+  padding-top: 14px;
+  padding-bottom: 4px;
+  box-sizing: border-box;
+  font-size: 0.75rem;
+  line-height: 1;
+  color: var(--k-muted);
+  contain: layout style;
+}
+
+.icons-group-header.is-first {
+  padding-top: 2px;
+}
+
+.icons-group-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 7px;
+  border-radius: 999px;
+  font-family: var(--k-font-mono);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  border: 1px solid var(--k-line);
+  color: var(--k-muted);
+  background: transparent;
+}
+
+.icons-group-badge[data-score-tier='90'] {
+  color: var(--k-accent);
+  border-color: color-mix(in srgb, var(--k-accent) 34%, transparent);
+  background: color-mix(in srgb, var(--k-accent) 12%, transparent);
+}
+
+.icons-group-badge[data-score-tier='75'] {
+  color: var(--k-fg);
+  border-color: color-mix(in srgb, var(--k-accent) 22%, var(--k-line));
+  background: color-mix(in srgb, var(--k-accent) 6%, transparent);
+}
+
+.icons-group-badge[data-score-tier='30'] {
+  border-style: dashed;
+  opacity: 0.85;
+}
+
+.icons-group-count {
+  font-family: var(--k-font-mono);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--k-muted);
+  opacity: 0.8;
+}
+
+.icons-group-rule {
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--k-line);
+  opacity: 0.6;
 }
 
 .icons-row {
