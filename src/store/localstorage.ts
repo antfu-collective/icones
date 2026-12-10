@@ -1,8 +1,7 @@
 import type { SketchAlgorithm } from 'sketch-svg-match'
 import type { CollectionInfo } from '../data'
-import type { IdCase } from '../utils/case'
 import { StorageSerializers } from '@vueuse/core'
-import { idCases } from '../utils/case'
+import { DEFAULT_NAME_FORMAT, defaultIconNameFormats, formatIconName, migrateIconNameFormats } from '../utils/case'
 import { getCollectionLicenseId } from '../utils/collection-license'
 import { ICON_SIZE_DEFAULT, parseIconSize } from '../utils/icon-size'
 
@@ -35,7 +34,41 @@ export const recentCollectionIds = useStorage<string[]>('icones-recent-collectio
 export const recentIconIds = useStorage<string[]>('icones-recent-icons', [])
 export const bags = useStorage<string[]>('icones-bags', [])
 export const activeMode = useStorage<ActiveMode>('active-mode', 'normal')
-export const preferredCase = useStorage<IdCase>('icones-preferfed-case', 'iconify')
+const migrationStorageOptions = {
+  listenToStorageChanges: false,
+  writeDefaults: false,
+}
+const previousCase = useStorage('icones-preferfed-case', DEFAULT_NAME_FORMAT, undefined, migrationStorageOptions).value
+const previousPrefix = useStorage('icones-icon-name-prefix', '', undefined, migrationStorageOptions).value
+const previousNamePreferences = useStorage<{ prefixText: string, selectedPrefix: string | null }>('icones-icon-name-preferences', {
+  prefixText: previousPrefix,
+  selectedPrefix: null,
+}, undefined, migrationStorageOptions).value
+const nameFormatDefaults = new Map(defaultIconNameFormats.map(format => [format.id, format]))
+const iconNameFormatPreferences = useStorage('icones-icon-name-formats', {
+  ...migrateIconNameFormats(previousCase, previousNamePreferences.prefixText, previousNamePreferences.selectedPrefix),
+  hiddenIds: [] as string[],
+}, undefined, { mergeDefaults: true })
+export const customIconNameFormats = computed(() => iconNameFormatPreferences.value.formats)
+export const iconNameFormats = computed(() => {
+  const overrides = new Map(customIconNameFormats.value.map(format => [format.id, format]))
+  return [
+    ...defaultIconNameFormats.map(format => overrides.get(format.id) ?? format),
+    ...customIconNameFormats.value.filter(format => !nameFormatDefaults.has(format.id)),
+  ]
+})
+export const hiddenIconNameFormatIds = computed(() => iconNameFormatPreferences.value.hiddenIds ?? [])
+export const visibleIconNameFormats = computed(() => {
+  const hidden = new Set(hiddenIconNameFormatIds.value)
+  return iconNameFormats.value.filter(format => !hidden.has(format.id))
+})
+export const preferredNameFormat = computed(() => {
+  const { selectedId } = iconNameFormatPreferences.value
+  const formats = visibleIconNameFormats.value
+  return formats.some(format => format.id === selectedId)
+    ? selectedId
+    : formats[0]?.id ?? ''
+})
 export const useCollectionIcons = useStorage<boolean>('icones-use-collection-icons', true)
 export const autoCacheFavorites = useStorage<boolean>('icones-auto-cache-favorites', true)
 export const preferFullCollectionCache = useStorage<boolean>('icones-prefer-full-cache', false)
@@ -77,6 +110,62 @@ export const excludedCategories = useStorage<string[]>('icones-excluded-categori
   ...DEFAULT_EXCLUDED_CATEGORIES,
 ])
 
+export function selectIconNameFormat(id: string) {
+  if (visibleIconNameFormats.value.some(format => format.id === id))
+    iconNameFormatPreferences.value.selectedId = id
+}
+
+export function toggleIconNameFormatVisibility(id: string) {
+  const formats = iconNameFormats.value
+  if (!formats.some(format => format.id === id))
+    return
+
+  const hidden = new Set(hiddenIconNameFormatIds.value)
+  if (!hidden.delete(id))
+    hidden.add(id)
+
+  const selected = preferredNameFormat.value
+  iconNameFormatPreferences.value = {
+    formats: iconNameFormatPreferences.value.formats,
+    hiddenIds: Array.from(hidden),
+    selectedId: selected && !hidden.has(selected)
+      ? selected
+      : formats.find(format => !hidden.has(format.id))?.id ?? '',
+  }
+}
+
+export function saveIconNameFormat(id: string | null, name: string, template: string) {
+  if (!name.trim() || !template.trim())
+    return
+  if (id && !iconNameFormats.value.some(format => format.id === id))
+    return
+  const format = {
+    id: id ?? crypto.randomUUID(),
+    name: name.trim(),
+    template,
+  }
+  const formats = customIconNameFormats.value
+  const index = formats.findIndex(item => item.id === format.id)
+  if (index === -1)
+    formats.push(format)
+  else
+    formats.splice(index, 1, format)
+}
+
+export function clearIconNameFormat(id: string) {
+  const selected = preferredNameFormat.value
+  const builtIn = nameFormatDefaults.has(id)
+  iconNameFormatPreferences.value = {
+    formats: customIconNameFormats.value.filter(format => format.id !== id),
+    hiddenIds: builtIn
+      ? hiddenIconNameFormatIds.value
+      : hiddenIconNameFormatIds.value.filter(hiddenId => hiddenId !== id),
+    selectedId: selected === id && !builtIn
+      ? visibleIconNameFormats.value.find(format => format.id !== id)?.id ?? ''
+      : selected,
+  }
+}
+
 export function resetSettings() {
   themeColor.value = '#329672'
   iconSize.value = ICON_SIZE_DEFAULT
@@ -84,7 +173,7 @@ export function resetSettings() {
   copyPreviewColor.value = false
   listType.value = 'grid'
   activeMode.value = 'normal'
-  preferredCase.value = 'iconify'
+  iconNameFormatPreferences.value = { selectedId: DEFAULT_NAME_FORMAT, formats: [], hiddenIds: [] }
   useCollectionIcons.value = true
   autoCacheFavorites.value = true
   preferFullCollectionCache.value = false
@@ -100,8 +189,11 @@ export function resetSettings() {
   excludedCategories.value = [...DEFAULT_EXCLUDED_CATEGORIES]
 }
 
-export function getTransformedId(icon: string) {
-  return idCases[preferredCase.value]?.(icon) || icon
+export function getTransformedId(icon: string, id = preferredNameFormat.value) {
+  const template = visibleIconNameFormats.value.find(format => format.id === id)?.template
+  return template === undefined
+    ? icon
+    : formatIconName(icon, template)
 }
 
 export function isFavoritedCollection(id: string) {

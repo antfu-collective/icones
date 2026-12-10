@@ -458,7 +458,7 @@ export function createAgentTools(router: Router): AgentTool[] {
         type: 'object',
         properties: {
           id: { type: 'string', description: 'Icon id in the "prefix:name" form, for example "mdi:home"' },
-          format: { type: 'string', enum: ICON_FORMATS, description: 'Output format, "svg" by default' },
+          format: { type: 'string', enum: ICON_FORMATS, description: 'Output format, "svg" by default. "id" uses the selected visible icon name template, or the original Iconify ID when all templates are hidden.' },
           color: { type: 'string', description: 'CSS color to replace "currentColor", for example "#ff0000"' },
         },
         required: ['id'],

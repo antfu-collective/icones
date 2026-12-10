@@ -211,7 +211,7 @@ async function writeAgentFiles(collections: any[]) {
 
 - \`${SITE}/collection/all?s=home\`: search all icon sets for "home".
 - \`${SITE}/collection/all?category=UI%2024px&variant=Line\`: filter all icon sets by collection category and variation (\`Line\`, \`Filled\`, \`Duotone\`, \`Color\`, \`Pixel\`, \`Animated\`). Separate multiple categories or variants with commas, for example \`?category=UI%2024px,Material&variant=Line,Filled\`.
-- \`${SITE}/settings\`: configure appearance, offline caching (auto-cache favorites, prefer caching full collections), download collections for offline use (\`?tab=collections\`), and filter collections by license (\`?tab=licenses\`). These preferences are saved in the current browser.
+- \`${SITE}/settings\`: configure appearance, edit, add, or hide icon name templates, and manage offline caching (auto-cache favorites, prefer caching full collections), download collections for offline use (\`?tab=collections\`), and filter collections by license (\`?tab=licenses\`). These preferences are saved in the current browser. Use the icon detail's "Choose name case" menu to select a visible template for copied names, or use \`get_icon\` with \`format: "id"\` to retrieve a name from the selected template.
 - \`${SITE}/collection/favorited?s=home\`: search only the user's favorited icon sets.
 - \`${SITE}/collection/mdi?s=arrow\`: search one icon set.
 - \`${SITE}/collection/mdi?category=Navigation\`: show the icons of one or more categories of an icon set (separate multiple values with commas, for example \`?category=Navigation,Arrows\`).
@@ -225,6 +225,24 @@ The search (\`s\`) uses the [fzf syntax](https://github.com/junegunn/fzf#search-
 In a browser with WebMCP (\`document.modelContext\`), the page registers these tools: \`list_collections\`, \`get_collection\`, \`search_icons\`, \`match_icons_by_sketch\`, \`find_similar_icons\`, \`get_icon\` (SVG, Vue, React, Svelte, CSS and more, with the license and categories), \`open_icon\`, \`get_bag\` (with a share link of the bag), \`add_to_bag\` and \`remove_from_bag\`.
 
 Pass \`license\` to \`list_collections\` or \`search_icons\` to match one or more license IDs. Collection summaries and the static index include \`licenseId\`.
+
+## Icon name templates
+
+Templates combine placeholders with literal text. For the icon \`mdi:home-outline\`, the two fields are \`{collection}\` (\`mdi\`) and \`{name}\` (\`home-outline\`). Add a case modifier inside either placeholder to change how that field is written.
+
+| Placeholder | Result |
+| --- | --- |
+| \`{collection}\` | \`mdi\` |
+| \`{name}\` | \`home-outline\` |
+| \`{name|camel}\` | \`homeOutline\` |
+| \`{name|pascal}\` | \`HomeOutline\` |
+| \`{collection|camel}{name|pascal}\` | \`mdiHomeOutline\` |
+| \`{collection|pascal}{name|pascal}\` | \`MdiHomeOutline\` |
+
+- Use \`{collection}:{name}\` for an Iconify ID, \`{collection}/{name}\` for a path, or \`{collection}-{name}\` for a kebab-case name.
+- Write prefixes, suffixes, and brackets directly into the template. \`i-{collection}-{name}\` produces \`i-mdi-home-outline\` and \`icon-[{collection}--{name}]\` produces \`icon-[mdi--home-outline]\`.
+- Use case modifiers for component names. \`<Icon{collection|pascal}{name|pascal} />\` produces \`<IconMdiHomeOutline />\` and \`{name|pascal}Icon\` produces \`HomeOutlineIcon\`.
+- Use \`{{\` for a literal opening brace. Unknown fields and modifiers are copied as written.
 
 ## Static data
 

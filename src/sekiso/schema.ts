@@ -22,6 +22,8 @@ export const icons = [
   'recent',
   'star',
   'starred',
+  'edit',
+  'reset',
   'remove',
   'hidden',
   'visible',
