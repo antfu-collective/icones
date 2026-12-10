@@ -40,6 +40,7 @@ function categoryHref(icon: string, category: string): string {
   return `/collection/${icon.split(':')[0]}?category=${encodeURIComponent(category)}`
 }
 
+const PREVIEW_SHOW_DELAY = 300
 const PREVIEW_HIDE_DELAY = 300
 
 /** The sheet of one icon: its preview, its name, and every way to copy or download it. */
@@ -111,17 +112,42 @@ export const detail = defineBehavior({
   api: (context) => {
     const { store } = context
     const options = () => context.options()
+    let showTimer: ReturnType<typeof setTimeout> | undefined
     let hideTimer: ReturnType<typeof setTimeout> | undefined
 
-    function cancelHide(): void {
+    function cancelPreviewTimers(): void {
+      clearTimeout(showTimer)
       clearTimeout(hideTimer)
     }
 
-    context.onDestroy(cancelHide)
+    /** Shows the code of a format above its button, or hides it with no format. */
+    function preview(type: string, el?: Element): void {
+      cancelPreviewTimers()
+      const rect = el?.getBoundingClientRect()
+      store.set({
+        previewing: type,
+        previewX: rect
+          ? Math.round(rect.left + rect.width / 2)
+          : 0,
+        previewY: rect
+          ? Math.round(rect.top)
+          : 0,
+      })
+    }
+
+    let { open, icon } = options()
+    context.onOptions((next) => {
+      if (open !== next.open || icon !== next.icon) {
+        open = next.open
+        icon = next.icon
+        preview('')
+      }
+    })
+    context.onDestroy(cancelPreviewTimers)
 
     return {
       close(): void {
-        cancelHide()
+        cancelPreviewTimers()
         store.set({ caseOpen: false, layoutOpen: false, previewing: '' })
         options().close?.()
       },
@@ -147,31 +173,26 @@ export const detail = defineBehavior({
         store.set({ caseOpen: open })
       },
       setTab(tab: DetailTab): void {
-        cancelHide()
+        cancelPreviewTimers()
         store.set({ activeTab: tab, previewing: '' })
       },
-      /** Shows the code of a format above its button, or hides it with no format. */
-      preview(type: string, el?: Element): void {
-        cancelHide()
-        const rect = el?.getBoundingClientRect()
-        store.set({
-          previewing: type,
-          previewX: rect
-            ? Math.round(rect.left + rect.width / 2)
-            : 0,
-          previewY: rect
-            ? Math.round(rect.top)
-            : 0,
-        })
+      preview,
+      schedulePreview(type: string, el: Element): void {
+        if (store.get().previewing === type) {
+          preview(type, el)
+          return
+        }
+        preview('')
+        showTimer = setTimeout(() => {
+          if (el.isConnected)
+            preview(type, el)
+        }, PREVIEW_SHOW_DELAY)
       },
-      holdPreview(): void {
-        cancelHide()
-      },
+      holdPreview: cancelPreviewTimers,
       releasePreview(): void {
-        cancelHide()
-        hideTimer = setTimeout(() => {
-          store.set({ previewing: '' })
-        }, PREVIEW_HIDE_DELAY)
+        cancelPreviewTimers()
+        if (store.get().previewing)
+          hideTimer = setTimeout(preview, PREVIEW_HIDE_DELAY, '')
       },
     }
   },
@@ -336,9 +357,16 @@ export const detail = defineBehavior({
       props: { value: 'key' },
       press: ({ api, key }) => api.copy(key),
       on: {
-        pointerenter: (event, { api, key }) => api.preview(key, event.currentTarget as Element),
+        pointerenter: (event, { api, key }) => {
+          if ((event as PointerEvent).pointerType !== 'touch')
+            api.schedulePreview(key, event.currentTarget as Element)
+        },
         pointerleave: (_event, { api }) => api.releasePreview(),
-        focus: (event, { api, key }) => api.preview(key, event.currentTarget as Element),
+        focus: (event, { api, key }) => {
+          const el = event.currentTarget as Element
+          if (el.matches(':focus-visible'))
+            api.preview(key, el)
+        },
         blur: (_event, { api }) => {
           const stayed = document.querySelector('[data-slot="detail-snippet-preview"]:hover, [data-slot="detail-snippet"]:hover')
           if (stayed)
