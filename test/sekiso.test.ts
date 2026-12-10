@@ -213,6 +213,20 @@ describe('collection behavior (headless)', () => {
     })
     expect(collection.slots['load-more'].present?.(inGraph.get(), inGraph.part('load-more'))).toBe(false)
     expect(collection.slots['load-all'].present?.(inGraph.get(), inGraph.part('load-all'))).toBe(false)
+
+    const setList = vi.fn()
+    const disabled = collection({
+      id: 'col-flags',
+      showIcons: true,
+      total: 200,
+      shown: 200,
+      graphEnabled: false,
+      setList,
+    })
+    expect(collection.slots['graph-toggle'].present?.(disabled.get(), disabled.part('graph-toggle', { label: 'Fisheye graph' }))).toBe(false)
+    expect(collection.slots['menu-option'].present?.(disabled.get(), disabled.part('menu-option', { value: 'graph' }))).toBe(false)
+    disabled.api.choose('graph')
+    expect(setList).not.toHaveBeenCalled()
   })
 
   it('shows the GitHub link only on the home page', () => {
@@ -324,6 +338,7 @@ describe('drawer behavior (headless)', () => {
     expect(drawerHref('lucide', 'arrow', 'v1.cMgS')).toBe('/collection/lucide?s=arrow&draw=v1.cMgS')
     expect(drawerHref('lucide', 'arrow', true, 'graph')).toBe('/collection/lucide?s=arrow&view=graph')
     expect(drawerHref('lucide', '', true, 'graph')).toBe('/collection/lucide?view=graph')
+    expect(drawerHref('all', '', true, 'graph')).toBe('/collection/all')
   })
 
   it('hides the back button on the home page', () => {

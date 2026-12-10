@@ -8,6 +8,7 @@ import {
   buildIconRelationGraph,
   computeViewportEdgeFade,
   expandIconGraphFromNodes,
+  isGraphViewSupported,
   pickDefaultGraphRoot,
   projectFisheye,
   resolveScreenOverlaps,
@@ -42,6 +43,19 @@ const SAMPLE_SET: IconifyJSONLike = {
     'sparkle': { body: '<path d="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z"/>' },
   },
 }
+
+describe('isGraphViewSupported', () => {
+  it('disables graph view on home index, collection/all, and Flags collections', () => {
+    expect(isGraphViewSupported({ isHome: true, collectionId: 'all' })).toBe(false)
+    expect(isGraphViewSupported({ isHome: true, collectionId: 'lucide' })).toBe(false)
+    expect(isGraphViewSupported({ isHome: false, collectionId: 'all' })).toBe(false)
+    expect(isGraphViewSupported({ isHome: false, collectionId: 'flag', collectionCategory: 'Flags' })).toBe(false)
+    expect(isGraphViewSupported({ isHome: false, collectionId: 'circle-flags', collectionCategory: 'Flags' })).toBe(false)
+    expect(isGraphViewSupported({ isHome: false, collectionId: 'lucide', collectionCategory: 'UI 24px' })).toBe(true)
+    expect(isGraphViewSupported({ isHome: false, collectionId: 'logos', collectionCategory: 'Logos' })).toBe(true)
+    expect(isGraphViewSupported({ isHome: false, collectionId: 'favorited' })).toBe(true)
+  })
+})
 
 describe('pickDefaultGraphRoot', () => {
   const pool = [

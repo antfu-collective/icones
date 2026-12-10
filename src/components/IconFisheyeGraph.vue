@@ -40,12 +40,7 @@ interface AnimNode {
   alpha: number
 }
 
-interface TrailItem {
-  id: string
-  label: string
-}
-
-const MAX_TRAIL = 6
+const MAX_HISTORY = 30
 const DEFAULT_DISTORTION = 0.85
 const DRAG_THRESHOLD_PX = 5
 const ZOOM_MIN = 0.55
@@ -80,7 +75,8 @@ const relationMode = ref<RelationMode>('all')
 const maxDepth = ref(4)
 const distortion = ref(DEFAULT_DISTORTION)
 const hoveredId = ref<string | null>(null)
-const trail = ref<TrailItem[]>([])
+const historyStack = ref<string[]>([])
+const historyIndex = ref(-1)
 const isDragging = ref(false)
 const zoomPercent = ref(100)
 const aliasReady = ref(getCachedAliasIndex() !== null)
@@ -107,6 +103,7 @@ let rafId: number | undefined
 let loadSeq = 0
 let suppressClickUntil = 0
 let lastExpandCheckAt = 0
+let navigatingHistory = false
 const expandedIds = new Set<string>()
 const extraLoadedCount = ref(0)
 
@@ -263,19 +260,30 @@ const relationStats = computed(() => {
 
 const baseIconPx = computed(() => Math.max(18, Math.min(28, Math.round(iconSize.value * 0.84))))
 
-function pushTrail(nodeId: string) {
+const canGoBack = computed(() => historyIndex.value > 0)
+const canGoForward = computed(() => historyIndex.value >= 0 && historyIndex.value < historyStack.value.length - 1)
+const backTargetLabel = computed(() => canGoBack.value
+  ? shortLabel(historyStack.value[historyIndex.value - 1])
+  : '')
+const forwardTargetLabel = computed(() => canGoForward.value
+  ? shortLabel(historyStack.value[historyIndex.value + 1])
+  : '')
+
+function recordHistory(nodeId: string) {
   if (!nodeId)
     return
-  const label = shortLabel(nodeId)
-  const existingIdx = trail.value.findIndex(item => item.id === nodeId)
-  if (existingIdx >= 0) {
-    trail.value = trail.value.slice(0, existingIdx + 1)
+  if (navigatingHistory) {
+    navigatingHistory = false
     return
   }
-  trail.value = [
-    ...trail.value,
-    { id: nodeId, label },
-  ].slice(-MAX_TRAIL)
+  if (historyStack.value[historyIndex.value] === nodeId)
+    return
+  const next = [
+    ...historyStack.value.slice(0, historyIndex.value + 1),
+    nodeId,
+  ].slice(-MAX_HISTORY)
+  historyStack.value = next
+  historyIndex.value = next.length - 1
 }
 
 function clampCamera(cam: GraphCamera) {
@@ -303,25 +311,40 @@ function adjustZoom(factor: number) {
   scheduleFrame()
 }
 
-function navigateToNode(nodeId: string) {
+function navigateToNode(nodeId: string, pushHistory = true) {
   if (!nodeId)
     return
   const fullId = toFullId(nodeId)
   searchDriven.value = false
   hoveredId.value = null
-  pushTrail(nodeId)
+  if (pushHistory)
+    recordHistory(nodeId)
   graphFocus.value = fullId
   if (detailDocked.value)
     inspectIcon(fullId)
   recenterCamera(false)
 }
 
-function stepBackTrail() {
-  if (trail.value.length < 2)
+function goBackHistory() {
+  if (!canGoBack.value)
     return
-  const prev = trail.value[trail.value.length - 2]
-  if (prev)
-    navigateToNode(prev.id)
+  historyIndex.value -= 1
+  const target = historyStack.value[historyIndex.value]
+  if (target) {
+    navigatingHistory = true
+    navigateToNode(target, false)
+  }
+}
+
+function goForwardHistory() {
+  if (!canGoForward.value)
+    return
+  historyIndex.value += 1
+  const target = historyStack.value[historyIndex.value]
+  if (target) {
+    navigatingHistory = true
+    navigateToNode(target, false)
+  }
 }
 
 function onNodeClick(node: IconGraphNode, event: MouseEvent) {
@@ -905,7 +928,7 @@ watch(graph, (nextGraph, prevGraph) => {
   }
 
   if (nextGraph.rootId && nextGraph.rootId !== prevGraph?.rootId)
-    pushTrail(nextGraph.rootId)
+    recordHistory(nextGraph.rootId)
 
   nextTick(scheduleFrame)
 }, { immediate: true })
@@ -1038,6 +1061,17 @@ function isTypingElement(target: EventTarget | null): boolean {
 function onKeyDown(event: KeyboardEvent) {
   if (isTypingElement(event.target) || event.metaKey || event.ctrlKey)
     return
+  if (event.altKey) {
+    if (event.key === 'ArrowLeft' && canGoBack.value) {
+      event.preventDefault()
+      goBackHistory()
+    }
+    else if (event.key === 'ArrowRight' && canGoForward.value) {
+      event.preventDefault()
+      goForwardHistory()
+    }
+    return
+  }
   const step = 90 / Math.max(0.5, camera.zoom)
   switch (event.key) {
     case 'ArrowLeft':
@@ -1074,9 +1108,9 @@ function onKeyDown(event: KeyboardEvent) {
       recenterCamera(true)
       break
     case 'Backspace':
-      if (trail.value.length > 1) {
+      if (canGoBack.value) {
         event.preventDefault()
-        stepBackTrail()
+        goBackHistory()
       }
       break
   }
@@ -1101,7 +1135,8 @@ watch(current, (next, prev) => {
 })
 
 watch(singleCollectionId, () => {
-  trail.value = []
+  historyStack.value = []
+  historyIndex.value = -1
   hoveredId.value = null
   recenterCamera(true)
 })
@@ -1310,12 +1345,6 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
         @blur="hoveredId === node.id && (hoveredId = null)"
       >
         <span
-          v-if="node.depth > 0"
-          class="node-kind-dot"
-          :class="`dot-${node.kind}`"
-          aria-hidden="true"
-        />
-        <span
           v-graph-icon="toFullId(node.id)"
           class="node-icon"
           aria-hidden="true"
@@ -1324,48 +1353,50 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
       </button>
     </div>
 
-    <!-- Top-left floating trail & experimental badge -->
+    <!-- Top-left floating experimental badge & back/forward history controls -->
     <div class="hud-top-left" data-graph-hud>
-      <div class="hud-pill hud-meta">
-        <span class="hud-badge">Experimental</span>
-        <span class="hud-stat">
-          {{ graph.nodes.length }} icons · {{ graph.edges.length }} links
-        </span>
-        <span v-if="extraLoadedCount > 0" class="hud-explored">
-          +{{ extraLoadedCount }} explored
-        </span>
-        <span v-if="visualLoading" class="hud-indexing">
-          Indexing shapes…
-        </span>
-      </div>
-
-      <nav
-        v-if="trail.length > 1"
-        class="hud-pill hud-trail"
-        aria-label="Graph navigation history"
-      >
-        <button
-          type="button"
-          class="hud-icon-btn"
-          aria-label="Previous centered icon"
-          title="Back (Backspace)"
-          @click="stepBackTrail"
+      <div class="hud-top-row">
+        <div
+          v-if="historyStack.length > 1"
+          class="hud-pill hud-history"
+          role="group"
+          aria-label="Graph navigation history"
         >
-          ←
-        </button>
-        <template v-for="(item, idx) in trail" :key="item.id">
-          <span v-if="idx > 0" class="trail-sep" aria-hidden="true">/</span>
           <button
             type="button"
-            class="trail-btn"
-            :class="{ 'is-active': item.id === graph.rootId }"
-            :aria-current="item.id === graph.rootId ? 'location' : undefined"
-            @click="navigateToNode(item.id)"
+            class="hud-icon-btn"
+            :disabled="!canGoBack"
+            aria-label="Previous icon"
+            :title="backTargetLabel ? `Back to ${backTargetLabel} (Backspace)` : 'Back'"
+            @click="goBackHistory"
           >
-            {{ item.label }}
+            ←
           </button>
-        </template>
-      </nav>
+          <button
+            type="button"
+            class="hud-icon-btn"
+            :disabled="!canGoForward"
+            aria-label="Next icon"
+            :title="forwardTargetLabel ? `Forward to ${forwardTargetLabel} (Alt+→)` : 'Forward'"
+            @click="goForwardHistory"
+          >
+            →
+          </button>
+        </div>
+
+        <div class="hud-pill hud-meta">
+          <span class="hud-badge">Experimental</span>
+          <span class="hud-stat">
+            {{ graph.nodes.length }} icons · {{ graph.edges.length }} links
+          </span>
+          <span v-if="extraLoadedCount > 0" class="hud-explored">
+            +{{ extraLoadedCount }} explored
+          </span>
+          <span v-if="visualLoading" class="hud-indexing">
+            Indexing shapes…
+          </span>
+        </div>
+      </div>
     </div>
 
     <!-- Bottom floating HUD bar: controls, inspector, and zoom -->
@@ -1734,26 +1765,12 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   padding: 5px 6px;
 }
 
-.node-kind-dot {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 4px;
-  height: 4px;
-  border-radius: 999px;
-  opacity: 0.55;
-}
-
 .dot-semantic {
   background: var(--graph-semantic);
 }
 
 .dot-visual {
   background: var(--graph-visual);
-}
-
-.dot-both {
-  background: var(--graph-both);
 }
 
 .node-icon {
@@ -1870,38 +1887,15 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   font-weight: 500;
 }
 
-.hud-trail {
-  gap: 4px;
-  padding-inline: 6px 10px;
-  max-width: min(520px, calc(100vw - 40px));
-  overflow-x: auto;
+.hud-top-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.trail-sep {
-  color: var(--k-muted);
-  opacity: 0.5;
-}
-
-.trail-btn {
-  padding: 2px 6px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--k-muted);
-  font-family: var(--k-font-mono);
-  font-size: 0.7rem;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.trail-btn:hover {
-  background: color-mix(in srgb, var(--k-accent) 12%, transparent);
-  color: var(--k-fg);
-}
-
-.trail-btn.is-active {
-  color: var(--k-accent);
-  font-weight: 600;
+.hud-history {
+  gap: 2px;
+  padding: 2px 4px;
 }
 
 .hud-controls {
@@ -2079,7 +2073,12 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   color: var(--k-muted);
 }
 
-.hud-icon-btn:hover,
+.hud-icon-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+.hud-icon-btn:hover:not(:disabled),
 .hud-zoom-val:hover {
   background: color-mix(in srgb, var(--k-accent) 12%, transparent);
   color: var(--k-accent);

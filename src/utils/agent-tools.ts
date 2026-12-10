@@ -12,6 +12,7 @@ import { getBagShareUrl } from './bag'
 import { getCollectionLicenseId, resolveLicenseUrl } from './collection-license'
 import { resolveCollectionLinks } from './collection-links'
 import { arrayIntersection, arrayUnion } from './filters'
+import { isGraphViewSupported } from './icon-graph'
 import { getIconSnippet, SnippetMap } from './icons'
 import { predictWords } from './predict'
 import { parseQueryList } from './query'
@@ -483,11 +484,13 @@ export function createAgentTools(router: Router): AgentTool[] {
       },
       execute: async ({ id, view }) => {
         const icon = parseIconId(id)
+        const prefix = icon.split(':')[0]
+        const info = findCollection(prefix)
         const query: Record<string, string> = { icon }
-        if (view === 'graph')
+        if (view === 'graph' && isGraphViewSupported({ collectionId: prefix, collectionCategory: info.category }))
           query.view = 'graph'
         await router.push({
-          path: `/collection/${icon.split(':')[0]}`,
+          path: `/collection/${prefix}`,
           query,
         })
         return { opened: icon, url: location.href }

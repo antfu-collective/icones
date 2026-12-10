@@ -44,6 +44,7 @@ import {
 import { resolveLicenseUrl } from '../utils/collection-license'
 import { resolveCollectionLinks } from '../utils/collection-links'
 import { toggleDark } from '../utils/dark'
+import { isGraphViewSupported } from '../utils/icon-graph'
 import { getIconSnippet } from '../utils/icons'
 import { PackIconFont, PackJsonZip, PackSvgZip } from '../utils/pack'
 import { cleanupQuery } from '../utils/query'
@@ -145,11 +146,16 @@ const namespace = computed(() => (id.value != null && !isSpecial.value)
 const hasEncodedSketch = computed(() => sketchQuery.value !== '')
 const hasSketch = computed(() => sketchMatches.value !== null || hasEncodedSketch.value)
 const hasSearchQuery = computed(() => search.value.trim() !== '')
+const graphEnabled = computed(() => isGraphViewSupported({
+  isHome: isHome.value,
+  collectionId: id.value,
+  collectionCategory: collection.value?.category,
+}))
 const viewMode = computed<CollectionListType>(() => {
   const raw = Array.isArray(route.query.view)
     ? route.query.view[0]
     : route.query.view
-  if (raw === 'graph')
+  if (raw === 'graph' && graphEnabled.value)
     return 'graph'
   return listType.value === 'list'
     ? 'list'
@@ -178,6 +184,8 @@ const graphFocus = computed({
 
 function setList(next: CollectionListType) {
   if (next === 'graph') {
+    if (!graphEnabled.value)
+      return
     if (route.query.view !== 'graph') {
       router.replace({
         query: cleanupQuery({
@@ -514,6 +522,7 @@ const options = computed(() => ({
   sizeMax: ICON_SIZE_MAX,
   sizeStep: ICON_SIZE_STEP,
   list: viewMode.value,
+  graphEnabled: graphEnabled.value,
   mode: activeMode.value,
   drawerCollapsed: isDrawerCollapsed.value,
   drawerWidth: drawerWidth.value,
@@ -557,6 +566,7 @@ const drawerItems = computed((): DrawerItem[] => {
     name: set.name,
     special: false,
     hidden: set.hidden,
+    graphDisabled: !isGraphViewSupported({ collectionId: set.id, collectionCategory: set.category }),
     count: set.total ?? 0,
   }))
   if (categorySearch.value)
@@ -566,6 +576,7 @@ const drawerItems = computed((): DrawerItem[] => {
       id: 'all',
       name: 'All',
       special: true,
+      graphDisabled: true,
       count: items.length,
     },
     {

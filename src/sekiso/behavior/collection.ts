@@ -104,6 +104,8 @@ export const collection = defineBehavior({
     sizeMax: 128,
     sizeStep: 4,
     list: 'grid' as CollectionListType,
+    /** Whether the experimental fisheye graph view is available on this page/collection. */
+    graphEnabled: true,
     mode: 'normal' as ActiveMode,
     drawerCollapsed: false,
     /** The width of the sidebar, in px. */
@@ -176,7 +178,9 @@ export const collection = defineBehavior({
       },
       /** A choice of the menu: a way to show the icons, a mode, or a task. */
       choose(choice: string): void {
-        if (choice === 'grid' || choice === 'list' || choice === 'graph')
+        if (choice === 'grid' || choice === 'list')
+          options().setList?.(choice)
+        else if (choice === 'graph' && store.get().graphEnabled)
           options().setList?.(choice)
         else if (choice === 'select' || choice === 'copy')
           options().setMode?.(choice)
@@ -394,7 +398,8 @@ export const collection = defineBehavior({
     }),
     'menu-option': slot<{ value: string }>({
       props: { value: 'key' },
-      present: (state, part) => part.key !== 'cache' || !state.cached,
+      present: (state, part) => (part.key !== 'cache' || !state.cached)
+        && (part.key !== 'graph' || state.graphEnabled),
       attrs: (state, part) => ({
         value: part.key,
         selected: part.key === state.list
@@ -475,7 +480,7 @@ export const collection = defineBehavior({
     }),
     'graph-toggle': slot<{ label: string }>({
       props: { label: 'string' },
-      present: state => hasRenderedIcons(state),
+      present: state => state.graphEnabled && hasRenderedIcons(state),
       attrs: (state, part) => ({
         'data-tooltip': part.props.label,
         'aria-pressed': String(state.list === 'graph'),

@@ -153,6 +153,24 @@ function stripPrefix(id: string): string {
 }
 
 /**
+ * Whether the experimental fisheye relation graph view is enabled for the given page/collection.
+ * Disabled on the home index, `/collection/all`, and flag collections (`category === 'Flags'`).
+ */
+export function isGraphViewSupported(options: {
+  isHome?: boolean
+  collectionId?: string | null
+  collectionCategory?: string | null
+}): boolean {
+  if (options.isHome)
+    return false
+  if (!options.collectionId || options.collectionId === 'all')
+    return false
+  if (options.collectionCategory?.toLowerCase() === 'flags')
+    return false
+  return true
+}
+
+/**
  * Pick an informative default focal icon when none is explicitly selected.
  */
 export function pickDefaultGraphRoot(
