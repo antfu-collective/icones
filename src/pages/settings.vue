@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import type { SketchAlgorithm } from 'sketch-svg-match'
+import type { DetailDirection, DetailMode } from '../sekiso/behavior/detail'
 import type {
   CollectionFilter,
   CollectionFilterCounts,
+  ListType,
   SettingsCategory,
+  SettingsLicenseGroup,
   SettingsTab,
   SettingsTheme,
 } from '../sekiso/behavior/settings'
+import type { LicenseGroupId } from '../utils/collection-license'
 import { View } from '@sekiso/vue'
 import {
   categories,
@@ -24,11 +28,21 @@ import { COLLECTION_FILTERS, SETTINGS_TABS } from '../sekiso/behavior/settings'
 import { settingsView } from '../sekiso/views/settings'
 import {
   autoCacheFavorites,
+  clampIconSize,
+  DEFAULT_THEME,
+  detailDirection,
+  detailMode,
+  ICON_SIZE_MAX,
+  ICON_SIZE_MIN,
+  ICON_SIZE_STEP,
+  iconSize,
   isExcludedByLicense,
   isExcludedCategory,
   isExcludedCollection,
   isFavoritedCollection,
+  listType,
   preferFullCollectionCache,
+  resetSettings,
   savedLicenseIds,
   sketchAlgorithm,
   themeName,
@@ -37,7 +51,11 @@ import {
   toggleFavoriteCollection,
   useCollectionIcons,
 } from '../store'
-import { getCollectionLicenseId } from '../utils/collection-license'
+import {
+  getCollectionLicenseId,
+  getLicenseGroup,
+  LICENSE_GROUPS,
+} from '../utils/collection-license'
 import { cleanupQuery } from '../utils/query'
 
 const SKETCH_ALGORITHMS: readonly SketchAlgorithm[] = [
@@ -140,6 +158,13 @@ for (const collection of collections) {
 }
 const licenses = Object.keys(licenseCounts).sort()
 
+const licenseGroups: SettingsLicenseGroup[] = LICENSE_GROUPS
+  .map(groupId => ({
+    id: groupId,
+    licenses: licenses.filter(id => getLicenseGroup(id) === groupId),
+  }))
+  .filter(group => group.licenses.length > 0)
+
 const licenseMatchedCollections = computed(() =>
   collections.filter(collection => !isExcludedByLicense(collection)),
 )
@@ -215,13 +240,37 @@ const settingsCategories = computed<SettingsCategory[]>(() => {
   }).filter(category => category.collections.length > 0)
 })
 
+function updateSelectedLicenses(selected: Set<string>) {
+  savedLicenseIds.value = licenses.every(license => selected.has(license))
+    ? null
+    : [...selected].sort()
+}
+
 function toggleLicense(id: string) {
   const selected = new Set(savedLicenseIds.value ?? licenses)
   if (!selected.delete(id))
     selected.add(id)
-  savedLicenseIds.value = licenses.every(license => selected.has(license))
-    ? null
-    : [...selected].sort()
+  updateSelectedLicenses(selected)
+}
+
+function toggleLicenseGroup(groupId: LicenseGroupId) {
+  const group = licenseGroups.find(g => g.id === groupId)
+  if (!group)
+    return
+  const selected = new Set(savedLicenseIds.value ?? licenses)
+  const allSelected = group.licenses.every(id => selected.has(id))
+  for (const id of group.licenses) {
+    if (allSelected)
+      selected.delete(id)
+    else
+      selected.add(id)
+  }
+  updateSelectedLicenses(selected)
+}
+
+function handleResetAllSettings() {
+  resetSettings()
+  themeName.value = DEFAULT_THEME
 }
 
 const options = computed(() => ({
@@ -233,10 +282,20 @@ const options = computed(() => ({
   search: collectionSearch.value,
   theme: themeName.value,
   themes: themeChoices,
+  iconSize: iconSize.value,
+  iconSizeMin: ICON_SIZE_MIN,
+  iconSizeMax: ICON_SIZE_MAX,
+  iconSizeStep: ICON_SIZE_STEP,
+  listType: (listType.value === 'list'
+    ? 'list'
+    : 'grid') as ListType,
+  detailMode: detailMode.value,
+  detailDirection: detailDirection.value,
   collectionIcons: useCollectionIcons.value,
   autoCacheFavorites: autoCacheFavorites.value,
   preferFullCache: preferFullCollectionCache.value,
   licenses,
+  licenseGroups,
   licenseCounts,
   selectedLicenses: savedLicenseIds.value ?? licenses,
   categories: settingsCategories.value,
@@ -246,6 +305,10 @@ const options = computed(() => ({
   setCollectionFilter: (filter: CollectionFilter) => collectionFilter.value = filter,
   setSearch: (search: string) => collectionSearch.value = search,
   setTheme: (name: string) => themeName.value = name,
+  setIconSize: (size: number) => iconSize.value = clampIconSize(size),
+  setListType: (type: ListType) => listType.value = type,
+  setDetailMode: (mode: DetailMode) => detailMode.value = mode,
+  setDetailDirection: (direction: DetailDirection) => detailDirection.value = direction,
   setSketchAlgorithm: (algo: string) => sketchAlgorithm.value = algo as SketchAlgorithm,
   toggleCollectionIcons: () => useCollectionIcons.value = !useCollectionIcons.value,
   toggleAutoCacheFavorites: () => autoCacheFavorites.value = !autoCacheFavorites.value,
@@ -254,11 +317,13 @@ const options = computed(() => ({
   removeCachedCollection: (id: string) => void removeCachedCollection(id),
   clearCache: () => void clearCachedCollections(),
   toggleLicense,
+  toggleLicenseGroup,
   selectAllLicenses: () => savedLicenseIds.value = null,
   clearLicenses: () => savedLicenseIds.value = [],
   toggleCategory: toggleExcludedCategory,
   toggleFavorite: toggleFavoriteCollection,
   toggleCollection: toggleExcludedCollection,
+  resetAllSettings: handleResetAllSettings,
 }))
 </script>
 

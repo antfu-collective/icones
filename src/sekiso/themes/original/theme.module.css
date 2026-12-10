@@ -859,6 +859,127 @@
   }
 }
 
+.settings-control-row,
+.settings-reset-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 14px 16px;
+
+  & > .settings-option-body {
+    flex: 1 1 260px;
+  }
+}
+
+.settings-size-control {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.slider.settings-icon-size {
+  inline-size: 132px;
+  min-block-size: 28px;
+}
+
+.settings-icon-size-value {
+  min-inline-size: 40px;
+  padding: 2px 7px;
+  border: 1px solid var(--k-line);
+  border-radius: calc(var(--k-radius) * 0.75);
+  background: color-mix(in srgb, var(--k-fg) 3%, transparent);
+  color: var(--k-fg);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.settings-segmented {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--k-line);
+  border-radius: var(--k-radius);
+  background: color-mix(in srgb, var(--k-fg) 3%, transparent);
+}
+
+.button.settings-list-type,
+.button.settings-detail-mode,
+.button.settings-detail-direction {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-block-size: 28px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--k-radius) * 0.7);
+  background: transparent;
+  color: var(--k-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.2;
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    border-color 0.15s,
+    box-shadow 0.15s;
+
+  & > [data-icon] {
+    font-size: 0.9375rem;
+  }
+
+  &:hover {
+    color: var(--k-fg);
+  }
+
+  &[aria-pressed='true'] {
+    border-color: color-mix(in srgb, var(--k-accent) 35%, var(--k-line));
+    background: var(--k-raised);
+    color: var(--k-accent);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 7%);
+  }
+}
+
+.settings-reset-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.button.settings-reset,
+.button.settings-reset-cancel,
+.button.settings-reset-confirm {
+  min-block-size: 32px;
+  padding: 5px 12px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.button.settings-reset {
+  &:hover {
+    border-color: var(--k-danger);
+    color: var(--k-danger);
+  }
+}
+
+.button.settings-reset-confirm {
+  border-color: var(--k-danger);
+  background: var(--k-danger);
+  color: #ffffff;
+
+  &:hover {
+    border-color: var(--k-danger);
+    color: #ffffff;
+    opacity: 0.9;
+  }
+}
+
 .settings-option-body {
   display: grid;
   gap: 3px;
@@ -1015,12 +1136,70 @@
   }
 }
 
-.settings-licenses {
+.settings-licenses-summary {
+  border: 1px solid var(--k-line);
+  border-radius: calc(var(--k-radius) * 1.25);
+  background: var(--k-raised);
+  overflow: hidden;
+}
+
+.settings-license-groups {
+  display: grid;
+  gap: 14px;
+}
+
+.settings-license-group-card {
   min-inline-size: 0;
   border: 1px solid var(--k-line);
   border-radius: calc(var(--k-radius) * 1.25);
   background: var(--k-raised);
   overflow: hidden;
+
+  &[data-tier='copyleft'] {
+    border-color: color-mix(in srgb, var(--k-star) 38%, var(--k-line));
+  }
+
+  &[data-tier='non-commercial'] {
+    border-color: color-mix(in srgb, var(--k-danger) 42%, var(--k-line));
+  }
+}
+
+.settings-license-group {
+  inline-size: 100%;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-block-end: 1px solid var(--k-line);
+  background: color-mix(in srgb, var(--k-fg) 2.5%, transparent);
+
+  & > .settings-license-mark {
+    margin-block-start: 2px;
+  }
+
+  [data-tier='copyleft'] > & {
+    background: color-mix(in srgb, var(--k-star) 6%, transparent);
+  }
+
+  [data-tier='non-commercial'] > & {
+    background: color-mix(in srgb, var(--k-danger) 6%, transparent);
+  }
+}
+
+.settings-license-group-body {
+  display: grid;
+  flex: auto;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.settings-license-group-name {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.settings-license-group-hint {
+  font-size: 0.75rem;
+  line-height: 1.4;
 }
 
 .settings-license-options {
@@ -1069,9 +1248,7 @@
 
 .settings-all-licenses {
   inline-size: 100%;
-  padding: 12px 16px;
-  border-block-end: 1px solid var(--k-line);
-  background: color-mix(in srgb, var(--k-fg) 2.5%, transparent);
+  padding: 12px 14px;
   font-weight: 500;
 }
 

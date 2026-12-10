@@ -1,8 +1,10 @@
 import type { icons as schemaIcons } from '../schema'
 import { defineView } from '@sekiso/core/view'
 import { UNKNOWN_LICENSE } from '../../utils/collection-license'
+import { DETAIL_DIRECTIONS, DETAIL_MODES } from '../behavior/detail'
 import {
   COLLECTION_FILTERS,
+  LIST_TYPES,
   selectedLicenseCount,
   settings,
   SETTINGS_TABS,
@@ -42,6 +44,14 @@ export const settingsView = defineView(settings, {
     'swatch': 'span.swatch',
     'theme-name': 'span.text',
     'theme-about': 'span.caption',
+    'control-row': 'div',
+    'size-control': 'div',
+    'icon-size': 'input.slider',
+    'icon-size-value': 'span.caption',
+    'segmented': 'div',
+    'list-type': 'button.button',
+    'detail-mode': 'button.button',
+    'detail-direction': 'button.button',
     'collection-icons': 'button',
     'auto-cache-favorites': 'button',
     'prefer-full-cache': 'button',
@@ -61,6 +71,11 @@ export const settingsView = defineView(settings, {
     'matcher-radio': 'span',
     'matcher-name': 'span.text',
     'matcher-about': 'span.caption',
+    'reset-row': 'div',
+    'reset-actions': 'div',
+    'reset': 'button.button',
+    'reset-cancel': 'button.button',
+    'reset-confirm': 'button.button',
     'toolbar': 'div',
     'search': 'form.search',
     'search-input': 'input.field',
@@ -68,8 +83,14 @@ export const settingsView = defineView(settings, {
     'filters': 'div',
     'filter': 'button.chip',
     'filter-count': 'span.caption',
-    'licenses': 'fieldset',
+    'licenses-summary': 'div',
     'all-licenses': 'button.checkbox',
+    'license-groups': 'div',
+    'license-group-card': 'fieldset',
+    'license-group': 'button.checkbox',
+    'license-group-body': 'span',
+    'license-group-name': 'span.text',
+    'license-group-hint': 'span.caption',
     'license-options': 'div',
     'license': 'button.checkbox',
     'license-mark': 'span',
@@ -161,6 +182,66 @@ export const settingsView = defineView(settings, {
                   )}
 
                   <s.Group>
+                    <s.ControlRow>
+                      <s.OptionBody>
+                        <s.OptionName>{t('settings.iconSize.title')}</s.OptionName>
+                        <s.OptionAbout>{t('settings.iconSize.hint')}</s.OptionAbout>
+                      </s.OptionBody>
+                      <s.SizeControl>
+                        <s.IconSize
+                          label={t('settings.iconSize.title')}
+                          text={t('collection.sizeValue', { size: state.iconSize })}
+                        />
+                        <s.IconSizeValue>
+                          {t('collection.sizeValue', { size: state.iconSize })}
+                        </s.IconSizeValue>
+                      </s.SizeControl>
+                    </s.ControlRow>
+
+                    <s.ControlRow>
+                      <s.OptionBody>
+                        <s.OptionName>{t('settings.listType.title')}</s.OptionName>
+                        <s.OptionAbout>{t('settings.listType.hint')}</s.OptionAbout>
+                      </s.OptionBody>
+                      <s.Segmented>
+                        {LIST_TYPES.map(type => (
+                          <s.ListType key={type} value={type}>
+                            {t(`menu.${type}`)}
+                          </s.ListType>
+                        ))}
+                      </s.Segmented>
+                    </s.ControlRow>
+
+                    <s.ControlRow>
+                      <s.OptionBody>
+                        <s.OptionName>{t('settings.detailMode.title')}</s.OptionName>
+                        <s.OptionAbout>{t('settings.detailMode.hint')}</s.OptionAbout>
+                      </s.OptionBody>
+                      <s.Segmented>
+                        {DETAIL_MODES.map(mode => (
+                          <s.DetailMode key={mode} value={mode}>
+                            <Icon name={`panel-${mode}`} />
+                            {t(`detail.mode.${mode}`)}
+                          </s.DetailMode>
+                        ))}
+                      </s.Segmented>
+                    </s.ControlRow>
+
+                    <s.ControlRow>
+                      <s.OptionBody>
+                        <s.OptionName>{t('settings.detailDirection.title')}</s.OptionName>
+                        <s.OptionAbout>{t('settings.detailDirection.hint')}</s.OptionAbout>
+                      </s.OptionBody>
+                      <s.Segmented>
+                        {DETAIL_DIRECTIONS.map(direction => (
+                          <s.DetailDirection key={direction} value={direction}>
+                            <Icon name={`panel-${direction}`} />
+                            {t(`detail.direction.${direction}`)}
+                          </s.DetailDirection>
+                        ))}
+                      </s.Segmented>
+                    </s.ControlRow>
+
                     <s.CollectionIcons>
                       <s.OptionBody>
                         <s.OptionName>{t('settings.collectionIcons.title')}</s.OptionName>
@@ -236,6 +317,33 @@ export const settingsView = defineView(settings, {
                       </s.Matcher>
                     ))}
                   </s.Matchers>
+                </s.Section>
+
+                <s.Section>
+                  <s.SectionHead>
+                    <s.Title>{t('settings.reset.sectionTitle')}</s.Title>
+                    <s.Hint>{t('settings.reset.sectionHint')}</s.Hint>
+                  </s.SectionHead>
+
+                  <s.Group>
+                    <s.ResetRow>
+                      <s.OptionBody>
+                        <s.OptionName>{t('settings.reset.title')}</s.OptionName>
+                        <s.OptionAbout>{t('settings.reset.hint')}</s.OptionAbout>
+                      </s.OptionBody>
+                      <s.ResetActions>
+                        <s.Reset>
+                          {t('settings.reset.action')}
+                        </s.Reset>
+                        <s.ResetCancel>
+                          {t('settings.reset.cancel')}
+                        </s.ResetCancel>
+                        <s.ResetConfirm>
+                          {t('settings.reset.confirm')}
+                        </s.ResetConfirm>
+                      </s.ResetActions>
+                    </s.ResetRow>
+                  </s.Group>
                 </s.Section>
               </s.Panel>
             )}
@@ -377,7 +485,7 @@ export const settingsView = defineView(settings, {
                   <s.Hint>{t('settings.licenses.hint')}</s.Hint>
                 </s.SectionHead>
 
-                <s.Licenses>
+                <s.LicensesSummary>
                   <s.AllLicenses label={t('settings.licenses.all')}>
                     <s.LicenseMark />
                     <s.LicenseName>{t('settings.licenses.all')}</s.LicenseName>
@@ -388,23 +496,49 @@ export const settingsView = defineView(settings, {
                       })}
                     </s.LicenseCount>
                   </s.AllLicenses>
+                </s.LicensesSummary>
 
-                  <s.LicenseOptions>
-                    {state.licenses.map(id => (
-                      <s.License key={id} value={id}>
-                        <s.LicenseMark />
-                        <s.LicenseName>
-                          {id === UNKNOWN_LICENSE
-                            ? t('settings.licenses.unknown')
-                            : id}
-                        </s.LicenseName>
-                        {state.licenseCounts[id] !== undefined && (
-                          <s.LicenseCount>{String(state.licenseCounts[id])}</s.LicenseCount>
-                        )}
-                      </s.License>
-                    ))}
-                  </s.LicenseOptions>
-                </s.Licenses>
+                <s.LicenseGroups>
+                  {state.licenseGroups.map((group) => {
+                    const groupSelected = selectedLicenseCount({
+                      licenses: group.licenses,
+                      selectedLicenses: state.selectedLicenses,
+                    })
+                    return (
+                      <s.LicenseGroupCard key={group.id} data={{ tier: group.id }}>
+                        <s.LicenseGroup value={group.id} label={t(`settings.licenses.group.${group.id}`)}>
+                          <s.LicenseMark />
+                          <s.LicenseGroupBody>
+                            <s.LicenseGroupName>{t(`settings.licenses.group.${group.id}`)}</s.LicenseGroupName>
+                            <s.LicenseGroupHint>{t(`settings.licenses.group.${group.id}.hint`)}</s.LicenseGroupHint>
+                          </s.LicenseGroupBody>
+                          <s.LicenseCount>
+                            {t('settings.tab.licensesBadge', {
+                              selected: groupSelected,
+                              total: group.licenses.length,
+                            })}
+                          </s.LicenseCount>
+                        </s.LicenseGroup>
+
+                        <s.LicenseOptions>
+                          {group.licenses.map(id => (
+                            <s.License key={id} value={id}>
+                              <s.LicenseMark />
+                              <s.LicenseName>
+                                {id === UNKNOWN_LICENSE
+                                  ? t('settings.licenses.unknown')
+                                  : id}
+                              </s.LicenseName>
+                              {state.licenseCounts[id] !== undefined && (
+                                <s.LicenseCount>{String(state.licenseCounts[id])}</s.LicenseCount>
+                              )}
+                            </s.License>
+                          ))}
+                        </s.LicenseOptions>
+                      </s.LicenseGroupCard>
+                    )
+                  })}
+                </s.LicenseGroups>
               </s.Panel>
             )}
           </s.Content>

@@ -1,3 +1,5 @@
+import type { LicenseGroupId } from '../../utils/collection-license'
+import type { DetailDirection, DetailMode } from './detail'
 import { defineBehavior, link, option, port } from '@sekiso/core/behavior'
 import { createDraft } from './draft'
 
@@ -7,10 +9,18 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number]
 export const COLLECTION_FILTERS = ['all', 'favorited', 'cached', 'hidden'] as const
 export type CollectionFilter = (typeof COLLECTION_FILTERS)[number]
 
+export const LIST_TYPES = ['grid', 'list'] as const
+export type ListType = (typeof LIST_TYPES)[number]
+
 /** A theme to pick, with a few of its colors to preview it by. */
 export interface SettingsTheme {
   name: string
   swatches: readonly string[]
+}
+
+export interface SettingsLicenseGroup {
+  id: LicenseGroupId
+  licenses: readonly string[]
 }
 
 export interface SettingsCollection {
@@ -49,13 +59,17 @@ export function selectedLicenseCount({ licenses, selectedLicenses }: LicenseSele
   return licenses.filter(id => selectedLicenses.includes(id)).length
 }
 
-function allLicensesChecked(state: LicenseSelection) {
-  const count = selectedLicenseCount(state)
+function licensesCheckedState(licenses: readonly string[], selectedLicenses: readonly string[]) {
+  const count = licenses.filter(id => selectedLicenses.includes(id)).length
   if (count === 0)
     return 'false'
-  return count === state.licenses.length
+  return count === licenses.length
     ? 'true'
     : 'mixed'
+}
+
+function allLicensesChecked(state: LicenseSelection) {
+  return licensesCheckedState(state.licenses, state.selectedLicenses)
 }
 
 /** The settings page: appearance, offline caching, licenses, and icon sets. */
@@ -74,10 +88,18 @@ export const settings = defineBehavior({
     canManageCache: true,
     theme: '',
     themes: [] as readonly SettingsTheme[],
+    iconSize: 24,
+    iconSizeMin: 16,
+    iconSizeMax: 128,
+    iconSizeStep: 4,
+    listType: 'grid' as ListType,
+    detailMode: 'modal' as DetailMode,
+    detailDirection: 'bottom' as DetailDirection,
     collectionIcons: true,
     autoCacheFavorites: true,
     preferFullCache: false,
     licenses: [] as readonly string[],
+    licenseGroups: [] as readonly SettingsLicenseGroup[],
     licenseCounts: {} as Readonly<Record<string, number>>,
     selectedLicenses: [] as readonly string[],
     categories: [] as readonly SettingsCategory[],
@@ -92,6 +114,10 @@ export const settings = defineBehavior({
     setCollectionFilter: port<(filter: CollectionFilter) => void>(),
     setSearch: port<(search: string) => void>(),
     setTheme: port<(name: string) => void>(),
+    setIconSize: port<(size: number) => void>(),
+    setListType: port<(listType: ListType) => void>(),
+    setDetailMode: port<(mode: DetailMode) => void>(),
+    setDetailDirection: port<(direction: DetailDirection) => void>(),
     setSketchAlgorithm: port<(algorithm: string) => void>(),
     toggleCollectionIcons: port<() => void>(),
     toggleAutoCacheFavorites: port<() => void>(),
@@ -100,17 +126,31 @@ export const settings = defineBehavior({
     removeCachedCollection: port<(id: string) => void>(),
     clearCache: port<() => void>(),
     toggleLicense: port<(id: string) => void>(),
+    toggleLicenseGroup: port<(group: LicenseGroupId) => void>(),
     selectAllLicenses: port<() => void>(),
     clearLicenses: port<() => void>(),
     toggleCategory: port<(name: string) => void>(),
     toggleFavorite: port<(id: string) => void>(),
     toggleCollection: port<(id: string) => void>(),
+    resetAllSettings: port<() => void>(),
   },
   state: options => ({
     draft: options.search ?? '',
+    confirmReset: false,
   }),
   api: context => ({
     ...createDraft(context),
+    requestReset(): void {
+      context.store.set({ confirmReset: true })
+    },
+    cancelReset(): void {
+      if (context.store.get().confirmReset)
+        context.store.set({ confirmReset: false })
+    },
+    confirmResetSettings(): void {
+      context.store.set({ confirmReset: false })
+      context.options().resetAllSettings?.()
+    },
   }),
   slots: slot => ({
     'root': slot({}),
@@ -122,7 +162,10 @@ export const settings = defineBehavior({
           : undefined,
         'aria-pressed': String(state.tab === part.key),
       }),
-      press: ({ api, key }) => api.setTab(key as SettingsTab),
+      press: ({ api, key }) => {
+        api.cancelReset()
+        api.setTab(key as SettingsTab)
+      },
     }),
     'theme': slot<{ value: string }>({
       props: { value: 'key' },
@@ -130,6 +173,42 @@ export const settings = defineBehavior({
         'aria-pressed': String(state.theme === part.key),
       }),
       press: ({ api, key }) => api.setTheme(key),
+    }),
+    'icon-size': slot<{ label: string, text: string }>({
+      props: { label: 'string', text: 'string' },
+      attrs: (state, part) => ({
+        'type': 'range',
+        'min': String(state.iconSizeMin),
+        'max': String(state.iconSizeMax),
+        'step': String(state.iconSizeStep),
+        'value': String(state.iconSize),
+        'aria-label': part.props.label,
+        'aria-valuetext': part.props.text,
+      }),
+      on: {
+        input: (event, { api }) => api.setIconSize(Number((event.target as HTMLInputElement).value)),
+      },
+    }),
+    'list-type': slot<{ value: ListType }>({
+      props: { value: 'key' },
+      attrs: (state, part) => ({
+        'aria-pressed': String(state.listType === part.key),
+      }),
+      press: ({ api, key }) => api.setListType(key as ListType),
+    }),
+    'detail-mode': slot<{ value: DetailMode }>({
+      props: { value: 'key' },
+      attrs: (state, part) => ({
+        'aria-pressed': String(state.detailMode === part.key),
+      }),
+      press: ({ api, key }) => api.setDetailMode(key as DetailMode),
+    }),
+    'detail-direction': slot<{ value: DetailDirection }>({
+      props: { value: 'key' },
+      attrs: (state, part) => ({
+        'aria-pressed': String(state.detailDirection === part.key),
+      }),
+      press: ({ api, key }) => api.setDetailDirection(key as DetailDirection),
     }),
     'matcher': slot<{ value: string }>({
       props: { value: 'key' },
@@ -163,11 +242,26 @@ export const settings = defineBehavior({
       press: ({ api }) => api.togglePreferFullCache(),
     }),
     'manage-collections': slot({
-      press: ({ api }) => api.setTab('collections'),
+      press: ({ api }) => {
+        api.cancelReset()
+        api.setTab('collections')
+      },
     }),
     'clear-cache': slot({
       present: state => state.canManageCache && state.cachedCount > 0,
       press: ({ api }) => api.clearCache(),
+    }),
+    'reset': slot({
+      present: state => !state.confirmReset,
+      press: ({ api }) => api.requestReset(),
+    }),
+    'reset-confirm': slot({
+      present: state => state.confirmReset,
+      press: ({ api }) => api.confirmResetSettings(),
+    }),
+    'reset-cancel': slot({
+      present: state => state.confirmReset,
+      press: ({ api }) => api.cancelReset(),
     }),
     'search': slot({
       on: {
@@ -207,6 +301,19 @@ export const settings = defineBehavior({
       }),
       press: ({ api, key }) => api.toggleLicense(key),
     }),
+    'license-group': slot<{ value: LicenseGroupId }>({
+      props: { value: 'key' },
+      attrs: (state, part) => {
+        const group = state.licenseGroups.find(g => g.id === part.key)
+        return {
+          'role': 'checkbox',
+          'aria-checked': group
+            ? licensesCheckedState(group.licenses, state.selectedLicenses)
+            : 'false',
+        }
+      },
+      press: ({ api, key }) => api.toggleLicenseGroup(key as LicenseGroupId),
+    }),
     'all-licenses': slot({
       attrs: state => ({
         'role': 'checkbox',
@@ -241,7 +348,9 @@ export const settings = defineBehavior({
       attrs: (state, part) => ({
         'data-tooltip': part.props.label,
         'aria-pressed': String(part.props.cached),
-        'aria-busy': part.props.downloading ? 'true' : undefined,
+        'aria-busy': part.props.downloading
+          ? 'true'
+          : undefined,
         'disabled': (part.props.downloading || (!state.canManageCache && part.props.cached))
           ? ''
           : undefined,
@@ -282,6 +391,10 @@ export const settings = defineBehavior({
       'type',
       'clear',
       'setTheme',
+      'setIconSize',
+      'setListType',
+      'setDetailMode',
+      'setDetailDirection',
       'setSketchAlgorithm',
       'toggleCollectionIcons',
       'toggleAutoCacheFavorites',
@@ -290,11 +403,15 @@ export const settings = defineBehavior({
       'removeCachedCollection',
       'clearCache',
       'toggleLicense',
+      'toggleLicenseGroup',
       'selectAllLicenses',
       'clearLicenses',
       'toggleCategory',
       'toggleFavorite',
       'toggleCollection',
+      'requestReset',
+      'cancelReset',
+      'confirmResetSettings',
     ],
   },
 })
