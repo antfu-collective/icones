@@ -1190,12 +1190,9 @@
   background: var(--k-raised);
   overflow: hidden;
 
-  &[data-tier='copyleft'] {
-    border-color: color-mix(in srgb, var(--k-star) 38%, var(--k-line));
-  }
-
+  &[data-tier='copyleft'],
   &[data-tier='non-commercial'] {
-    border-color: color-mix(in srgb, var(--k-danger) 42%, var(--k-line));
+    border-color: color-mix(in srgb, var(--k-star) 38%, var(--k-line));
   }
 }
 
@@ -1207,12 +1204,9 @@
   border-block-end: 1px solid var(--k-line);
   background: color-mix(in srgb, var(--k-fg) 2.5%, transparent);
 
-  [data-tier='copyleft'] > & {
-    background: color-mix(in srgb, var(--k-star) 6%, transparent);
-  }
-
+  [data-tier='copyleft'] > &,
   [data-tier='non-commercial'] > & {
-    background: color-mix(in srgb, var(--k-danger) 6%, transparent);
+    background: color-mix(in srgb, var(--k-star) 6%, transparent);
   }
 }
 
