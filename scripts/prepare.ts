@@ -27,6 +27,101 @@ function humanFileSize(size: number) {
   return `${v.toFixed(2)} ${['B', 'kB', 'MB', 'GB', 'TB'][i]}`
 }
 
+const NON_SQUARE_COLLECTIONS = new Set([
+  'flag',
+  'flagpack',
+  'cif',
+  'fa',
+  'fontisto',
+  'et',
+  'ps',
+])
+
+const RE_LEADING_DIGIT = /^\d/
+
+function isNonSquareSet(id: string, setData: any, candidates: string[]) {
+  if (NON_SQUARE_COLLECTIONS.has(id))
+    return true
+  if (!candidates.length)
+    return false
+  const defaultWidth = setData.width || 16
+  const defaultHeight = setData.height || 16
+  let sumRatio = 0
+  let maxRatio = 0
+  for (const name of candidates) {
+    const icon = setData.icons[name]
+    const w = icon?.width || defaultWidth
+    const h = icon?.height || defaultHeight
+    const ratio = w / h
+    sumRatio += ratio
+    if (ratio > maxRatio)
+      maxRatio = ratio
+  }
+  const avgRatio = sumRatio / candidates.length
+  return avgRatio > 1.2 || maxRatio > 1.5
+}
+
+function pickSampleIcons(info: any, setData: any, visibleIcons: string[]): string[] {
+  if (info.id === 'logos') {
+    const curated = [
+      'vue',
+      'vite',
+      'vitest',
+      'rollupjs',
+      'github-icon',
+      'eslint',
+      'esbuild',
+      'typescript-icon',
+      'netlify-icon',
+    ].filter(name => setData.icons[name] && !setData.icons[name].hidden)
+    if (curated.length)
+      return curated
+  }
+
+  const picked: string[] = []
+  const seen = new Set<string>()
+  const add = (name: string) => {
+    if (!seen.has(name) && setData.icons[name] && !setData.icons[name].hidden) {
+      seen.add(name)
+      picked.push(name)
+    }
+  }
+
+  // Prefer curated samples from @iconify/json so cards show representative icons
+  // and `prepacked` always includes the collection's primary sample icon.
+  if (Array.isArray(info.samples)) {
+    for (const name of info.samples)
+      add(name)
+  }
+
+  const target = isNonSquareSet(info.id, setData, picked.length
+    ? picked
+    : visibleIcons.slice(0, 9))
+    ? 6
+    : 9
+
+  if (picked.length > target)
+    return picked.slice(0, target)
+
+  if (picked.length < target && visibleIcons.length > 0) {
+    const clean = visibleIcons.filter(name => !RE_LEADING_DIGIT.test(name))
+    const pool = clean.length >= target
+      ? clean
+      : visibleIcons
+    const needed = target - picked.length
+    const step = Math.max(1, Math.floor(pool.length / (needed + 1)))
+    for (let i = 0; i < pool.length && picked.length < target; i += step)
+      add(pool[i])
+    for (const name of visibleIcons) {
+      if (picked.length >= target)
+        break
+      add(name)
+    }
+  }
+
+  return picked
+}
+
 async function prepareJSON() {
   const dir = path.resolve(__dirname, '../node_modules/@iconify/json')
   const collectionsDir = path.resolve(__dirname, '../public/collections')
@@ -47,9 +142,15 @@ async function prepareJSON() {
   for (const info of collections) {
     const setData = await readJSON(path.join(dir, 'json', `${info.id}.json`))
 
-    const icons = Object.keys(setData.icons)
+    // Exclude hidden/removed legacy icons from browse and search metadata while keeping
+    // the full setData in `{id}.json` so direct links to legacy icons still render.
+    const icons = Object.keys(setData.icons).filter(name => !setData.icons[name]?.hidden)
     const categories = setData.categories
-    const meta = { ...info, icons, categories }
+    const meta: Record<string, any> = { ...info, icons, categories }
+    if (setData.prefixes && Object.keys(setData.prefixes).length)
+      meta.prefixes = setData.prefixes
+    if (setData.suffixes && Object.keys(setData.suffixes).length)
+      meta.suffixes = setData.suffixes
     const rawFilePath = path.join(collectionsDir, `${info.id}.json`)
     const metaFilePath = path.join(collectionsDir, `${info.id}-meta.json`)
 
@@ -57,32 +158,7 @@ async function prepareJSON() {
     await writeJSON(metaFilePath, meta)
     collectionsMeta.push(meta)
 
-    info.sampleIcons = icons.slice(0, 9)
-    if (info.id === 'logos') {
-      info.sampleIcons = [
-        'vue',
-        'vitejs',
-        'vitest',
-        'rollupjs',
-        'github-icon',
-        'eslint',
-        'esbuild',
-        'typescript-icon',
-        'netlify-icon',
-      ]
-    }
-    // non-square icons
-    if ([
-      'flag',
-      'flagpack',
-      'cif',
-      'fa',
-      'fontisto',
-      'et',
-      'ps',
-    ].includes(info.id)) {
-      info.sampleIcons = info.sampleIcons.slice(0, 6)
-    }
+    info.sampleIcons = pickSampleIcons(info, setData, icons)
 
     info.prepacked = {
       prefix: setData.prefix,
