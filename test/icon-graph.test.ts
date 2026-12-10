@@ -12,6 +12,7 @@ import {
   pickCenterMatches,
   pickDefaultGraphRoot,
   projectFisheye,
+  pruneDistantGraphNodes,
   resolveScreenOverlaps,
   sampleFisheyeEdgePath,
 } from '../src/utils/icon-graph'
@@ -263,6 +264,35 @@ describe('buildIconRelationGraph', () => {
       aliasIndex: realAliasIndex,
     })
     expect(repeat).toBeNull()
+  })
+
+  it('auto-offloads distant offscreen nodes and re-opens remaining boundary nodes for reload', () => {
+    const graph = buildIconRelationGraph({
+      rootId: 'home',
+      pool,
+      sketchIndex,
+      aliasIndex: realAliasIndex,
+      maxDepth: 3,
+    })
+    const expandedIds = new Set(graph.nodes.map(n => n.id))
+
+    // Pan camera far right (+900, 0) so nodes on the left side fall beyond offloadRadius
+    const pruned = pruneDistantGraphNodes({
+      graph,
+      cameraX: 900,
+      cameraY: 0,
+      offloadRadius: 850,
+      softMaxNodes: Math.max(2, graph.nodes.length - 4),
+      expandedIds,
+    })
+
+    expect(pruned).not.toBeNull()
+    expect(pruned!.removedCount).toBeGreaterThan(0)
+    expect(pruned!.graph.nodes.length).toBe(graph.nodes.length - pruned!.removedCount)
+    // Root stays anchored
+    expect(pruned!.graph.nodes.some(n => n.id === 'home')).toBe(true)
+    // Pruned nodes and boundary parents are unmarked so dragging back can reload them
+    expect(expandedIds.size).toBeLessThan(graph.nodes.length)
   })
 })
 

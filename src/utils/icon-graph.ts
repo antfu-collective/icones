@@ -77,6 +77,23 @@ export interface ExpandIconGraphResult {
   addedEdges: IconGraphEdge[]
 }
 
+export interface PruneGraphOptions {
+  graph: IconGraphData
+  cameraX: number
+  cameraY: number
+  /** World-space distance from the camera beyond which offscreen nodes are offloaded. */
+  offloadRadius: number
+  /** Keep at least this many nodes before pruning distant offscreen nodes. Defaults to `180`. */
+  softMaxNodes?: number
+  /** Frontier expansion tracker; pruned nodes and their remaining neighbors are unmarked so dragging back reloads them. */
+  expandedIds: Set<string>
+}
+
+export interface PruneGraphResult {
+  graph: IconGraphData
+  removedCount: number
+}
+
 export interface GraphCamera {
   x: number
   y: number
@@ -1142,6 +1159,99 @@ export function expandIconGraphFromNodes(options: ExpandIconGraphOptions): Expan
     },
     addedNodes,
     addedEdges,
+  }
+}
+
+/**
+ * Offload far-offscreen nodes behind the current camera viewport so dragging across
+ * large icon sets maintains a lean sliding window and constant DOM/render cost.
+ * Unmarks remaining boundary nodes in `expandedIds` so panning back reloads them seamlessly.
+ */
+export function pruneDistantGraphNodes(options: PruneGraphOptions): PruneGraphResult | null {
+  const {
+    graph,
+    cameraX,
+    cameraY,
+    offloadRadius,
+    softMaxNodes = 180,
+    expandedIds,
+  } = options
+
+  if (graph.nodes.length <= softMaxNodes)
+    return null
+
+  const offloadSq = offloadRadius * offloadRadius
+  const candidates: { id: string, distSq: number }[] = []
+
+  for (let i = 0; i < graph.nodes.length; i++) {
+    const node = graph.nodes[i]
+    if (node.depth === 0)
+      continue
+    const dx = node.worldX - cameraX
+    const dy = node.worldY - cameraY
+    const distSq = dx * dx + dy * dy
+    if (distSq > offloadSq)
+      candidates.push({ id: node.id, distSq })
+  }
+
+  if (!candidates.length)
+    return null
+
+  candidates.sort((a, b) => b.distSq - a.distSq)
+  const maxRemovable = graph.nodes.length - softMaxNodes
+  const toRemoveCount = Math.min(candidates.length, maxRemovable)
+  if (toRemoveCount <= 0)
+    return null
+
+  const removedIds = new Set<string>()
+  for (let i = 0; i < toRemoveCount; i++) {
+    const id = candidates[i].id
+    removedIds.add(id)
+    expandedIds.delete(id)
+  }
+
+  // Re-open any remaining node that lost a neighbor so dragging back smoothly re-expands it
+  const nextEdges: IconGraphEdge[] = []
+  for (let i = 0; i < graph.edges.length; i++) {
+    const edge = graph.edges[i]
+    const sRemoved = removedIds.has(edge.source)
+    const tRemoved = removedIds.has(edge.target)
+    if (!sRemoved && !tRemoved) {
+      nextEdges.push(edge)
+    }
+    else if (!sRemoved && tRemoved) {
+      expandedIds.delete(edge.source)
+    }
+    else if (sRemoved && !tRemoved) {
+      expandedIds.delete(edge.target)
+    }
+  }
+
+  const nextNodes: IconGraphNode[] = []
+  let worldRadius = RING_RADII[Math.min(graph.maxDepth, RING_RADII.length - 1)]
+  let maxDepth = 0
+  for (let i = 0; i < graph.nodes.length; i++) {
+    const node = graph.nodes[i]
+    if (removedIds.has(node.id))
+      continue
+    nextNodes.push(node)
+    const r = Math.hypot(node.worldX, node.worldY)
+    if (r + 80 > worldRadius)
+      worldRadius = r + 80
+    if (node.depth > maxDepth)
+      maxDepth = node.depth
+  }
+
+  return {
+    graph: {
+      rootId: graph.rootId,
+      rootIds: graph.rootIds,
+      nodes: nextNodes,
+      edges: nextEdges,
+      maxDepth,
+      worldRadius,
+    },
+    removedCount: removedIds.size,
   }
 }
 

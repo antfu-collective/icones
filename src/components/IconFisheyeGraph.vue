@@ -20,6 +20,7 @@ import {
   expandIconGraphFromNodes,
   pickCenterMatches,
   projectFisheye,
+  pruneDistantGraphNodes,
   resolveScreenOverlaps,
   writeFastFisheyeEdge,
 } from '../utils/icon-graph'
@@ -65,7 +66,8 @@ const DEFAULT_DISTORTION = 0.85
 const DRAG_THRESHOLD_PX = 5
 const ZOOM_MIN = 0.55
 const ZOOM_MAX = 1.85
-const MAX_EXPLORED_NODES = 420
+const SOFT_ACTIVE_NODES = 195
+const MAX_ACTIVE_NODES = 260
 const EXPAND_THROTTLE_MS = 140
 const SCREEN_NODE_GAP_PX = 12
 const EDGE_FADE_MARGIN_PX = 96
@@ -139,7 +141,6 @@ let suppressClickUntil = 0
 let lastExpandCheckAt = 0
 let navigatingHistory = false
 const expandedIds = new Set<string>()
-const extraLoadedCount = ref(0)
 
 function stripNs(fullId: string): string {
   const ns = namespace.value
@@ -236,19 +237,50 @@ const baseGraph = computed<IconGraphData>(() => {
 const graph = shallowRef<IconGraphData>(baseGraph.value)
 const hasMultiCenter = computed(() => graph.value.rootIds.length > 1)
 
-watch(baseGraph, (nextBase) => {
-  graph.value = nextBase
-  extraLoadedCount.value = 0
+function resetExpandedFromBase(base: IconGraphData) {
   expandedIds.clear()
   // Mark nodes that already have tree children as expanded; leave leaf/frontier nodes expandable on drag
   const hasChildren = new Set<string>()
-  for (const node of nextBase.nodes) {
+  for (const node of base.nodes) {
     if (node.parentId)
       hasChildren.add(node.parentId)
   }
   for (const id of hasChildren)
     expandedIds.add(id)
+}
+
+watch(baseGraph, (nextBase) => {
+  graph.value = nextBase
+  resetExpandedFromBase(nextBase)
 }, { immediate: true })
+
+const worldBounds = computed(() => {
+  const nodes = graph.value.nodes
+  if (!nodes.length) {
+    return {
+      minX: -480,
+      maxX: 480,
+      minY: -480,
+      maxY: 480,
+    }
+  }
+  let minX = 0
+  let maxX = 0
+  let minY = 0
+  let maxY = 0
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i]
+    if (n.worldX < minX)
+      minX = n.worldX
+    if (n.worldX > maxX)
+      maxX = n.worldX
+    if (n.worldY < minY)
+      minY = n.worldY
+    if (n.worldY > maxY)
+      maxY = n.worldY
+  }
+  return { minX, maxX, minY, maxY }
+})
 
 const nodeById = computed(() => {
   const map = new Map<string, IconGraphNode>()
@@ -328,9 +360,10 @@ function recordHistory(nodeId: string) {
 }
 
 function clampCamera(cam: GraphCamera) {
-  const limit = Math.max(420, graph.value.worldRadius * 1.05)
-  cam.x = Math.max(-limit, Math.min(limit, cam.x))
-  cam.y = Math.max(-limit, Math.min(limit, cam.y))
+  const pad = 340
+  const b = worldBounds.value
+  cam.x = Math.max(b.minX - pad, Math.min(b.maxX + pad, cam.x))
+  cam.y = Math.max(b.minY - pad, Math.min(b.maxY + pad, cam.y))
   cam.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, cam.zoom))
 }
 
@@ -342,6 +375,10 @@ function recenterCamera(resetZoom = false) {
   if (resetZoom) {
     targetCamera.zoom = 1
     zoomPercent.value = 100
+    if (graph.value !== baseGraph.value) {
+      graph.value = baseGraph.value
+      resetExpandedFromBase(baseGraph.value)
+    }
   }
   scheduleFrame()
 }
@@ -1013,8 +1050,8 @@ function applyHoverStyles() {
 }
 
 function maybeExpandVisibleEdges(force = false) {
-  const currentGraph = graph.value
-  if (!currentGraph.nodes.length || currentGraph.nodes.length >= MAX_EXPLORED_NODES)
+  let workingGraph = graph.value
+  if (!workingGraph.nodes.length)
     return
 
   // Trigger once the user drags, scrolls, or zooms away from the initial origin
@@ -1032,44 +1069,68 @@ function maybeExpandVisibleEdges(force = false) {
     height: Math.max(260, vp.height - topInset.value * 0.35),
   }
 
-  const candidates: { id: string, dist: number }[] = []
-  for (const node of currentGraph.nodes) {
-    if (expandedIds.has(node.id))
-      continue
-    const proj = projectFisheye(node.worldX, node.worldY, targetCamera, projectionViewport, currentDistortion)
-    if (!proj.visible || proj.radialDist > 0.84)
-      continue
-    const dist = Math.hypot(node.worldX - targetCamera.x, node.worldY - targetCamera.y)
-    candidates.push({ id: node.id, dist })
+  // 1. Auto-offload far-offscreen nodes behind the camera so dragging keeps a lean sliding window
+  let changed = false
+  if (workingGraph.nodes.length > SOFT_ACTIVE_NODES) {
+    const offloadRadius = Math.max(820, (Math.hypot(vp.width, vp.height) * 0.72) / Math.max(0.55, targetCamera.zoom))
+    const pruned = pruneDistantGraphNodes({
+      graph: workingGraph,
+      cameraX: targetCamera.x,
+      cameraY: targetCamera.y,
+      offloadRadius,
+      softMaxNodes: SOFT_ACTIVE_NODES,
+      expandedIds,
+    })
+    if (pruned) {
+      workingGraph = pruned.graph
+      changed = true
+    }
   }
 
-  if (!candidates.length)
-    return
+  // 2. Load more icons from visible unexpanded frontier nodes ahead of the camera
+  if (workingGraph.nodes.length < MAX_ACTIVE_NODES) {
+    const candidates: { id: string, dist: number }[] = []
+    for (let i = 0; i < workingGraph.nodes.length; i++) {
+      const node = workingGraph.nodes[i]
+      if (expandedIds.has(node.id))
+        continue
+      const proj = projectFisheye(node.worldX, node.worldY, targetCamera, projectionViewport, currentDistortion)
+      if (!proj.visible || proj.radialDist > 0.84)
+        continue
+      const dist = Math.hypot(node.worldX - targetCamera.x, node.worldY - targetCamera.y)
+      candidates.push({ id: node.id, dist })
+    }
 
-  candidates.sort((a, b) => a.dist - b.dist)
-  const frontierIds = candidates.slice(0, 4).map(c => c.id)
+    if (candidates.length > 0) {
+      candidates.sort((a, b) => a.dist - b.dist)
+      const frontierIds = candidates.slice(0, 4).map(c => c.id)
 
-  const expanded = expandIconGraphFromNodes({
-    graph: currentGraph,
-    frontierIds,
-    expandedIds,
-    pool: icons.value,
-    sketchIndex: singleCollectionId.value
-      ? collectionIndex.value
-      : null,
-    categories: collectionCategories.value,
-    relationMode: effectiveRelationMode.value,
-    aliasIndex: getCachedAliasIndex(),
-    branchCap: 4,
-    maxTotalNodes: MAX_EXPLORED_NODES,
-  })
+      const expanded = expandIconGraphFromNodes({
+        graph: workingGraph,
+        frontierIds,
+        expandedIds,
+        pool: icons.value,
+        sketchIndex: singleCollectionId.value
+          ? collectionIndex.value
+          : null,
+        categories: collectionCategories.value,
+        relationMode: effectiveRelationMode.value,
+        aliasIndex: getCachedAliasIndex(),
+        branchCap: 4,
+        maxTotalNodes: MAX_ACTIVE_NODES,
+      })
 
-  if (!expanded)
-    return
+      if (expanded) {
+        workingGraph = expanded.graph
+        changed = true
+      }
+    }
+  }
 
-  graph.value = expanded.graph
-  extraLoadedCount.value += expanded.addedNodes.length
-  scheduleFrame()
+  if (changed) {
+    graph.value = workingGraph
+    scheduleFrame()
+  }
 }
 
 function tick(now: number) {
@@ -1651,9 +1712,6 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
           <span class="hud-stat">
             {{ graph.nodes.length }} icons · {{ graph.edges.length }} links
           </span>
-          <span v-if="extraLoadedCount > 0" class="hud-explored">
-            +{{ extraLoadedCount }} explored
-          </span>
           <span v-if="visualLoading" class="hud-indexing">
             Indexing shapes…
           </span>
@@ -2174,11 +2232,6 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 
 .hud-stat {
   color: var(--k-muted);
-}
-
-.hud-explored {
-  color: var(--k-accent);
-  font-weight: 500;
 }
 
 .hud-indexing {
