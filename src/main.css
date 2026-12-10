@@ -122,3 +122,51 @@ html:not(.dark) .shiki span {
 .dark::view-transition-new(root) {
   z-index: 1;
 }
+
+/* Grid <-> Graph View Transition */
+@keyframes graph-vt-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes graph-vt-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+html.graph-transition::view-transition-old(root),
+html.graph-transition::view-transition-new(root) {
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  mix-blend-mode: normal;
+}
+
+html.graph-transition::view-transition-old(root) {
+  animation-name: graph-vt-fade-out;
+  z-index: 1;
+}
+
+html.graph-transition::view-transition-new(root) {
+  animation-name: graph-vt-fade-in;
+  z-index: 2;
+}
+
+html.graph-transition::view-transition-group(graph-focus-icon) {
+  animation-duration: 300ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 20;
+}
+
+html.graph-transition::view-transition-old(graph-focus-icon),
+html.graph-transition::view-transition-new(graph-focus-icon) {
+  height: 100%;
+  object-fit: contain;
+}

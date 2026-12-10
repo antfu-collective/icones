@@ -66,9 +66,12 @@ const DEFAULT_DISTORTION = 0.85
 const DRAG_THRESHOLD_PX = 5
 const ZOOM_MIN = 0.55
 const ZOOM_MAX = 1.85
-const SOFT_ACTIVE_NODES = 195
-const MAX_ACTIVE_NODES = 260
-const EXPAND_THROTTLE_MS = 140
+const SOFT_ACTIVE_NODES = 185
+const PRUNE_TRIGGER_NODES = 240
+const MAX_ACTIVE_NODES = 220
+const EXPAND_SETTLE_MS = 160
+const SEARCH_REBUILD_DEBOUNCE_MS = 80
+const MAX_SEP_SETTLE_FRAMES = 42
 const SCREEN_NODE_GAP_PX = 12
 const EDGE_FADE_MARGIN_PX = 96
 
@@ -85,11 +88,16 @@ const {
   sketchMatches,
   select,
   inspectIcon,
+  focusGraphIcon,
+  exitGraphFocus,
 } = inject(IconSetKey)!
 
 const stageRef = ref<HTMLElement>()
 const domeRingsRef = ref<SVGGElement>()
 const domeMeridiansRef = ref<SVGGElement>()
+const edgesGroupRef = ref<SVGGElement>()
+const arrowsGroupRef = ref<SVGGElement>()
+const nodesContainerRef = ref<HTMLElement>()
 
 const singleCollectionId = computed(() => namespace.value.endsWith(':')
   ? namespace.value.slice(0, -1)
@@ -131,6 +139,7 @@ const pooledEdgeGeom: ProjectedEdgeGeometry = {
 let lastDomeKey = ''
 let geometrySettled = false
 let lastFrameTime = 0
+let sepSettleFrames = 0
 
 const camera: GraphCamera = { x: 0, y: 0, zoom: 1 }
 const targetCamera: GraphCamera = { x: 0, y: 0, zoom: 1 }
@@ -140,7 +149,9 @@ let velY = 0
 let rafId: number | undefined
 let loadSeq = 0
 let suppressClickUntil = 0
-let lastExpandCheckAt = 0
+let rebuildTimer: ReturnType<typeof setTimeout> | undefined
+let expandTimer: ReturnType<typeof setTimeout> | undefined
+let expandIdleId: number | undefined
 let navigatingHistory = false
 const expandedIds = new Set<string>()
 
@@ -212,9 +223,7 @@ const effectiveRelationMode = computed<RelationMode>(() => {
   return relationMode.value
 })
 
-const baseGraph = computed<IconGraphData>(() => {
-  // Re-evaluate once aliases load
-  void aliasReady.value
+function computeBaseGraphData(): IconGraphData {
   const roots = activeRoots.value
   const pool = activeGraphPool.value
   if (!roots.length || !pool.length) {
@@ -244,8 +253,9 @@ const baseGraph = computed<IconGraphData>(() => {
     maxDepth: maxDepth.value,
     aliasIndex: getCachedAliasIndex(),
   })
-})
+}
 
+const baseGraph = shallowRef<IconGraphData>(computeBaseGraphData())
 const graph = shallowRef<IconGraphData>(baseGraph.value)
 const hasMultiCenter = computed(() => graph.value.rootIds.length > 1)
 
@@ -261,10 +271,57 @@ function resetExpandedFromBase(base: IconGraphData) {
     expandedIds.add(id)
 }
 
-watch(baseGraph, (nextBase) => {
+function applyBaseGraphNow() {
+  if (rebuildTimer !== undefined) {
+    clearTimeout(rebuildTimer)
+    rebuildTimer = undefined
+  }
+  const nextBase = computeBaseGraphData()
+  baseGraph.value = nextBase
   graph.value = nextBase
   resetExpandedFromBase(nextBase)
-}, { immediate: true })
+}
+
+function scheduleBaseGraphRebuild(delayMs = 0) {
+  if (rebuildTimer !== undefined) {
+    clearTimeout(rebuildTimer)
+    rebuildTimer = undefined
+  }
+  if (delayMs <= 0) {
+    applyBaseGraphNow()
+    return
+  }
+  rebuildTimer = setTimeout(() => {
+    rebuildTimer = undefined
+    applyBaseGraphNow()
+  }, delayMs)
+}
+
+resetExpandedFromBase(baseGraph.value)
+
+// Immediate rebuild for explicit user controls (focus switch, mode, depth, search-only toggle)
+watch([
+  focusNodeName,
+  currentNodeName,
+  effectiveRelationMode,
+  maxDepth,
+  graphSearchOnly,
+  singleCollectionId,
+], () => {
+  scheduleBaseGraphRebuild(0)
+})
+
+// Debounced rebuild for streaming/background updates (search typing, sketch results, async index/alias loading)
+watch([
+  icons,
+  iconSource,
+  collectionIndex,
+  collectionCategories,
+  aliasReady,
+  searchDriven,
+], () => {
+  scheduleBaseGraphRebuild(SEARCH_REBUILD_DEBOUNCE_MS)
+})
 
 const worldBounds = computed(() => {
   const nodes = graph.value.nodes
@@ -435,9 +492,10 @@ function navigateToNode(nodeId: string, pushHistory = true) {
   hoveredId.value = null
   if (pushHistory)
     recordHistory(nodeId)
-  graphFocus.value = fullId
-  if (detailDocked.value)
-    inspectIcon(fullId)
+  focusGraphIcon(fullId, {
+    inspect: detailDocked.value,
+    transition: false,
+  })
   recenterCamera(false)
 }
 
@@ -483,6 +541,14 @@ function onNodeDoubleClick(node: IconGraphNode) {
   if (node.id !== graph.value.rootId)
     navigateToNode(node.id)
   inspectIcon(fullId)
+}
+
+function onStageClick(event: MouseEvent) {
+  if (performance.now() < suppressClickUntil)
+    return
+  if ((event.target as HTMLElement)?.closest('[data-graph-node], [data-graph-hud]'))
+    return
+  exitGraphFocus({ iconId: graph.value.rootId })
 }
 
 function onStageDoubleClick(event: MouseEvent) {
@@ -544,34 +610,42 @@ const vGraphIcon: Directive<HTMLElement, string> = {
   beforeUnmount: el => unmountSlotIcon(el),
 }
 
-// --- Element ref registration ---
-function setNodeRef(id: string, el: unknown) {
-  if (el instanceof HTMLElement) {
-    nodeElMap.set(id, el)
-    scheduleFrame()
+// --- DOM element lookup maps synced only when graph topology changes (zero inline :ref churn on hover) ---
+function syncDomElementMaps() {
+  nodeElMap.clear()
+  const nodesRoot = nodesContainerRef.value
+  if (nodesRoot) {
+    const children = nodesRoot.children
+    for (let i = 0; i < children.length; i++) {
+      const el = children[i] as HTMLElement
+      const id = el.dataset.graphNodeId
+      if (id)
+        nodeElMap.set(id, el)
+    }
   }
-  else {
-    nodeElMap.delete(id)
-  }
-}
 
-function setEdgePathRef(id: string, el: unknown) {
-  if (el instanceof SVGPathElement) {
-    edgePathMap.set(id, el)
-    scheduleFrame()
+  edgePathMap.clear()
+  const edgesRoot = edgesGroupRef.value
+  if (edgesRoot) {
+    const children = edgesRoot.children
+    for (let i = 0; i < children.length; i++) {
+      const el = children[i] as SVGPathElement
+      const id = el.dataset.edgeId
+      if (id)
+        edgePathMap.set(id, el)
+    }
   }
-  else {
-    edgePathMap.delete(id)
-  }
-}
 
-function setEdgeArrowRef(id: string, el: unknown) {
-  if (el instanceof SVGPathElement) {
-    edgeArrowMap.set(id, el)
-    scheduleFrame()
-  }
-  else {
-    edgeArrowMap.delete(id)
+  edgeArrowMap.clear()
+  const arrowsRoot = arrowsGroupRef.value
+  if (arrowsRoot) {
+    const children = arrowsRoot.children
+    for (let i = 0; i < children.length; i++) {
+      const el = children[i] as SVGPathElement
+      const id = el.dataset.arrowId
+      if (id)
+        edgeArrowMap.set(id, el)
+    }
   }
 }
 
@@ -767,16 +841,23 @@ function renderFrame(now = performance.now()): boolean {
   resolveScreenOverlaps(pooledBoxes, SCREEN_NODE_GAP_PX, 4)
 
   // Smoothly damp screen-space separation offsets so nodes glide past each other without popping
+  let sepMoving = false
+  if (moving)
+    sepSettleFrames = 0
+  else
+    sepSettleFrames++
+  const forceSnapSep = !moving && sepSettleFrames >= MAX_SEP_SETTLE_FRAMES
+
   for (const layout of pooledLayouts.values()) {
     const { anim, box, rawX, rawY } = layout
     const targetSepX = box.x - rawX
     const targetSepY = box.y - rawY
     const dSepX = targetSepX - anim.sepX
     const dSepY = targetSepY - anim.sepY
-    if (Math.abs(dSepX) > 0.08 || Math.abs(dSepY) > 0.08) {
+    if (!forceSnapSep && (Math.abs(dSepX) > 0.15 || Math.abs(dSepY) > 0.15)) {
       anim.sepX += dSepX * sepLerp
       anim.sepY += dSepY * sepLerp
-      moving = true
+      sepMoving = true
     }
     else {
       anim.sepX = targetSepX
@@ -792,6 +873,8 @@ function renderFrame(now = performance.now()): boolean {
       EDGE_FADE_MARGIN_PX,
     )
   }
+  if (sepMoving)
+    moving = true
 
   // 3. Draw subtle geodesic curved edges (sibling / cross-branch links stay hidden unless hovered)
   const edges = graph.value.edges
@@ -1079,7 +1162,36 @@ function applyHoverStyles() {
   }
 }
 
-function maybeExpandVisibleEdges(force = false) {
+function cancelScheduledExpand() {
+  if (expandTimer !== undefined) {
+    clearTimeout(expandTimer)
+    expandTimer = undefined
+  }
+  if (expandIdleId !== undefined && typeof cancelIdleCallback === 'function') {
+    cancelIdleCallback(expandIdleId)
+    expandIdleId = undefined
+  }
+}
+
+function scheduleExpandCheck(delayMs = EXPAND_SETTLE_MS) {
+  cancelScheduledExpand()
+  if (Math.hypot(targetCamera.x, targetCamera.y) < 36 && targetCamera.zoom < 1.15)
+    return
+  expandTimer = setTimeout(() => {
+    expandTimer = undefined
+    const run = () => {
+      expandIdleId = undefined
+      if (!isDragging.value)
+        maybeExpandVisibleEdges()
+    }
+    if (typeof requestIdleCallback === 'function')
+      expandIdleId = requestIdleCallback(run, { timeout: 200 })
+    else
+      run()
+  }, delayMs)
+}
+
+function maybeExpandVisibleEdges() {
   let workingGraph = graph.value
   if (!workingGraph.nodes.length)
     return
@@ -1088,20 +1200,16 @@ function maybeExpandVisibleEdges(force = false) {
   if (Math.hypot(targetCamera.x, targetCamera.y) < 36 && targetCamera.zoom < 1.15)
     return
 
-  const now = performance.now()
-  if (!force && now - lastExpandCheckAt < EXPAND_THROTTLE_MS)
-    return
-  lastExpandCheckAt = now
-
   const vp = effectiveViewport()
   const projectionViewport: GraphViewport = {
     width: vp.width,
     height: Math.max(260, vp.height - topInset.value * 0.35),
   }
 
-  // 1. Auto-offload far-offscreen nodes behind the camera so dragging keeps a lean sliding window
+  // 1. Auto-offload far-offscreen nodes behind the camera with hysteresis so prune/expand never thrash
   let changed = false
-  if (workingGraph.nodes.length > SOFT_ACTIVE_NODES) {
+  let prunedAny = false
+  if (workingGraph.nodes.length > PRUNE_TRIGGER_NODES) {
     const offloadRadius = Math.max(820, (Math.hypot(vp.width, vp.height) * 0.72) / Math.max(0.55, targetCamera.zoom))
     const pruned = pruneDistantGraphNodes({
       graph: workingGraph,
@@ -1114,11 +1222,12 @@ function maybeExpandVisibleEdges(force = false) {
     if (pruned) {
       workingGraph = pruned.graph
       changed = true
+      prunedAny = true
     }
   }
 
   // 2. Load more icons from visible unexpanded frontier nodes ahead of the camera
-  if (workingGraph.nodes.length < MAX_ACTIVE_NODES) {
+  if (!prunedAny && workingGraph.nodes.length < MAX_ACTIVE_NODES) {
     const candidates: { id: string, dist: number }[] = []
     for (let i = 0; i < workingGraph.nodes.length; i++) {
       const node = workingGraph.nodes[i]
@@ -1133,7 +1242,7 @@ function maybeExpandVisibleEdges(force = false) {
 
     if (candidates.length > 0) {
       candidates.sort((a, b) => a.dist - b.dist)
-      const frontierIds = candidates.slice(0, 4).map(c => c.id)
+      const frontierIds = candidates.slice(0, 3).map(c => c.id)
 
       const expanded = expandIconGraphFromNodes({
         graph: workingGraph,
@@ -1150,7 +1259,7 @@ function maybeExpandVisibleEdges(force = false) {
         searchOnly: hasActiveQuery.value && graphSearchOnly.value,
         relationMode: effectiveRelationMode.value,
         aliasIndex: getCachedAliasIndex(),
-        branchCap: 4,
+        branchCap: 3,
         maxTotalNodes: MAX_ACTIVE_NODES,
       })
 
@@ -1170,12 +1279,13 @@ function maybeExpandVisibleEdges(force = false) {
 function tick(now: number) {
   rafId = undefined
   const stillMoving = renderFrame(now)
-  if (!isDragging.value && (Math.abs(velX) > 0.2 || Math.abs(velY) > 0.2))
-    maybeExpandVisibleEdges(false)
-  if (stillMoving)
+  if (stillMoving) {
     rafId = requestAnimationFrame(tick)
-  else
+  }
+  else {
     lastFrameTime = 0
+    scheduleExpandCheck(120)
+  }
 }
 
 function scheduleFrame() {
@@ -1261,10 +1371,14 @@ watch(graph, (nextGraph, prevGraph) => {
   }
 
   geometrySettled = false
+  sepSettleFrames = 0
   if (nextGraph.rootId && nextGraph.rootId !== prevGraph?.rootId)
     recordHistory(nextGraph.rootId)
 
-  nextTick(scheduleFrame)
+  void nextTick(() => {
+    syncDomElementMaps()
+    scheduleFrame()
+  })
 }, { immediate: true })
 
 watch(hoveredId, () => {
@@ -1359,7 +1473,7 @@ function onPointerMove(event: PointerEvent) {
   dragState.lastX = event.clientX
   dragState.lastY = event.clientY
   dragState.lastTime = now
-  maybeExpandVisibleEdges(false)
+  cancelScheduledExpand()
   scheduleFrame()
 }
 
@@ -1377,7 +1491,7 @@ function finishDrag(event: PointerEvent) {
       velX = (velX / speed) * 34
       velY = (velY / speed) * 34
     }
-    maybeExpandVisibleEdges(true)
+    scheduleExpandCheck()
     scheduleFrame()
   }
 }
@@ -1390,7 +1504,7 @@ function onWheel(event: WheelEvent) {
   if (event.ctrlKey || event.metaKey) {
     const zoomFactor = Math.exp(-event.deltaY * 0.0045)
     adjustZoom(zoomFactor)
-    maybeExpandVisibleEdges(false)
+    scheduleExpandCheck()
     return
   }
 
@@ -1400,7 +1514,7 @@ function onWheel(event: WheelEvent) {
   targetCamera.x += event.deltaX * scale
   targetCamera.y += event.deltaY * scale
   clampCamera(targetCamera)
-  maybeExpandVisibleEdges(false)
+  scheduleExpandCheck()
   scheduleFrame()
 }
 
@@ -1426,32 +1540,38 @@ function onKeyDown(event: KeyboardEvent) {
   }
   const step = 90 / Math.max(0.5, camera.zoom)
   switch (event.key) {
+    case 'Escape':
+      if (!current.value) {
+        event.preventDefault()
+        exitGraphFocus({ iconId: graph.value.rootId })
+      }
+      break
     case 'ArrowLeft':
       event.preventDefault()
       targetCamera.x -= step
       clampCamera(targetCamera)
-      maybeExpandVisibleEdges(false)
+      scheduleExpandCheck()
       scheduleFrame()
       break
     case 'ArrowRight':
       event.preventDefault()
       targetCamera.x += step
       clampCamera(targetCamera)
-      maybeExpandVisibleEdges(false)
+      scheduleExpandCheck()
       scheduleFrame()
       break
     case 'ArrowUp':
       event.preventDefault()
       targetCamera.y -= step
       clampCamera(targetCamera)
-      maybeExpandVisibleEdges(false)
+      scheduleExpandCheck()
       scheduleFrame()
       break
     case 'ArrowDown':
       event.preventDefault()
       targetCamera.y += step
       clampCamera(targetCamera)
-      maybeExpandVisibleEdges(false)
+      scheduleExpandCheck()
       scheduleFrame()
       break
     case '0':
@@ -1541,35 +1661,56 @@ watch([singleCollectionId, sketchAlgorithm], () => {
 let resizeObserver: ResizeObserver | undefined
 let unsubRatio: (() => void) | undefined
 
-function measureStage() {
+function measureStage(schedule = true) {
   const el = stageRef.value
   if (!el)
     return
+  let changed = false
   const rect = el.getBoundingClientRect()
   if (rect.width > 0 && rect.height > 0) {
-    viewport.value = {
-      width: Math.round(rect.width),
-      height: Math.round(rect.height),
+    const nextW = Math.round(rect.width)
+    const nextH = Math.round(rect.height)
+    if (nextW !== viewport.value.width || nextH !== viewport.value.height) {
+      viewport.value = {
+        width: nextW,
+        height: nextH,
+      }
+      changed = true
     }
   }
   const main = el.closest<HTMLElement>('[data-slot="collection-main"]')
+  let nextTop = 0
   if (main) {
     const raw = getComputedStyle(main).getPropertyValue('--top-bar-height')
     const parsed = Number.parseFloat(raw)
-    topInset.value = Number.isFinite(parsed) && window.innerWidth >= 768
+    nextTop = Number.isFinite(parsed) && window.innerWidth >= 768
       ? parsed
       : 0
   }
-  else {
-    topInset.value = 0
+  if (nextTop !== topInset.value) {
+    topInset.value = nextTop
+    changed = true
   }
-  scheduleFrame()
+  if (changed && schedule)
+    scheduleFrame()
 }
 
+const onWindowResize = () => measureStage(true)
+
 onMounted(() => {
-  measureStage()
+  measureStage(false)
+  syncDomElementMaps()
+  // Snap initial root position immediately so View Transitions capture the focal node at dome center
+  const primaryRoot = animNodes.get(graph.value.rootId)
+  if (primaryRoot) {
+    primaryRoot.x = primaryRoot.tx
+    primaryRoot.y = primaryRoot.ty
+    primaryRoot.alpha = 1
+  }
+  renderFrame()
+  scheduleFrame()
   if (typeof ResizeObserver !== 'undefined' && stageRef.value) {
-    resizeObserver = new ResizeObserver(measureStage)
+    resizeObserver = new ResizeObserver(onWindowResize)
     resizeObserver.observe(stageRef.value)
   }
   unsubRatio = onIconRatioChange(() => {
@@ -1579,16 +1720,19 @@ onMounted(() => {
     scheduleFrame()
   })
   window.addEventListener('keydown', onKeyDown)
-  window.addEventListener('resize', measureStage, { passive: true })
+  window.addEventListener('resize', onWindowResize, { passive: true })
 })
 
 onBeforeUnmount(() => {
   if (rafId !== undefined)
     cancelAnimationFrame(rafId)
+  if (rebuildTimer !== undefined)
+    clearTimeout(rebuildTimer)
+  cancelScheduledExpand()
   resizeObserver?.disconnect()
   unsubRatio?.()
   window.removeEventListener('keydown', onKeyDown)
-  window.removeEventListener('resize', measureStage)
+  window.removeEventListener('resize', onWindowResize)
 })
 
 function formatPercent(score: number): string {
@@ -1635,6 +1779,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
     @pointerup="finishDrag"
     @pointercancel="finishDrag"
     @wheel="onWheel"
+    @click="onStageClick"
     @dblclick="onStageDoubleClick"
   >
     <!-- Spherical dome backdrop & curved geodesic relation edges -->
@@ -1651,11 +1796,11 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
           <path v-for="r in domeRingIndices" :key="`r-${r}`" class="dome-ring" />
         </g>
 
-        <g class="graph-edges">
+        <g ref="edgesGroupRef" class="graph-edges">
           <path
             v-for="edge in graph.edges"
             :key="edge.id"
-            :ref="el => setEdgePathRef(edge.id, el)"
+            :data-edge-id="edge.id"
             class="graph-edge"
             :class="[
               `edge-${edge.kind}`,
@@ -1664,11 +1809,11 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
           />
         </g>
 
-        <g class="graph-arrows">
+        <g ref="arrowsGroupRef" class="graph-arrows">
           <path
             v-for="edge in graph.edges"
             :key="`a-${edge.id}`"
-            :ref="el => setEdgeArrowRef(edge.id, el)"
+            :data-arrow-id="edge.id"
             d="M -4.5 -2.4 L 0 0 L -4.5 2.4 Z"
             class="graph-arrow"
             :class="`arrow-${edge.kind}`"
@@ -1678,16 +1823,16 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
     </svg>
 
     <!-- GPU-transformed interactive icon nodes -->
-    <div class="fisheye-nodes">
+    <div ref="nodesContainerRef" class="fisheye-nodes">
       <p v-if="!graph.nodes.length" class="fisheye-empty">
         No matching icons to display in the graph.
       </p>
       <button
         v-for="node in graph.nodes"
         :key="node.id"
-        :ref="el => setNodeRef(node.id, el)"
         type="button"
         data-graph-node
+        :data-graph-node-id="node.id"
         class="graph-node"
         :class="[
           `depth-${node.depth}`,
@@ -1720,9 +1865,19 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
       </button>
     </div>
 
-    <!-- Top-left floating experimental badge & back/forward history controls -->
+    <!-- Top-left floating back-to-grid button, experimental badge & back/forward history controls -->
     <div class="hud-top-left" data-graph-hud>
       <div class="hud-top-row">
+        <button
+          type="button"
+          class="hud-pill hud-back-btn"
+          aria-label="Back to grid view"
+          title="Back to grid (Esc)"
+          @click="exitGraphFocus({ iconId: graph.rootId })"
+        >
+          ← Grid
+        </button>
+
         <div
           v-if="historyStack.length > 1"
           class="hud-pill hud-history"
@@ -2361,6 +2516,24 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+.hud-back-btn {
+  padding: 4px 10px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 0.14s ease,
+    color 0.14s ease,
+    background-color 0.14s ease;
+}
+
+.hud-back-btn:hover,
+.hud-back-btn:focus-visible {
+  border-color: color-mix(in srgb, var(--k-accent) 55%, var(--k-line));
+  background: color-mix(in srgb, var(--k-accent) 10%, var(--k-surface));
+  color: var(--k-accent);
+  outline: none;
 }
 
 .hud-history {
