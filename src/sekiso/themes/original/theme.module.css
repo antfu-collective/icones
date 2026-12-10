@@ -837,9 +837,9 @@
   line-height: 1.45;
 }
 
-.settings-collection-icons,
-.settings-auto-cache-favorites,
-.settings-prefer-full-cache {
+.button.settings-collection-icons,
+.button.settings-auto-cache-favorites,
+.button.settings-prefer-full-cache {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -848,21 +848,44 @@
   min-block-size: 64px;
   padding: 14px var(--settings-inset);
   border: 0;
+  border-radius: 0;
   background: transparent;
   color: var(--k-fg);
   font: inherit;
   text-align: start;
+  box-shadow: none;
   cursor: pointer;
   transition: background-color 0.15s;
 
+  @media (min-width: 768px) {
+    min-block-size: 64px;
+    padding: 14px var(--settings-inset);
+  }
+
+  @media (pointer: coarse) {
+    min-block-size: 64px;
+    padding: 14px var(--settings-inset);
+  }
+
   &:hover {
+    border-color: var(--k-line);
     background: color-mix(in srgb, var(--k-fg) 3%, transparent);
+    color: var(--k-fg);
   }
 
   &:focus-visible {
     outline: 2px solid var(--k-accent);
     outline-offset: -2px;
   }
+}
+
+.settings-group > .button.settings-collection-icons + *,
+.settings-group > .button.settings-auto-cache-favorites + *,
+.settings-group > .button.settings-prefer-full-cache + *,
+.settings-group > * + .button.settings-collection-icons,
+.settings-group > * + .button.settings-auto-cache-favorites,
+.settings-group > * + .button.settings-prefer-full-cache {
+  border-block-start: 1px solid var(--k-line);
 }
 
 .settings-control-row,
