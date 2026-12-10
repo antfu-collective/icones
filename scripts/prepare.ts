@@ -215,7 +215,7 @@ async function writeAgentFiles(collections: any[]) {
 - \`${SITE}/collection/favorited?s=home\`: search only the user's favorited icon sets.
 - \`${SITE}/collection/mdi?s=arrow\`: search one icon set.
 - \`${SITE}/collection/mdi?category=Navigation\`: show the icons of one or more categories of an icon set (separate multiple values with commas, for example \`?category=Navigation,Arrows\`).
-- \`${SITE}/collection/mdi?icon=mdi:home\`: show one icon, with copy, download, and visually similar icons (add \`&similar=all\` or \`&similar=favorites\` to search across collections).
+- \`${SITE}/collection/mdi?icon=mdi:home\`: show one icon, with copy, download, and related/similar icons matched by shape, name, and meaning (add \`&similar=all\` or \`&similar=favorites\` to search across collections).
 - \`${SITE}/collection/lucide\`: browse and draw-to-search icons (the drawing canvas is open by default; pass \`?draw=0\` to hide it, or \`?draw=<encoded>\` to share a drawing).
 - \`${SITE}/bag#mdi:home,carbon:add\`: show a shared bag (a list of icons, separated by commas). The user can add the icons to their own bag.
 

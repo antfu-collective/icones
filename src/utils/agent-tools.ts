@@ -700,7 +700,7 @@ export function createAgentTools(router: Router): AgentTool[] {
     {
       name: 'find_similar_icons',
       title: 'Find similar icons',
-      description: 'Find visually similar icons to a given "prefix:name" icon, within the same collection, favorited collections, or all popular collections.',
+      description: 'Find related and similar icons to a given "prefix:name" icon by visual shape, name, and meaning, within the same collection, favorited collections, or all popular collections.',
       annotations: { readOnlyHint: true },
       inputSchema: {
         type: 'object',

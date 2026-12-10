@@ -12,8 +12,6 @@ import {
   deserializeIndex,
   filterIndex,
   isSketchIndexBuffer,
-  match,
-  matchById,
   mergeMatches,
   prepareQuery,
 } from 'sketch-svg-match'
@@ -23,6 +21,11 @@ import { staticPath } from '../env'
 import { loadCollection, loadSketchIndex, saveSketchIndex } from '../store/indexedDB'
 import { favoritedCollectionIds, isExcludedByLicense, isExcludedCollection } from '../store/localstorage'
 import { resolveIconifyIcon } from './iconify-alias'
+import {
+  ensureAliasIndex,
+  findRelatedIconsInIndex,
+  findRelatedIconsWithQuery,
+} from './related-icons'
 import SketchWorker from './sketch-worker?worker'
 
 const CACHE_VERSION = 'v2'
@@ -408,8 +411,9 @@ function buildPreparedQueryForResolved(
 }
 
 /**
- * Find visually similar icons for a given `prefix:name` icon within one collection,
- * the user's favorited collections, or all popular collections.
+ * Find related/similar icons for a given `prefix:name` icon within one collection,
+ * the user's favorited collections, or all popular collections, combining visual
+ * shape similarity with name and semantic alias matching.
  */
 export async function findSimilarIcons(
   iconId: string,
@@ -431,9 +435,16 @@ export async function findSimilarIcons(
   if (!prefix || !bareName)
     return []
 
-  const resolved = await resolveIconForSimilarity(iconId)
+  const [resolved, aliasIndex] = await Promise.all([
+    resolveIconForSimilarity(iconId),
+    ensureAliasIndex(),
+  ])
   if (!resolved || options.signal?.aborted)
     return []
+
+  const extraBareNames = bareName !== resolved.canonicalName
+    ? [bareName]
+    : undefined
 
   if (scope === 'collection') {
     const index = await getCollectionSketchIndex(prefix, algorithm, false)
@@ -445,9 +456,15 @@ export async function findSimilarIcons(
       excludeBare.add(resolved.canonicalName)
 
     const raw = !resolved.hasTransform
-      ? matchById(index, resolved.canonicalName, { limit, excludeIds: excludeBare })
-      : match(
+      ? findRelatedIconsInIndex(index, resolved.canonicalName, {
+          limit,
+          excludeIds: excludeBare,
+          aliasIndex,
+          extraQueryNames: extraBareNames,
+        })
+      : findRelatedIconsWithQuery(
           index,
+          resolved.canonicalName,
           {
             body: resolved.icon.body,
             width: resolved.icon.width,
@@ -458,7 +475,12 @@ export async function findSimilarIcons(
             vFlip: resolved.vFlip,
             rotate: resolved.rotate,
           },
-          { limit, excludeIds: excludeBare },
+          {
+            limit,
+            excludeIds: excludeBare,
+            aliasIndex,
+            extraQueryNames: extraBareNames,
+          },
         )
 
     const matches = raw.map(m => ({ id: `${prefix}:${m.id}`, score: m.score }))
@@ -481,12 +503,18 @@ export async function findSimilarIcons(
     return []
   let best: SketchMatch[] = []
 
+  const extraPrefixedNames = bareName !== resolved.canonicalName
+    ? [`${prefix}:${resolved.canonicalName}`]
+    : undefined
+
   const scoreChunk = (chunk: SketchIndex, progress: SketchLoadProgress) => {
     if (options.signal?.aborted)
       return
-    const chunkMatches = match(chunk, query, {
+    const chunkMatches = findRelatedIconsWithQuery(chunk, iconId, query, {
       limit,
       excludeIds: excludePrefixed,
+      aliasIndex,
+      extraQueryNames: extraPrefixedNames,
     })
     best = mergeMatches(best, chunkMatches, limit)
     options.onUpdate?.(best, progress)
