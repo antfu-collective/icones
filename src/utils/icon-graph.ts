@@ -1660,27 +1660,32 @@ export function resolveScreenOverlaps(
               continue
 
             anyMoved = true
-            let pushX = 0
-            let pushY = 0
-            if (overlapX < overlapY) {
-              const sign = dx === 0
-                ? (i % 2 === 0
-                    ? 1
-                    : -1)
-                : (dx > 0
-                    ? 1
-                    : -1)
-              pushX = sign * (overlapX + 0.4)
+            // Continuous radial projection onto the Minkowski sum rectangle (zero 90-deg flip jitter)
+            const absDx = dx < 0
+              ? -dx
+              : dx
+            const absDy = dy < 0
+              ? -dy
+              : dy
+            let pushX: number
+            let pushY: number
+            if (absDx < 0.01 && absDy < 0.01) {
+              const angle = (i + j) * 2.39996
+              pushX = Math.cos(angle) * (reqX + 0.5)
+              pushY = Math.sin(angle) * (reqY + 0.5)
             }
             else {
-              const sign = dy === 0
-                ? (j % 2 === 0
-                    ? 1
-                    : -1)
-                : (dy > 0
-                    ? 1
-                    : -1)
-              pushY = sign * (overlapY + 0.4)
+              const tx = absDx > 1e-4
+                ? (reqX + 0.4) / absDx
+                : 1e6
+              const ty = absDy > 1e-4
+                ? (reqY + 0.4) / absDy
+                : 1e6
+              const scale = (tx < ty
+                ? tx
+                : ty) - 1
+              pushX = dx * scale
+              pushY = dy * scale
             }
 
             if (a.pinned && !b.pinned) {

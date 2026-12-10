@@ -40,6 +40,9 @@ interface AnimNode {
   tx: number
   ty: number
   alpha: number
+  /** Smoothed screen-space overlap separation offset so nodes glide instead of jumping. */
+  sepX: number
+  sepY: number
   fullId: string
   visualRatio: number
   wasHidden: boolean
@@ -123,6 +126,7 @@ const pooledEdgeGeom: ProjectedEdgeGeometry = {
 
 let lastDomeKey = ''
 let geometrySettled = false
+let lastFrameTime = 0
 
 const camera: GraphCamera = { x: 0, y: 0, zoom: 1 }
 const targetCamera: GraphCamera = { x: 0, y: 0, zoom: 1 }
@@ -509,24 +513,39 @@ function lensViewportOffsetY(): number {
   return topInset.value * 0.42
 }
 
-function renderFrame(): boolean {
+function renderFrame(now = performance.now()): boolean {
   const vp = effectiveViewport()
   const offsetY = lensViewportOffsetY()
   const reduced = prefersReducedMotion.value === 'reduce'
-  const lerp = reduced ? 1 : 0.16
+  const dt = lastFrameTime > 0
+    ? Math.min(48, Math.max(4, now - lastFrameTime))
+    : 16
+  lastFrameTime = now
+
+  // Frame-rate-independent critically smooth exponential factors
+  const nodeLerp = reduced
+    ? 1
+    : (1 - Math.exp(-dt / 95))
   const camLerp = reduced
     ? 1
-    : (isDragging.value ? 0.55 : 0.18)
+    : (1 - Math.exp(-dt / (isDragging.value ? 32 : 88)))
+  const sepLerp = reduced
+    ? 1
+    : (1 - Math.exp(-dt / 60))
+  const alphaLerp = reduced
+    ? 1
+    : (1 - Math.exp(-dt / 120))
+  const inertiaDecay = 0.89 ** (dt / 16)
 
   let moving = false
 
   // Apply inertia when released from drag
   if (!isDragging.value && (Math.abs(velX) > 0.05 || Math.abs(velY) > 0.05)) {
-    targetCamera.x += velX
-    targetCamera.y += velY
+    targetCamera.x += velX * (dt / 16)
+    targetCamera.y += velY * (dt / 16)
     clampCamera(targetCamera)
-    velX *= 0.89
-    velY *= 0.89
+    velX *= inertiaDecay
+    velY *= inertiaDecay
     if (Math.abs(velX) <= 0.05)
       velX = 0
     if (Math.abs(velY) <= 0.05)
@@ -540,11 +559,11 @@ function renderFrame(): boolean {
   const camDz = targetCamera.zoom - camera.zoom
   const distDelta = distortion.value - currentDistortion
 
-  if (Math.abs(camDx) > 0.08 || Math.abs(camDy) > 0.08 || Math.abs(camDz) > 0.001 || Math.abs(distDelta) > 0.003) {
+  if (Math.abs(camDx) > 0.06 || Math.abs(camDy) > 0.06 || Math.abs(camDz) > 0.0008 || Math.abs(distDelta) > 0.002) {
     camera.x += camDx * camLerp
     camera.y += camDy * camLerp
     camera.zoom += camDz * camLerp
-    currentDistortion += distDelta * lerp
+    currentDistortion += distDelta * nodeLerp
     moving = true
   }
   else {
@@ -562,10 +581,10 @@ function renderFrame(): boolean {
     const dx = anim.tx - anim.x
     const dy = anim.ty - anim.y
     const da = 1 - anim.alpha
-    if (Math.abs(dx) > 0.08 || Math.abs(dy) > 0.08 || Math.abs(da) > 0.01) {
-      anim.x += dx * lerp
-      anim.y += dy * lerp
-      anim.alpha += da * (reduced ? 1 : 0.18)
+    if (Math.abs(dx) > 0.06 || Math.abs(dy) > 0.06 || Math.abs(da) > 0.008) {
+      anim.x += dx * nodeLerp
+      anim.y += dy * nodeLerp
+      anim.alpha += da * alphaLerp
       moving = true
     }
     else {
@@ -686,18 +705,34 @@ function renderFrame(): boolean {
   // 2. Enforce clean minimal spacing between rendered icons in O(N) via spatial hash grid
   resolveScreenOverlaps(pooledBoxes, SCREEN_NODE_GAP_PX, 4)
 
-  // Compute rectangular canvas edge fade from final resolved positions
+  // Smoothly damp screen-space separation offsets so nodes glide past each other without popping
   for (const layout of pooledLayouts.values()) {
+    const { anim, box, rawX, rawY } = layout
+    const targetSepX = box.x - rawX
+    const targetSepY = box.y - rawY
+    const dSepX = targetSepX - anim.sepX
+    const dSepY = targetSepY - anim.sepY
+    if (Math.abs(dSepX) > 0.08 || Math.abs(dSepY) > 0.08) {
+      anim.sepX += dSepX * sepLerp
+      anim.sepY += dSepY * sepLerp
+      moving = true
+    }
+    else {
+      anim.sepX = targetSepX
+      anim.sepY = targetSepY
+    }
+    box.x = rawX + anim.sepX
+    box.y = rawY + anim.sepY
     layout.edgeFade = computeViewportEdgeFade(
-      layout.box.x,
-      layout.box.y,
+      box.x,
+      box.y,
       vp,
       topInset.value,
       EDGE_FADE_MARGIN_PX,
     )
   }
 
-  // 3. Draw desaturated geodesic curved edges using zero-allocation 1-midpoint Bezier curves
+  // 3. Draw subtle geodesic curved edges (sibling / cross-branch links stay hidden unless hovered)
   const edges = graph.value.edges
   for (let i = 0; i < edges.length; i++) {
     const edge = edges[i]
@@ -772,19 +807,26 @@ function renderFrame(): boolean {
       : tAnim.alpha
 
     const isHighlighted = Boolean(activeHover && (edge.source === activeHover || edge.target === activeHover))
-    const baseOpacity = edge.isCrossLink
-      ? 0.14
-      : edge.depth === 1
-        ? 0.44
+    let edgeAlpha: number
+    if (edge.isCrossLink) {
+      edgeAlpha = isHighlighted
+        ? Math.min(0.58, projOpacity * edgeFade * animAlpha * 0.54)
+        : 0
+    }
+    else {
+      const baseOpacity = edge.depth === 1
+        ? 0.24
         : edge.depth === 2
-          ? 0.30
+          ? 0.15
           : edge.depth === 3
-            ? 0.22
-            : 0.16
-    const focusFactor = activeHover
-      ? (isHighlighted ? 1.9 : 0.16)
-      : 1
-    const edgeAlpha = Math.min(0.92, projOpacity * edgeFade * animAlpha * baseOpacity * focusFactor)
+            ? 0.10
+            : 0.07
+      edgeAlpha = activeHover
+        ? (isHighlighted
+            ? Math.min(0.74, projOpacity * edgeFade * animAlpha * 0.70)
+            : Math.min(0.10, projOpacity * edgeFade * animAlpha * baseOpacity * 0.25))
+        : Math.min(0.30, projOpacity * edgeFade * animAlpha * baseOpacity)
+    }
 
     pathEl.setAttribute('d', pooledEdgeGeom.path)
     pathEl.style.opacity = edgeAlpha.toFixed(2)
@@ -799,19 +841,17 @@ function renderFrame(): boolean {
           'transform',
           `translate(${Math.round(pooledEdgeGeom.tipX)} ${Math.round(pooledEdgeGeom.tipY)}) rotate(${Math.round(pooledEdgeGeom.tipAngle)})`,
         )
-        arrowEl.style.opacity = Math.min(0.9, edgeAlpha * 1.1).toFixed(2)
+        arrowEl.style.opacity = Math.min(0.70, edgeAlpha * (isHighlighted ? 1.05 : 0.72)).toFixed(2)
         arrowEl.toggleAttribute('data-highlighted', isHighlighted)
       }
     }
   }
 
-  // 4. Apply GPU-accelerated transforms & edge fade to every visible node
+  // 4. Apply GPU-accelerated subpixel transforms & edge fade to every visible node
   for (const layout of pooledLayouts.values()) {
     const { node, el, anim, proj, finalScale, box, edgeFade } = layout
     const isHover = activeHover === node.id
     const isConnected = Boolean(activeHover && hoveredNeighbors?.has(node.id))
-    const hoverScale = isHover ? 1.15 : 1
-    const renderScale = finalScale * hoverScale
     const dimFactor = activeHover && !isHover && !isConnected
       ? 0.34
       : 1
@@ -831,12 +871,10 @@ function renderFrame(): boolean {
             : 295)
         : Math.max(10, Math.round(200 - proj.radialDist * 120 - node.depth * 14))
 
-    const xRounded = Math.round(box.x * 2) * 0.5
-    const yRounded = Math.round(box.y * 2) * 0.5
     const hasTilt = Math.abs(tiltX) > 0.35 || Math.abs(tiltY) > 0.35
     el.style.transform = hasTilt
-      ? `translate3d(${xRounded}px,${yRounded}px,0) translate(-50%,-50%) perspective(1100px) rotateX(${tiltX.toFixed(1)}deg) rotateY(${tiltY.toFixed(1)}deg) scale(${renderScale.toFixed(3)})`
-      : `translate3d(${xRounded}px,${yRounded}px,0) translate(-50%,-50%) scale(${renderScale.toFixed(3)})`
+      ? `translate3d(${box.x.toFixed(2)}px,${box.y.toFixed(2)}px,0) translate(-50%,-50%) perspective(1100px) rotateX(${tiltX.toFixed(1)}deg) rotateY(${tiltY.toFixed(1)}deg) scale(${finalScale.toFixed(3)})`
+      : `translate3d(${box.x.toFixed(2)}px,${box.y.toFixed(2)}px,0) translate(-50%,-50%) scale(${finalScale.toFixed(3)})`
     el.style.opacity = finalOpacity.toFixed(2)
     el.style.zIndex = String(zIndex)
     el.style.pointerEvents = finalOpacity > 0.12
@@ -851,8 +889,8 @@ function renderFrame(): boolean {
 }
 
 /**
- * Fast hover-only DOM pass when geometry is already settled: updates opacity,
- * highlight attributes, and hovered scale without re-projecting or rewriting SVG paths.
+ * Fast hover-only DOM pass when geometry is already settled: updates opacity
+ * and highlight attributes without re-projecting or rewriting SVG paths.
  */
 function applyHoverStyles() {
   const activeHover = hoveredId.value
@@ -883,45 +921,45 @@ function applyHoverStyles() {
       : tOp
 
     const isHighlighted = Boolean(activeHover && (edge.source === activeHover || edge.target === activeHover))
-    const baseOpacity = edge.isCrossLink
-      ? 0.14
-      : edge.depth === 1
-        ? 0.44
+    let edgeAlpha: number
+    if (edge.isCrossLink) {
+      edgeAlpha = isHighlighted
+        ? Math.min(0.58, projOpacity * edgeFade * 0.54)
+        : 0
+    }
+    else {
+      const baseOpacity = edge.depth === 1
+        ? 0.24
         : edge.depth === 2
-          ? 0.30
+          ? 0.15
           : edge.depth === 3
-            ? 0.22
-            : 0.16
-    const focusFactor = activeHover
-      ? (isHighlighted ? 1.9 : 0.16)
-      : 1
-    const edgeAlpha = Math.min(0.92, projOpacity * edgeFade * baseOpacity * focusFactor)
+            ? 0.10
+            : 0.07
+      edgeAlpha = activeHover
+        ? (isHighlighted
+            ? Math.min(0.74, projOpacity * edgeFade * 0.70)
+            : Math.min(0.10, projOpacity * edgeFade * baseOpacity * 0.25))
+        : Math.min(0.30, projOpacity * edgeFade * baseOpacity)
+    }
 
     pathEl.style.opacity = edgeAlpha.toFixed(2)
     pathEl.toggleAttribute('data-highlighted', isHighlighted)
     if (arrowEl && !edge.isCrossLink && edge.depth < 4) {
       arrowEl.style.opacity = edgeAlpha < 0.04
         ? '0'
-        : Math.min(0.9, edgeAlpha * 1.1).toFixed(2)
+        : Math.min(0.70, edgeAlpha * (isHighlighted ? 1.05 : 0.72)).toFixed(2)
       arrowEl.toggleAttribute('data-highlighted', isHighlighted)
     }
   }
 
   for (const layout of pooledLayouts.values()) {
-    const { node, el, proj, finalScale, box, edgeFade } = layout
+    const { node, el, proj, edgeFade } = layout
     const isHover = activeHover === node.id
     const isConnected = Boolean(activeHover && hoveredNeighbors?.has(node.id))
-    const renderScale = finalScale * (isHover ? 1.15 : 1)
     const dimFactor = activeHover && !isHover && !isConnected
       ? 0.34
       : 1
     const finalOpacity = Math.min(1, proj.opacity * edgeFade * dimFactor)
-    const tiltX = isHover
-      ? proj.tiltX * 0.15
-      : proj.tiltX
-    const tiltY = isHover
-      ? proj.tiltY * 0.15
-      : proj.tiltY
     const zIndex = isHover
       ? 500
       : node.depth === 0
@@ -930,12 +968,6 @@ function applyHoverStyles() {
             : 295)
         : Math.max(10, Math.round(200 - proj.radialDist * 120 - node.depth * 14))
 
-    const xRounded = Math.round(box.x * 2) * 0.5
-    const yRounded = Math.round(box.y * 2) * 0.5
-    const hasTilt = Math.abs(tiltX) > 0.35 || Math.abs(tiltY) > 0.35
-    el.style.transform = hasTilt
-      ? `translate3d(${xRounded}px,${yRounded}px,0) translate(-50%,-50%) perspective(1100px) rotateX(${tiltX.toFixed(1)}deg) rotateY(${tiltY.toFixed(1)}deg) scale(${renderScale.toFixed(3)})`
-      : `translate3d(${xRounded}px,${yRounded}px,0) translate(-50%,-50%) scale(${renderScale.toFixed(3)})`
     el.style.opacity = finalOpacity.toFixed(2)
     el.style.zIndex = String(zIndex)
     el.toggleAttribute('data-connected', isConnected)
@@ -1003,36 +1035,47 @@ function maybeExpandVisibleEdges(force = false) {
   scheduleFrame()
 }
 
-function tick() {
+function tick(now: number) {
   rafId = undefined
-  const stillMoving = renderFrame()
+  const stillMoving = renderFrame(now)
   if (!isDragging.value && (Math.abs(velX) > 0.2 || Math.abs(velY) > 0.2))
     maybeExpandVisibleEdges(false)
   if (stillMoving)
     rafId = requestAnimationFrame(tick)
+  else
+    lastFrameTime = 0
 }
 
 function scheduleFrame() {
   geometrySettled = false
-  if (rafId === undefined)
+  if (rafId === undefined) {
+    lastFrameTime = 0
     rafId = requestAnimationFrame(tick)
+  }
 }
 
 // --- Sync graph changes into spring targets ---
 watch(graph, (nextGraph, prevGraph) => {
-  const prevPositions = new Map<string, { x: number, y: number }>()
-  for (const [id, anim] of animNodes)
-    prevPositions.set(id, { x: anim.x, y: anim.y })
+  const rootChanged = Boolean(prevGraph && prevGraph.rootId && nextGraph.rootId && prevGraph.rootId !== nextGraph.rootId)
 
-  // If root shifted to an existing node, shift camera inversely so the world feels continuous!
-  if (prevGraph && prevGraph.rootId && nextGraph.rootId && prevGraph.rootId !== nextGraph.rootId) {
-    const oldSpot = prevPositions.get(nextGraph.rootId)
-    if (oldSpot) {
-      camera.x -= oldSpot.x * 0.45
-      camera.y -= oldSpot.y * 0.45
-      targetCamera.x = 0
-      targetCamera.y = 0
+  // Re-express existing animated coordinates in the new origin-centered frame (0px jump on focus switch)
+  const prevPositions = new Map<string, { x: number, y: number }>()
+  if (rootChanged && (Math.abs(camera.x) > 0.5 || Math.abs(camera.y) > 0.5)) {
+    for (const [id, anim] of animNodes) {
+      anim.x -= camera.x
+      anim.y -= camera.y
+      prevPositions.set(id, { x: anim.x, y: anim.y })
     }
+    camera.x = 0
+    camera.y = 0
+    targetCamera.x = 0
+    targetCamera.y = 0
+    velX = 0
+    velY = 0
+  }
+  else {
+    for (const [id, anim] of animNodes)
+      prevPositions.set(id, { x: anim.x, y: anim.y })
   }
 
   const nextIds = new Set(nextGraph.nodes.map(n => n.id))
@@ -1058,10 +1101,10 @@ watch(graph, (nextGraph, prevGraph) => {
         : null
       const spawnX = parentPos
         ? parentPos.x
-        : node.worldX * 0.4
+        : node.worldX * 0.65
       const spawnY = parentPos
         ? parentPos.y
-        : node.worldY * 0.4
+        : node.worldY * 0.65
       const rawRatio = getIconRatio(fullId)
       animNodes.set(node.id, {
         x: spawnX,
@@ -1069,6 +1112,8 @@ watch(graph, (nextGraph, prevGraph) => {
         tx: node.worldX,
         ty: node.worldY,
         alpha: 0,
+        sepX: 0,
+        sepY: 0,
         fullId,
         visualRatio: Math.max(1, Math.min(2.2, rawRatio)),
         wasHidden: false,
@@ -1727,11 +1772,11 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 
 <style scoped>
 .fisheye-stage {
-  --graph-semantic: color-mix(in srgb, var(--k-muted) 68%, var(--k-accent) 32%);
-  --graph-visual: color-mix(in srgb, var(--k-muted) 72%, light-dark(#6366f1, #818cf8) 28%);
-  --graph-both: color-mix(in srgb, var(--k-muted) 56%, var(--k-accent) 44%);
-  --graph-semantic-active: color-mix(in srgb, var(--k-muted) 20%, var(--k-accent) 80%);
-  --graph-visual-active: color-mix(in srgb, var(--k-muted) 22%, light-dark(#6366f1, #818cf8) 78%);
+  --graph-semantic: color-mix(in srgb, var(--k-muted) 82%, var(--k-accent) 18%);
+  --graph-visual: color-mix(in srgb, var(--k-muted) 82%, light-dark(#6366f1, #818cf8) 18%);
+  --graph-both: color-mix(in srgb, var(--k-muted) 72%, var(--k-accent) 28%);
+  --graph-semantic-active: color-mix(in srgb, var(--k-muted) 22%, var(--k-accent) 78%);
+  --graph-visual-active: color-mix(in srgb, var(--k-muted) 24%, light-dark(#6366f1, #818cf8) 76%);
   --graph-both-active: var(--k-accent);
 
   position: relative;
@@ -1794,7 +1839,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   fill: none;
   stroke: var(--k-line);
   stroke-width: 1;
-  opacity: 0.28;
+  opacity: 0.16;
 }
 
 .dome-ring {
@@ -1802,40 +1847,47 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 }
 
 .dome-line {
-  opacity: 0.16;
+  opacity: 0.09;
 }
 
 .graph-edge {
   fill: none;
   stroke-linecap: round;
   transition:
-    stroke 0.14s ease,
-    stroke-width 0.14s ease;
+    opacity 0.16s ease,
+    stroke 0.16s ease,
+    stroke-width 0.16s ease;
 }
 
 .graph-edge.edge-semantic {
   stroke: var(--graph-semantic);
-  stroke-width: 1.15;
+  stroke-width: 1;
 }
 
 .graph-edge.edge-visual {
   stroke: var(--graph-visual);
-  stroke-width: 1.15;
+  stroke-width: 1;
   stroke-dasharray: 4 3.5;
 }
 
 .graph-edge.edge-both {
   stroke: var(--graph-both);
-  stroke-width: 1.35;
+  stroke-width: 1.1;
 }
 
 .graph-edge.is-cross {
-  stroke-width: 0.85;
-  stroke-dasharray: 2 3.5;
+  stroke-width: 1;
+  stroke-dasharray: 2.5 3.5;
 }
 
 .graph-edge[data-highlighted] {
-  stroke-width: 1.85;
+  stroke-width: 1.65;
+}
+
+.graph-arrow {
+  transition:
+    opacity 0.16s ease,
+    fill 0.16s ease;
 }
 
 .graph-edge.edge-semantic[data-highlighted] {
@@ -1972,6 +2024,13 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   line-height: 1;
   min-width: 1em;
   min-height: 1em;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.graph-node:hover .node-icon,
+.graph-node[data-hovered] .node-icon,
+.graph-node:focus-visible .node-icon {
+  transform: scale(1.14);
 }
 
 .graph-node.is-primary-root .node-icon {
