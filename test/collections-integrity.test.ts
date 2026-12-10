@@ -5,6 +5,44 @@ import {
 } from '../src/data/all-filters'
 import collectionsInfo from '../src/data/collections-info.json'
 
+function stubBrowserGlobals() {
+  const storage = new Map<string, string>()
+  const localStorage = {
+    get length() { return storage.size },
+    clear: () => storage.clear(),
+    getItem: (key: string) => storage.get(key) ?? null,
+    key: (index: number) => Array.from(storage.keys())[index] ?? null,
+    removeItem: (key: string) => storage.delete(key),
+    setItem: (key: string, value: string) => storage.set(key, String(value)),
+  }
+  vi.stubGlobal('Storage', class {})
+  vi.stubGlobal('localStorage', localStorage)
+  vi.stubGlobal('location', {
+    protocol: 'https:',
+    origin: 'https://icones.js.org',
+    href: 'https://icones.js.org/',
+  })
+  vi.stubGlobal('window', {
+    localStorage,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    matchMedia: vi.fn(() => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  })
+  vi.stubGlobal('document', {
+    createElement: vi.fn(() => ({})),
+    documentElement: {
+      classList: {
+        toggle: vi.fn(),
+      },
+      setAttribute: vi.fn(),
+    },
+  })
+}
+
 describe('collections integrity', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -48,41 +86,7 @@ describe('collections integrity', () => {
 
   it('computes collection variants lazily in getCollectionMeta even after getFullMeta', async () => {
     vi.resetModules()
-    const storage = new Map<string, string>()
-    const localStorage = {
-      get length() { return storage.size },
-      clear: () => storage.clear(),
-      getItem: (key: string) => storage.get(key) ?? null,
-      key: (index: number) => Array.from(storage.keys())[index] ?? null,
-      removeItem: (key: string) => storage.delete(key),
-      setItem: (key: string, value: string) => storage.set(key, String(value)),
-    }
-    vi.stubGlobal('Storage', class {})
-    vi.stubGlobal('localStorage', localStorage)
-    vi.stubGlobal('location', {
-      protocol: 'https:',
-      origin: 'https://icones.js.org',
-      href: 'https://icones.js.org/',
-    })
-    vi.stubGlobal('window', {
-      localStorage,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      matchMedia: vi.fn(() => ({
-        matches: false,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      })),
-    })
-    vi.stubGlobal('document', {
-      createElement: vi.fn(() => ({})),
-      documentElement: {
-        classList: {
-          toggle: vi.fn(),
-        },
-        setAttribute: vi.fn(),
-      },
-    })
+    stubBrowserGlobals()
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true,
       json: async () => [
@@ -103,5 +107,82 @@ describe('collections integrity', () => {
       'Line Regular': ['home'],
       'Fill Regular': ['home-fill'],
     })
+  })
+
+  it('keeps collection variants available when getFullMeta runs after getCollectionMeta', async () => {
+    vi.resetModules()
+    stubBrowserGlobals()
+
+    const cooliconsMeta = {
+      id: 'coolicons',
+      name: 'coolicons',
+      category: 'UI 24px',
+      suffixes: { '': 'Line Regular', 'fill': 'Fill Regular' },
+      icons: ['home', 'home-fill'],
+    }
+    const lucideMeta = {
+      id: 'lucide',
+      name: 'Lucide',
+      category: 'UI 24px',
+      icons: ['home', 'star'],
+    }
+
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/collections/coolicons-meta.json')) {
+        return {
+          ok: true,
+          json: async () => ({
+            ...cooliconsMeta,
+            icons: [...cooliconsMeta.icons],
+          }),
+        }
+      }
+      if (url.endsWith('/collections/lucide-meta.json')) {
+        return {
+          ok: true,
+          json: async () => ({
+            ...lucideMeta,
+            icons: [...lucideMeta.icons],
+          }),
+        }
+      }
+      return {
+        ok: true,
+        json: async () => [
+          {
+            ...cooliconsMeta,
+            icons: [...cooliconsMeta.icons],
+          },
+          {
+            ...lucideMeta,
+            icons: [...lucideMeta.icons],
+          },
+        ],
+      }
+    }))
+
+    const { getFullMeta, getCollectionMeta } = await import('../src/data')
+
+    const before = await getCollectionMeta('coolicons')
+    expect(before?.variants).toEqual({
+      'Line Regular': ['home'],
+      'Fill Regular': ['home-fill'],
+    })
+    const lucideBefore = await getCollectionMeta('lucide')
+    expect(lucideBefore?.variants).toBeUndefined()
+
+    await getFullMeta()
+
+    const after = await getCollectionMeta('coolicons')
+    expect(after?.variants).toEqual({
+      'Line Regular': ['home'],
+      'Fill Regular': ['home-fill'],
+    })
+    // Subsequent lookups reuse the cached meta object with variants intact
+    expect(await getCollectionMeta('coolicons')).toBe(after)
+
+    const lucideAfter = await getCollectionMeta('lucide')
+    expect(lucideAfter?.variants).toBeUndefined()
+    expect(await getCollectionMeta('lucide')).toBe(lucideAfter)
   })
 })
