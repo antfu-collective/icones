@@ -46,6 +46,7 @@ export const detailView = defineView(detail, {
     'copy-name': 'button.icon-button',
     'case-toggle': 'button.icon-button',
     'cases': 'div.popover',
+    'cases-empty': 'p.caption',
     'case': 'button.option',
     'license': 'a.link',
     'license-label': 'span',
@@ -183,6 +184,9 @@ export const detailView = defineView(detail, {
                     <Icon name="case" />
                   </s.CaseToggle>
                   <s.Cases>
+                    {state.cases.length === 0 && (
+                      <s.CasesEmpty>{t('detail.case.empty')}</s.CasesEmpty>
+                    )}
                     {state.cases.map(item => (
                       <s.Case key={item.key} value={item.key}>
                         <Icon name="check" />

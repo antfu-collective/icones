@@ -29,12 +29,16 @@ import { settingsView } from '../sekiso/views/settings'
 import {
   autoCacheFavorites,
   clampIconSize,
+  clearIconNameFormat,
+  customIconNameFormats,
   DEFAULT_THEME,
   detailDirection,
   detailMode,
+  hiddenIconNameFormatIds,
   ICON_SIZE_MAX,
   ICON_SIZE_MIN,
   ICON_SIZE_STEP,
+  iconNameFormats,
   iconSize,
   isExcludedByLicense,
   isExcludedCategory,
@@ -44,13 +48,16 @@ import {
   preferFullCollectionCache,
   resetSettings,
   savedLicenseIds,
+  saveIconNameFormat,
   sketchAlgorithm,
   themeName,
   toggleExcludedCategory,
   toggleExcludedCollection,
   toggleFavoriteCollection,
+  toggleIconNameFormatVisibility,
   useCollectionIcons,
 } from '../store'
+import { defaultIconNameFormats } from '../utils/case'
 import {
   getCollectionLicenseId,
   getLicenseGroup,
@@ -273,6 +280,18 @@ function handleResetAllSettings() {
   themeName.value = DEFAULT_THEME
 }
 
+const defaultFormatIds = new Set(defaultIconNameFormats.map(format => format.id))
+const nameFormats = computed(() => {
+  const customized = new Set(customIconNameFormats.value.map(format => format.id))
+  const hidden = new Set(hiddenIconNameFormatIds.value)
+  return iconNameFormats.value.map(format => ({
+    ...format,
+    custom: !defaultFormatIds.has(format.id),
+    edited: customized.has(format.id),
+    visible: !hidden.has(format.id),
+  }))
+})
+
 const options = computed(() => ({
   tab: activeTab.value,
   collectionFilter: collectionFilter.value,
@@ -286,6 +305,7 @@ const options = computed(() => ({
   iconSizeMin: ICON_SIZE_MIN,
   iconSizeMax: ICON_SIZE_MAX,
   iconSizeStep: ICON_SIZE_STEP,
+  nameFormats: nameFormats.value,
   listType: (listType.value === 'list'
     ? 'list'
     : 'grid') as ListType,
@@ -306,6 +326,9 @@ const options = computed(() => ({
   setSearch: (search: string) => collectionSearch.value = search,
   setTheme: (name: string) => themeName.value = name,
   setIconSize: (size: number) => iconSize.value = clampIconSize(size),
+  saveNameFormat: saveIconNameFormat,
+  clearNameFormat: clearIconNameFormat,
+  toggleNameFormatVisibility: toggleIconNameFormatVisibility,
   setListType: (type: ListType) => listType.value = type,
   setDetailMode: (mode: DetailMode) => detailMode.value = mode,
   setDetailDirection: (direction: DetailDirection) => detailDirection.value = direction,

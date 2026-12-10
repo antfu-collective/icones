@@ -4,8 +4,8 @@ import { View } from '@sekiso/vue'
 import { collections, getIconCategories } from '../data'
 import { DetailSelectKey } from '../hooks'
 import { detailView } from '../sekiso/views/detail'
-import { activeMode, copyPreviewColor, detailDirection, detailMode, favoritedCollectionIds, getTransformedId, inBag, isDark, preferredCase, previewColor, pushRecentIcon, selectedPackageManager, showHelp, toggleBag } from '../store'
-import { idCases } from '../utils/case'
+import { activeMode, copyPreviewColor, detailDirection, detailMode, favoritedCollectionIds, getTransformedId, inBag, isDark, preferredNameFormat, previewColor, pushRecentIcon, selectedPackageManager, selectIconNameFormat, showHelp, toggleBag, visibleIconNameFormats } from '../store'
+import { formatIconName } from '../utils/case'
 import { resolveLicenseUrl } from '../utils/collection-license'
 import { isLowContrast } from '../utils/color'
 import { dataUrlToBlob } from '../utils/dataUrlToBlob'
@@ -182,12 +182,12 @@ const options = computed(() => {
       ? getTransformedId(icon)
       : '',
     cases: icon
-      ? Object.entries(idCases).map(([key, toCase]) => ({
-          key,
-          label: toCase(icon),
+      ? visibleIconNameFormats.value.map(format => ({
+          key: format.id,
+          label: formatIconName(icon, format.template),
         }))
       : [],
-    preferredCase: preferredCase.value,
+    preferredCase: preferredNameFormat.value,
     license: set?.license
       ? {
           title: set.license.title,
@@ -229,7 +229,7 @@ const options = computed(() => {
     toggleSelecting,
     toggleCopyColor: () => copyPreviewColor.value = !copyPreviewColor.value,
     setColor: (value: string) => previewColor.value = value,
-    setCase: (key: string) => preferredCase.value = key as typeof preferredCase.value,
+    setCase: selectIconNameFormat,
     setManager: (manager: string) => selectedPackageManager.value = manager,
     setSimilarScope: (scope: SimilarScope) => similarScope.value = scope,
     showHelp: () => showHelp.value = !showHelp.value,

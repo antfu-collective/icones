@@ -1,9 +1,11 @@
 import type { icons as schemaIcons } from '../schema'
 import { defineView } from '@sekiso/core/view'
+import { formatIconName, iconNameVariables, NAME_FORMAT_EXAMPLE } from '../../utils/case'
 import { UNKNOWN_LICENSE } from '../../utils/collection-license'
 import { DETAIL_DIRECTIONS, DETAIL_MODES } from '../behavior/detail'
 import {
   COLLECTION_FILTERS,
+  hasNameFormatConflict,
   LIST_TYPES,
   selectedLicenseCount,
   settings,
@@ -48,6 +50,32 @@ export const settingsView = defineView(settings, {
     'size-control': 'div',
     'icon-size': 'input.slider',
     'icon-size-value': 'span.caption',
+    'name-format-toolbar': 'div',
+    'name-format-group': 'section',
+    'name-format-group-title': 'h3.subheading',
+    'name-format-disclosure': 'details',
+    'name-format-summary': 'summary',
+    'name-format-list': 'div',
+    'name-format-row': 'div',
+    'name-format-text': 'code.code',
+    'name-format-example': 'code.code',
+    'name-format-actions': 'div',
+    'name-format-form': 'form',
+    'name-format-fields': 'div',
+    'name-format-field': 'label',
+    'name-format-name': 'input.field',
+    'name-format-template': 'input.field',
+    'name-format-tokens': 'div',
+    'name-format-token': 'code.code',
+    'name-format-footer': 'div',
+    'name-format-message': 'p.caption',
+    'add-name-format': 'button.button',
+    'edit-name-format': 'button.icon-button',
+    'toggle-name-format': 'button.icon-button',
+    'save-name-format': 'button.button',
+    'copy-name-format-draft': 'button.button',
+    'cancel-name-format': 'button.button',
+    'clear-name-format': 'button.icon-button',
     'segmented': 'div',
     'list-type': 'button.button',
     'detail-mode': 'button.button',
@@ -119,6 +147,130 @@ export const settingsView = defineView(settings, {
   const selectedLicenses = selectedLicenseCount(state)
   const totalLicenses = state.licenses.length
   const hasActiveFilter = state.draft.trim() !== '' || state.collectionFilter !== 'all'
+  const { nameFormatDraft } = state
+  const conflict = hasNameFormatConflict(nameFormatDraft, state.nameFormats)
+  const formatIds = new Set(state.nameFormats.map(format => format.id))
+  const drafts = nameFormatDraft
+    ? [...state.parkedNameFormatDrafts, nameFormatDraft]
+    : state.parkedNameFormatDrafts
+  const removedDrafts = drafts.flatMap((draft) => {
+    if (draft.id === null || formatIds.has(draft.id))
+      return []
+    return [
+      {
+        id: draft.id,
+        name: draft.name,
+        template: draft.template,
+        custom: true,
+        edited: false,
+        visible: false,
+        draftOnly: true,
+      },
+    ]
+  })
+  // Keep the active editor mounted in its original group while another tab saves.
+  const isCustomized = (format: (typeof state.nameFormats)[number]) => format.id === nameFormatDraft?.id
+    ? nameFormatDraft.wasCustomized
+    : format.edited
+  const customizedFormats = [
+    ...state.nameFormats.filter(isCustomized),
+    ...removedDrafts,
+  ]
+  const builtInFormats = state.nameFormats.filter(format => !isCustomized(format))
+  const nameFormatEditor = nameFormatDraft && (
+    <s.NameFormatForm>
+      <s.NameFormatFields>
+        <s.NameFormatField>
+          <s.OptionName>{t('settings.nameFormats.name')}</s.OptionName>
+          <s.NameFormatName
+            label={t('settings.nameFormats.name')}
+            placeholder={t('settings.nameFormats.namePlaceholder')}
+          />
+        </s.NameFormatField>
+        <s.NameFormatField>
+          <s.OptionName>{t('settings.nameFormats.template')}</s.OptionName>
+          <s.NameFormatTemplate
+            label={t('settings.nameFormats.template')}
+            placeholder={t('settings.nameFormats.templatePlaceholder', { template: 'i-{collection}:{name}' })}
+          />
+        </s.NameFormatField>
+      </s.NameFormatFields>
+      <s.NameFormatTokens>
+        <s.OptionAbout>{t('settings.nameFormats.tokens')}</s.OptionAbout>
+        {iconNameVariables.map((variable) => {
+          const token = `{${variable}}`
+          const example = formatIconName(NAME_FORMAT_EXAMPLE, token)
+          return (
+            <s.NameFormatToken key={variable} description={t(`settings.nameFormats.token.${variable}`, { example })}>
+              {token}
+            </s.NameFormatToken>
+          )
+        })}
+        <s.OptionAbout>{t('settings.nameFormats.casingHint', { example: '{name|pascal}' })}</s.OptionAbout>
+      </s.NameFormatTokens>
+      {(conflict || nameFormatDraft.error === 'failed') && (
+        <s.NameFormatMessage>{t(conflict ? 'settings.nameFormats.conflict' : 'settings.nameFormats.saveError')}</s.NameFormatMessage>
+      )}
+      <s.NameFormatFooter>
+        <s.OptionBody>
+          <s.OptionAbout>{t('settings.nameFormats.preview', { icon: NAME_FORMAT_EXAMPLE })}</s.OptionAbout>
+          {nameFormatDraft.template.trim() && (
+            <s.NameFormatExample>{formatIconName(NAME_FORMAT_EXAMPLE, nameFormatDraft.template)}</s.NameFormatExample>
+          )}
+        </s.OptionBody>
+        <s.ResetActions>
+          <s.CancelNameFormat>{t('settings.nameFormats.cancel')}</s.CancelNameFormat>
+          {conflict
+            ? <s.CopyNameFormatDraft>{t('settings.nameFormats.saveCopy')}</s.CopyNameFormatDraft>
+            : <s.SaveNameFormat>{t('settings.nameFormats.save')}</s.SaveNameFormat>}
+        </s.ResetActions>
+      </s.NameFormatFooter>
+    </s.NameFormatForm>
+  )
+  const renderNameFormat = (format: (typeof state.nameFormats)[number] & { draftOnly?: boolean }) => {
+    if (nameFormatDraft?.id === format.id) {
+      return (
+        <s.NameFormatRow key={format.id} data={{ editing: true }}>
+          {nameFormatEditor}
+        </s.NameFormatRow>
+      )
+    }
+    const name = format.name ?? t(`settings.nameFormats.builtIn.${format.id}`)
+    return (
+      <s.NameFormatRow key={format.id}>
+        <s.OptionBody>
+          <s.OptionName>{name}</s.OptionName>
+          <s.NameFormatText>{format.template}</s.NameFormatText>
+          {state.parkedNameFormatDrafts.some(draft => draft.id === format.id) && (
+            <s.OptionAbout>{t('settings.nameFormats.unsavedDraft')}</s.OptionAbout>
+          )}
+        </s.OptionBody>
+        <s.NameFormatExample>{formatIconName(NAME_FORMAT_EXAMPLE, format.template)}</s.NameFormatExample>
+        <s.NameFormatActions>
+          {!format.draftOnly && (
+            <s.ToggleNameFormat
+              value={format.id}
+              label={t('settings.nameFormats.visibilityLabel', { name })}
+              tooltip={t(format.visible ? 'settings.nameFormats.hideLabel' : 'settings.nameFormats.showLabel', { name })}
+            >
+              <Icon name={format.visible ? 'visible' : 'hidden'} />
+            </s.ToggleNameFormat>
+          )}
+          <s.EditNameFormat value={format.id} name={name} label={t('settings.nameFormats.editLabel', { name })}>
+            <Icon name="edit" />
+          </s.EditNameFormat>
+          {format.edited && (
+            <s.ClearNameFormat
+              value={format.id}
+              label={t(format.custom ? 'settings.nameFormats.removeLabel' : 'settings.nameFormats.resetLabel', { name })}
+            >
+              <Icon name={format.custom ? 'remove' : 'reset'} />
+            </s.ClearNameFormat>
+          )}
+        </s.NameFormatActions>
+      </s.NameFormatRow>
+    )
+  }
 
   return (
     <s.Root>
@@ -253,6 +405,42 @@ export const settingsView = defineView(settings, {
                         <s.SwitchThumb />
                       </s.Switch>
                     </s.CollectionIcons>
+                  </s.Group>
+                </s.Section>
+
+                <s.Section>
+                  <s.NameFormatToolbar>
+                    <s.SectionHead>
+                      <s.Title>{t('settings.nameFormats.title')}</s.Title>
+                      <s.Hint>{t('settings.nameFormats.hint')}</s.Hint>
+                    </s.SectionHead>
+                    <s.AddNameFormat>
+                      {t(state.parkedNameFormatDrafts.some(draft => draft.id === null)
+                        ? 'settings.nameFormats.resumeDraft'
+                        : 'settings.nameFormats.add')}
+                    </s.AddNameFormat>
+                  </s.NameFormatToolbar>
+                  <s.Group>
+                    {nameFormatDraft?.id === null && nameFormatEditor}
+                    {customizedFormats.length > 0 && (
+                      <s.NameFormatGroup>
+                        <s.NameFormatGroupTitle>{t('settings.nameFormats.customized')}</s.NameFormatGroupTitle>
+                        <s.NameFormatList>
+                          {customizedFormats.map(renderNameFormat)}
+                        </s.NameFormatList>
+                      </s.NameFormatGroup>
+                    )}
+                    {builtInFormats.length > 0 && (
+                      <s.NameFormatDisclosure>
+                        <s.NameFormatSummary>
+                          <s.OptionName>{t('settings.nameFormats.builtInCount', { count: builtInFormats.length })}</s.OptionName>
+                          <Icon name="case" />
+                        </s.NameFormatSummary>
+                        <s.NameFormatList>
+                          {builtInFormats.map(renderNameFormat)}
+                        </s.NameFormatList>
+                      </s.NameFormatDisclosure>
+                    )}
                   </s.Group>
                 </s.Section>
 
