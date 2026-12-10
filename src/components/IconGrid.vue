@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // The icons of the icon set's page, for the `icons` outlet of `collectionView`
-import type { SketchIndex } from '../sketch-match'
+import type { SketchIndex } from 'sketch-svg-match'
+import { matchById } from 'sketch-svg-match'
 import { IconSetKey } from '../hooks'
-import { matchById } from '../sketch-match'
 import { activeMode, bags, iconSize, listType, sketchAlgorithm } from '../store'
 import { getCollectionSketchIndex } from '../utils/sketch-search'
 

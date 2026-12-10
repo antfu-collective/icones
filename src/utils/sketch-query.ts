@@ -1,4 +1,4 @@
-import type { Stroke, StrokePoint } from '../sketch-match'
+import type { Stroke, StrokePoint } from 'sketch-svg-match'
 
 const VERSION_PREFIX = 'v1.'
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'

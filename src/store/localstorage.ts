@@ -1,5 +1,5 @@
+import type { SketchAlgorithm } from 'sketch-svg-match'
 import type { CollectionInfo } from '../data'
-import type { SketchAlgorithm } from '../sketch-match'
 import type { IdCase } from '../utils/case'
 import { StorageSerializers } from '@vueuse/core'
 import { idCases } from '../utils/case'

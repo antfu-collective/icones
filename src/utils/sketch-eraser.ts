@@ -1,4 +1,4 @@
-import type { Stroke, StrokePoint } from '../sketch-match'
+import type { Stroke, StrokePoint } from 'sketch-svg-match'
 
 type Interval = [start: number, end: number]
 

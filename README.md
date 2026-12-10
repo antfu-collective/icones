@@ -26,6 +26,7 @@ Icônes
   - _Supports the [fzf syntax](https://github.com/junegunn/fzf#search-syntax): `'exact`, `^prefix`, `suffix$`, `!exclude` and `a | b` (click `?` next to the search box)_
   - _Includes local synonym prediction powered by [gpu-icons-search](https://github.com/antfu/gpu-icons-search)_
 - **Draw-to-Search & Similar Icons** _- sketch an icon on the canvas to find visual matches locally, or discover visually similar icons from the icon detail panel_
+  - _Powered by [sketch-svg-match](https://github.com/antfu/sketch-svg-match)_
   - _Shareable sketch URLs via `?draw=`_
 - **The Bag** _- multi-select icons (with `Shift+click`) and export them as an icon font, SVG sprite, or SVGs/components zip_
   - _Share a bag with a link (`/bag#...`)_

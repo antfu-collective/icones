@@ -1,3 +1,3 @@
-import { registerSketchWorker } from '../sketch-match'
+import { registerSketchWorker } from 'sketch-svg-match/worker'
 
 registerSketchWorker()

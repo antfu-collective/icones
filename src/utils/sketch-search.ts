@@ -2,28 +2,27 @@ import type {
   IconifyJSONLike,
   IconSvgInput,
   PreparedQuery,
-  ResolvedIconifyIcon,
   SketchAlgorithm,
   SketchIndex,
   SketchMatch,
-} from '../sketch-match'
+} from 'sketch-svg-match'
+import type { ResolvedIconifyIcon } from './iconify-alias'
 import { addCollection } from 'iconify-icon'
-import { collections } from '../data'
-import { staticPath } from '../env'
 import {
-  createWorkerIndexer,
   deserializeIndex,
   filterIndex,
   isSketchIndexBuffer,
+  match,
   matchById,
-  matchPrepared,
   mergeMatches,
-  prepareIconQuery,
-  prepareIdQuery,
-  resolveIconifyIcon,
-} from '../sketch-match'
+  prepareQuery,
+} from 'sketch-svg-match'
+import { createWorkerIndexer } from 'sketch-svg-match/worker'
+import { collections } from '../data'
+import { staticPath } from '../env'
 import { loadCollection, loadSketchIndex, saveSketchIndex } from '../store/indexedDB'
 import { favoritedCollectionIds, isExcludedByLicense, isExcludedCollection } from '../store/localstorage'
+import { resolveIconifyIcon } from './iconify-alias'
 import SketchWorker from './sketch-worker?worker'
 
 const CACHE_VERSION = 'v2'
@@ -128,7 +127,7 @@ export async function getCollectionSketchIndex(
     }
 
     const json = await fetchCollectionIconifyJSON(id)
-    const buffer = await workerIndexer.build(json, algorithm, includePrefix)
+    const buffer = await workerIndexer.build(json, { algorithm, includePrefix })
     const index = deserializeIndex(buffer)
     memoryCache.set(key, index)
     void saveSketchIndex(key, buffer)
@@ -300,6 +299,9 @@ export async function loadRecentSketchIndex(
 
 export type SimilarScope = 'collection' | 'favorites' | 'all'
 
+export type { ResolvedIconifyIcon }
+export { resolveIconifyIcon }
+
 async function resolveIconForSimilarity(iconId: string): Promise<ResolvedIconifyIcon | null> {
   const sep = iconId.indexOf(':')
   if (sep <= 0)
@@ -370,28 +372,39 @@ function buildPreparedQueryForResolved(
   prefix: string,
   resolved: ResolvedIconifyIcon,
   algorithm: SketchAlgorithm,
-): PreparedQuery {
+): PreparedQuery | null {
   // Fast path: reuse an already-cached vector in memory when no alias transform applies
   if (!resolved.hasTransform) {
     const cachedPrefixed = memoryCache.get(cacheKey(prefix, algorithm, true))
     if (cachedPrefixed) {
-      const q = prepareIdQuery(cachedPrefixed, `${prefix}:${resolved.canonicalName}`)
+      const q = prepareQuery({
+        index: cachedPrefixed,
+        id: `${prefix}:${resolved.canonicalName}`,
+      })
       if (q)
         return q
     }
     const cachedBare = memoryCache.get(cacheKey(prefix, algorithm, false))
     if (cachedBare) {
-      const q = prepareIdQuery(cachedBare, resolved.canonicalName)
+      const q = prepareQuery({
+        index: cachedBare,
+        id: resolved.canonicalName,
+      })
       if (q)
         return q
     }
   }
 
-  return prepareIconQuery(resolved.icon, algorithm, {
+  return prepareQuery({
+    body: resolved.icon.body,
+    width: resolved.icon.width,
+    height: resolved.icon.height,
+    left: resolved.icon.left,
+    top: resolved.icon.top,
     hFlip: resolved.hFlip,
     vFlip: resolved.vFlip,
-    iconRotate: resolved.rotate,
-  })
+    rotate: resolved.rotate,
+  }, { algorithm })
 }
 
 /**
@@ -433,13 +446,18 @@ export async function findSimilarIcons(
 
     const raw = !resolved.hasTransform
       ? matchById(index, resolved.canonicalName, { limit, excludeIds: excludeBare })
-      : matchPrepared(
+      : match(
           index,
-          prepareIconQuery(resolved.icon, algorithm, {
+          {
+            body: resolved.icon.body,
+            width: resolved.icon.width,
+            height: resolved.icon.height,
+            left: resolved.icon.left,
+            top: resolved.icon.top,
             hFlip: resolved.hFlip,
             vFlip: resolved.vFlip,
-            iconRotate: resolved.rotate,
-          }),
+            rotate: resolved.rotate,
+          },
           { limit, excludeIds: excludeBare },
         )
 
@@ -459,12 +477,14 @@ export async function findSimilarIcons(
 
   // Prepare query descriptor once and score each loaded collection chunk incrementally
   const query = buildPreparedQueryForResolved(prefix, resolved, algorithm)
+  if (!query)
+    return []
   let best: SketchMatch[] = []
 
   const scoreChunk = (chunk: SketchIndex, progress: SketchLoadProgress) => {
     if (options.signal?.aborted)
       return
-    const chunkMatches = matchPrepared(chunk, query, {
+    const chunkMatches = match(chunk, query, {
       limit,
       excludeIds: excludePrefixed,
     })

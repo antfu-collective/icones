@@ -34,6 +34,7 @@
     "fzf": "^0.5.2",
     "gpu-icons-search": "^0.2.0",
     "iconify-icon": "^3.0.5",
+    "sketch-svg-match": "^0.1.0",
     "ultrahtml": "^1.7.0",
     "vue": "^3.5.47",
     "vue-router": "^5.6.1"

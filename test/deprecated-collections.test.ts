@@ -1,5 +1,5 @@
+import { createIndex } from 'sketch-svg-match'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildIndexFromIcons } from '../src/sketch-match'
 
 class MemoryStorage {
   private store: Map<string, string>
@@ -300,7 +300,7 @@ describe('deprecated icon sets', () => {
       expect(storage.isExcludedCollection(info!), `excluded sketch collection ${id}`).toBe(false)
     }
 
-    const index = buildIndexFromIcons([
+    const index = createIndex([
       {
         id: 'lucide:plus',
         body: '<path fill="none" stroke="currentColor" stroke-width="2" d="M12 5v14M5 12h14"/>',
