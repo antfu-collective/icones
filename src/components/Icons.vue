@@ -1065,7 +1065,7 @@ useEventListener('scroll', clearHover, { capture: true, passive: true })
       </div>
       <div
         v-icon-row
-        class="flex flex-wrap justify-center"
+        class="flex flex-wrap justify-start"
       >
         <component
           :is="interactive ? 'button' : 'div'"
@@ -1096,7 +1096,7 @@ useEventListener('scroll', clearHover, { capture: true, passive: true })
     :aria-hidden="interactive ? undefined : 'true'"
     class="non-dragging select-none"
     :class="[
-      hasWrapSpacer ? 'block text-center' : 'flex flex-wrap justify-center',
+      hasWrapSpacer ? 'block text-left' : 'flex flex-wrap justify-start',
       `text-${size} ${colorClass}`,
     ]"
     @click="onClick"
@@ -1216,7 +1216,7 @@ useEventListener('scroll', clearHover, { capture: true, passive: true })
 .icons-row {
   display: flex;
   flex-wrap: nowrap;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
   box-sizing: border-box;
   contain: layout style;

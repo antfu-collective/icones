@@ -2400,7 +2400,7 @@
 
 .collection-grid {
   padding: 0 4px;
-  text-align: center;
+  text-align: start;
 
   @media (min-width: 768px) {
     padding: 0 20px;
