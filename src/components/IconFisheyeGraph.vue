@@ -74,11 +74,13 @@ const EDGE_FADE_MARGIN_PX = 96
 
 const {
   icons,
+  iconSource,
   namespace,
   search,
   current,
   collectionCategories,
   graphFocus,
+  graphSearchOnly,
   detailDocked,
   sketchMatches,
   select,
@@ -177,6 +179,13 @@ const currentNodeName = computed(() => {
 })
 
 const hasActiveQuery = computed(() => Boolean(search.value.trim() || sketchMatches.value !== null))
+const activeGraphPool = computed(() => {
+  if (hasActiveQuery.value && graphSearchOnly.value)
+    return icons.value
+  return iconSource.value.length
+    ? iconSource.value
+    : icons.value
+})
 
 const activeRoots = computed<string[]>(() => {
   const pool = icons.value
@@ -189,6 +198,9 @@ const activeRoots = computed<string[]>(() => {
     isSketch: sketchMatches.value !== null,
     searchDriven: searchDriven.value,
     maxCenters: 6,
+    fallbackPool: hasActiveQuery.value && !graphSearchOnly.value
+      ? iconSource.value
+      : undefined,
   })
 })
 
@@ -204,7 +216,7 @@ const baseGraph = computed<IconGraphData>(() => {
   // Re-evaluate once aliases load
   void aliasReady.value
   const roots = activeRoots.value
-  const pool = icons.value
+  const pool = activeGraphPool.value
   if (!roots.length || !pool.length) {
     return {
       rootId: '',
@@ -220,14 +232,14 @@ const baseGraph = computed<IconGraphData>(() => {
     rootId: roots[0],
     rootIds: roots,
     pool,
-    isFiltered: hasActiveQuery.value,
     sketchIndex: singleCollectionId.value
       ? collectionIndex.value
       : null,
     categories: collectionCategories.value,
-    searchHints: hasActiveQuery.value
-      ? pool.slice(0, 12)
+    searchMatches: hasActiveQuery.value
+      ? icons.value
       : undefined,
+    searchOnly: hasActiveQuery.value && graphSearchOnly.value,
     relationMode: effectiveRelationMode.value,
     maxDepth: maxDepth.value,
     aliasIndex: getCachedAliasIndex(),
@@ -329,6 +341,18 @@ const relationStats = computed(() => {
       semantic++
   }
   return { semantic, visual, both }
+})
+
+const searchGraphStats = computed(() => {
+  let matches = 0
+  let related = 0
+  for (const node of graph.value.nodes) {
+    if (node.isSearchMatch)
+      matches++
+    else
+      related++
+  }
+  return { matches, related }
 })
 
 const baseIconPx = computed(() => iconSize.value)
@@ -885,13 +909,17 @@ function renderFrame(now = performance.now()): boolean {
   }
 
   // 4. Apply GPU-accelerated subpixel transforms & edge fade to every visible node
+  const dimRelated = hasActiveQuery.value && !graphSearchOnly.value
   for (const layout of pooledLayouts.values()) {
     const { node, el, anim, proj, finalScale, box, edgeFade } = layout
     const isHover = activeHover === node.id
     const isConnected = Boolean(activeHover && hoveredNeighbors?.has(node.id))
+    const relatedDim = dimRelated && !node.isSearchMatch && node.depth > 0 && !isHover && !isConnected
+      ? 0.72
+      : 1
     const dimFactor = activeHover && !isHover && !isConnected
       ? 0.34
-      : 1
+      : relatedDim
     const finalOpacity = Math.min(1, proj.opacity * edgeFade * anim.alpha * dimFactor)
 
     const tiltX = isHover
@@ -1024,13 +1052,17 @@ function applyHoverStyles() {
     }
   }
 
+  const dimRelated = hasActiveQuery.value && !graphSearchOnly.value
   for (const layout of pooledLayouts.values()) {
     const { node, el, proj, edgeFade } = layout
     const isHover = activeHover === node.id
     const isConnected = Boolean(activeHover && hoveredNeighbors?.has(node.id))
+    const relatedDim = dimRelated && !node.isSearchMatch && node.depth > 0 && !isHover && !isConnected
+      ? 0.72
+      : 1
     const dimFactor = activeHover && !isHover && !isConnected
       ? 0.34
-      : 1
+      : relatedDim
     const finalOpacity = Math.min(1, proj.opacity * edgeFade * dimFactor)
     const zIndex = isHover
       ? 500
@@ -1107,11 +1139,15 @@ function maybeExpandVisibleEdges(force = false) {
         graph: workingGraph,
         frontierIds,
         expandedIds,
-        pool: icons.value,
+        pool: activeGraphPool.value,
         sketchIndex: singleCollectionId.value
           ? collectionIndex.value
           : null,
         categories: collectionCategories.value,
+        searchMatches: hasActiveQuery.value
+          ? icons.value
+          : undefined,
+        searchOnly: hasActiveQuery.value && graphSearchOnly.value,
         relationMode: effectiveRelationMode.value,
         aliasIndex: getCachedAliasIndex(),
         branchCap: 4,
@@ -1243,7 +1279,15 @@ watch([
   iconSize,
   viewport,
   topInset,
+  hasActiveQuery,
 ], () => {
+  geometrySettled = false
+  scheduleFrame()
+})
+
+watch(graphSearchOnly, (only) => {
+  if (only && focusNodeName.value && !icons.value.includes(focusNodeName.value))
+    graphFocus.value = ''
   geometrySettled = false
   scheduleFrame()
 })
@@ -1654,7 +1698,8 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
             'is-center-peer': node.depth === 0 && node.id !== graph.rootId,
             'is-bag': bagSet.has(toFullId(node.id)),
             'is-current': current === toFullId(node.id),
-            'is-search': node.isSearchHint,
+            'is-search': hasActiveQuery && node.isSearchMatch,
+            'is-search-related': hasActiveQuery && !graphSearchOnly && !node.isSearchMatch,
           },
         ]"
         :aria-label="node.id === graph.rootId ? `${toFullId(node.id)} (centered, click for details)` : `${toFullId(node.id)} (${relationLabel(node)}, click to focus)`"
@@ -1709,7 +1754,12 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
         <div class="hud-pill hud-meta">
           <span class="hud-badge">Experimental</span>
           <span class="hud-stat">
-            {{ graph.nodes.length }} icons · {{ graph.edges.length }} links
+            <template v-if="hasActiveQuery && !graphSearchOnly && searchGraphStats.related > 0">
+              {{ searchGraphStats.matches }} matches · {{ searchGraphStats.related }} related · {{ graph.edges.length }} links
+            </template>
+            <template v-else>
+              {{ graph.nodes.length }} icons · {{ graph.edges.length }} links
+            </template>
           </span>
           <span v-if="visualLoading" class="hud-indexing">
             Indexing shapes…
@@ -1752,6 +1802,23 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
           </button>
         </div>
 
+        <template v-if="hasActiveQuery">
+          <span class="hud-divider" aria-hidden="true" />
+
+          <div class="hud-group" role="group" aria-label="Search results filter">
+            <button
+              type="button"
+              class="hud-seg"
+              :aria-pressed="graphSearchOnly"
+              title="Only show icons matching the current search"
+              @click="graphSearchOnly = !graphSearchOnly"
+            >
+              <span class="legend-dot dot-search" aria-hidden="true" />
+              Search only
+            </button>
+          </div>
+        </template>
+
         <span class="hud-divider" aria-hidden="true" />
 
         <div class="hud-group" role="group" aria-label="Network depth">
@@ -1787,6 +1854,13 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
       <div v-if="hoveredNode || rootNode" class="hud-pill hud-inspector">
         <template v-if="hoveredNode">
           <code class="inspector-id">{{ toFullId(hoveredNode.id) }}</code>
+          <span
+            v-if="hasActiveQuery && !graphSearchOnly && hoveredNode.depth > 0"
+            class="inspector-kind"
+            :class="hoveredNode.isSearchMatch ? 'kind-tag-search' : 'kind-tag-related'"
+          >
+            {{ hoveredNode.isSearchMatch ? 'Match' : 'Related' }}
+          </span>
           <span class="inspector-kind" :class="`kind-tag-${hoveredNode.kind}`">
             {{ relationLabel(hoveredNode) }}
           </span>
@@ -2060,9 +2134,23 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
     box-shadow 0.14s ease;
 }
 
+.graph-node:where(.is-search:not(.is-root)) {
+  border-color: color-mix(in srgb, var(--k-accent) 34%, var(--k-line));
+  background: color-mix(in srgb, var(--k-accent) 6.5%, var(--k-surface));
+  color: var(--k-fg);
+}
+
+.graph-node:where(.is-search-related:not(.is-root)) {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--k-line) 64%, transparent);
+  background: color-mix(in srgb, var(--k-fg) 2%, var(--k-surface));
+  color: color-mix(in srgb, var(--k-icon) 78%, var(--k-muted));
+}
+
 .graph-node:hover,
 .graph-node[data-hovered],
 .graph-node:focus-visible {
+  border-style: solid;
   border-color: color-mix(in srgb, var(--k-accent) 65%, var(--k-line));
   background: color-mix(in srgb, var(--k-accent) 12%, var(--k-surface));
   color: var(--k-accent);
@@ -2071,6 +2159,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 }
 
 .graph-node[data-connected] {
+  border-style: solid;
   border-color: color-mix(in srgb, var(--k-accent) 35%, var(--k-line));
   color: var(--k-fg);
 }
@@ -2094,12 +2183,14 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 }
 
 .graph-node.is-bag {
+  border-style: solid;
   border-color: color-mix(in srgb, var(--k-accent) 55%, var(--k-line));
   background: color-mix(in srgb, var(--k-accent) 15%, var(--k-surface));
   color: var(--k-accent);
 }
 
 .graph-node.is-current:not(.is-root) {
+  border-style: solid;
   border-color: color-mix(in srgb, var(--k-accent) 48%, var(--k-line));
   color: var(--k-accent);
 }
@@ -2121,6 +2212,10 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 
 .dot-visual {
   background: var(--graph-visual);
+}
+
+.dot-search {
+  background: var(--k-accent);
 }
 
 .node-icon {
@@ -2387,6 +2482,16 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 .kind-tag-both {
   background: color-mix(in srgb, var(--graph-both) 18%, transparent);
   color: var(--graph-both);
+}
+
+.kind-tag-search {
+  background: color-mix(in srgb, var(--k-accent) 16%, transparent);
+  color: var(--k-accent);
+}
+
+.kind-tag-related {
+  background: color-mix(in srgb, var(--k-muted) 14%, transparent);
+  color: var(--k-muted);
 }
 
 .inspector-scores,

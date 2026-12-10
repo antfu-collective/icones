@@ -89,7 +89,7 @@ const current = computed({
   },
 })
 
-const { search, icons, categories, collection, variants, sketchMatches } = getSearchResults()
+const { search, icons, iconSource, categories, collection, variants, sketchMatches } = getSearchResults()
 const loading = isCurrentCollectionLoading()
 
 const rawDrawQuery = computed(() => {
@@ -225,6 +225,25 @@ const graphFocus = computed({
   },
 })
 
+const graphSearchOnly = computed({
+  get() {
+    const raw = Array.isArray(route.query.searchOnly)
+      ? route.query.searchOnly[0]
+      : route.query.searchOnly
+    return raw === '1' || raw === 'true'
+  },
+  set(value: boolean) {
+    if (graphSearchOnly.value === value)
+      return
+    router.replace({
+      query: cleanupQuery({
+        ...route.query,
+        searchOnly: value ? '1' : '',
+      }),
+    })
+  },
+})
+
 function setList(next: CollectionListType) {
   if (next === 'graph') {
     if (!graphEnabled.value)
@@ -242,12 +261,13 @@ function setList(next: CollectionListType) {
   }
   preferGraphView.value = false
   listType.value = next
-  if (route.query.view || route.query.focus) {
+  if (route.query.view || route.query.focus || route.query.searchOnly) {
     router.replace({
       query: cleanupQuery({
         ...route.query,
         view: '',
         focus: '',
+        searchOnly: '',
       }),
     })
   }
@@ -360,6 +380,7 @@ const isDetailDocked = computed(() => Boolean(current.value) && detailMode.value
 
 provide(IconSetKey, {
   icons,
+  iconSource,
   max,
   namespace,
   search,
@@ -368,6 +389,7 @@ provide(IconSetKey, {
   collectionCategories: computed(() => collection.value?.categories),
   viewMode,
   graphFocus,
+  graphSearchOnly,
   detailDocked: isDetailDocked,
   sketchMatches,
   sketchQuery,
