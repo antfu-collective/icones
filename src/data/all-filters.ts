@@ -138,8 +138,8 @@ const EOS_ANIMATED_ICONS = new Set([
 ])
 
 const RE_DUOTONE_SUFFIX = /-(?:duotone|twotone|two-tone|duocolor)(?:-|$)/
-const RE_LINE_SUFFIX = /-(?:outline|outlined|line|lines|linear|stroke)(?:-\d+(?:px)?)?$|-(?:outline|thin|light|broken)-/
-const RE_FILLED_SUFFIX = /-(?:fill|filled|solid|bulk)(?:-\d+)?$|-bold(?:-|$)/
+const RE_LINE_SUFFIX = /-(?:outline|outlined)(?:-\d+(?:px)?)?$|-(?:outline|thin)-/
+const RE_FILLED_SUFFIX = /-(?:fill|solid|bulk)(?:-\d+)?$|-filled(?:-|$)/
 const RE_LEADING_DIGIT = /^(?:baseline-|outline-|round-|sharp-|twotone-)?\d/
 
 const PREFERRED_VARIANT_STEMS = [
@@ -237,7 +237,7 @@ function classifyRuleVariantName(
   }
   if (
     lower.includes('outline')
-    || lower.includes('line')
+    || /\blines?\b/.test(lower)
     || lower.includes('linear')
     || lower.includes('stroke')
     || lower.includes('broken')
@@ -305,14 +305,8 @@ export function getAllCollectionCategories(
   return categories
 }
 
-/**
- * Group all icons of the enabled collections by universal visual variation
- * (`Line`, `Filled`, `Duotone`, `Color`, `Pixel`, `Animated`).
- */
-export function getAllCollectionVariants(
-  collections: readonly CollectionMeta[],
-): Record<string, string[]> {
-  const buckets: Record<AllVariantName, string[]> = {
+function createVariantBuckets(): Record<AllVariantName, string[]> {
+  return {
     Line: [],
     Filled: [],
     Duotone: [],
@@ -320,71 +314,100 @@ export function getAllCollectionVariants(
     Pixel: [],
     Animated: [],
   }
+}
 
-  for (const c of collections) {
-    if (!c.icons.length)
-      continue
-
-    const isColor = c.palette === true
-    const isAnimatedCol = Boolean(c.tags?.includes('Contains Animations'))
-    const isPixel = PIXEL_COLLECTIONS.has(c.id)
-    const isDuotoneCol = DUOTONE_COLLECTIONS.has(c.id)
-    const defaultStyle: 'Line' | 'Filled' = FILLED_DEFAULT_COLLECTIONS.has(c.id)
-      ? 'Filled'
-      : 'Line'
-    const resolvedRules = getVariantRules(c)
-    const rules = resolvedRules?.rules
-    const ruleStyleCache = rules
-      ? rules.map(r => classifyRuleVariantName(c.id, r[0], defaultStyle))
-      : undefined
-    const fallbackStyle = resolvedRules
-      ? classifyRuleVariantName(c.id, resolvedRules.fallbackName, defaultStyle)
-      : undefined
-
-    for (const name of c.icons) {
-      const id = `${c.id}:${name}`
-
-      if (isAnimatedIcon(c.id, name, isAnimatedCol))
-        buckets.Animated.push(id)
-
-      if (isPixel)
-        buckets.Pixel.push(id)
-
-      if (isColor) {
-        buckets.Color.push(id)
-        continue
-      }
-
-      if (isDuotoneCol) {
-        buckets.Duotone.push(id)
-        continue
-      }
-
-      if (rules && ruleStyleCache) {
-        let bucket = fallbackStyle
-        for (let r = 0; r < rules.length; r++) {
-          const matcher = rules[r][1]
-          if (typeof matcher === 'string'
-            ? name.endsWith(matcher)
-            : matcher.test(name)) {
-            bucket = ruleStyleCache[r]
-            break
-          }
-        }
-        buckets[bucket ?? classifyMonochromeIcon(c.id, name, defaultStyle)].push(id)
-      }
-      else {
-        buckets[classifyMonochromeIcon(c.id, name, defaultStyle)].push(id)
-      }
-    }
-  }
-
+function finalizeVariantBuckets(
+  buckets: Record<AllVariantName, string[]>,
+): Record<string, string[]> {
   const variants: Record<string, string[]> = {}
   for (const name of ALL_VARIANT_ORDER) {
     if (buckets[name].length > 0)
       variants[name] = buckets[name]
   }
   return variants
+}
+
+function collectCollectionVariants(
+  c: CollectionMeta,
+  buckets: Record<AllVariantName, string[]>,
+  icons?: string[],
+  catList?: string[],
+) {
+  const iconNames = c.icons
+  if (!iconNames.length)
+    return
+
+  const prefix = `${c.id}:`
+  const isColor = c.palette === true
+  const isAnimatedCol = Boolean(c.tags?.includes('Contains Animations'))
+  const isPixel = PIXEL_COLLECTIONS.has(c.id)
+  const isDuotoneCol = DUOTONE_COLLECTIONS.has(c.id)
+  const defaultStyle: 'Line' | 'Filled' = FILLED_DEFAULT_COLLECTIONS.has(c.id)
+    ? 'Filled'
+    : 'Line'
+  const resolvedRules = getVariantRules(c)
+  const rules = resolvedRules?.rules
+  const ruleStyleCache = rules
+    ? rules.map(r => classifyRuleVariantName(c.id, r[0], defaultStyle))
+    : undefined
+  const fallbackStyle = resolvedRules
+    ? classifyRuleVariantName(c.id, resolvedRules.fallbackName, defaultStyle)
+    : undefined
+
+  for (let i = 0; i < iconNames.length; i++) {
+    const name = iconNames[i]
+    const id = prefix + name
+    if (icons)
+      icons.push(id)
+    if (catList)
+      catList.push(id)
+
+    if (isAnimatedIcon(c.id, name, isAnimatedCol))
+      buckets.Animated.push(id)
+
+    if (isPixel)
+      buckets.Pixel.push(id)
+
+    if (isColor) {
+      buckets.Color.push(id)
+      continue
+    }
+
+    if (isDuotoneCol) {
+      buckets.Duotone.push(id)
+      continue
+    }
+
+    if (rules && ruleStyleCache) {
+      let bucket = fallbackStyle
+      for (let r = 0; r < rules.length; r++) {
+        const matcher = rules[r][1]
+        if (typeof matcher === 'string'
+          ? name.endsWith(matcher)
+          : matcher.test(name)) {
+          bucket = ruleStyleCache[r]
+          break
+        }
+      }
+      buckets[bucket ?? classifyMonochromeIcon(c.id, name, defaultStyle)].push(id)
+    }
+    else {
+      buckets[classifyMonochromeIcon(c.id, name, defaultStyle)].push(id)
+    }
+  }
+}
+
+/**
+ * Group all icons of the enabled collections by universal visual variation
+ * (`Line`, `Filled`, `Duotone`, `Color`, `Pixel`, `Animated`).
+ */
+export function getAllCollectionVariants(
+  collections: readonly CollectionMeta[],
+): Record<string, string[]> {
+  const buckets = createVariantBuckets()
+  for (const c of collections)
+    collectCollectionVariants(c, buckets)
+  return finalizeVariantBuckets(buckets)
 }
 
 /**
@@ -397,86 +420,15 @@ export function buildAllIconsCollection(
 ): CollectionMeta {
   const icons: string[] = []
   const categories: Record<string, string[]> = {}
-  const buckets: Record<AllVariantName, string[]> = {
-    Line: [],
-    Filled: [],
-    Duotone: [],
-    Color: [],
-    Pixel: [],
-    Animated: [],
-  }
+  const buckets = createVariantBuckets()
 
   for (const c of collections) {
-    const iconNames = c.icons
-    if (!iconNames.length)
+    if (!c.icons.length)
       continue
-
-    const prefix = `${c.id}:`
     const catList = c.category
       ? (categories[c.category] ||= [])
       : undefined
-    const isColor = c.palette === true
-    const isAnimatedCol = Boolean(c.tags?.includes('Contains Animations'))
-    const isPixel = PIXEL_COLLECTIONS.has(c.id)
-    const isDuotoneCol = DUOTONE_COLLECTIONS.has(c.id)
-    const defaultStyle: 'Line' | 'Filled' = FILLED_DEFAULT_COLLECTIONS.has(c.id)
-      ? 'Filled'
-      : 'Line'
-    const resolvedRules = getVariantRules(c)
-    const rules = resolvedRules?.rules
-    const ruleStyleCache = rules
-      ? rules.map(r => classifyRuleVariantName(c.id, r[0], defaultStyle))
-      : undefined
-    const fallbackStyle = resolvedRules
-      ? classifyRuleVariantName(c.id, resolvedRules.fallbackName, defaultStyle)
-      : undefined
-
-    for (let i = 0; i < iconNames.length; i++) {
-      const name = iconNames[i]
-      const id = prefix + name
-      icons.push(id)
-      if (catList)
-        catList.push(id)
-
-      if (isAnimatedIcon(c.id, name, isAnimatedCol))
-        buckets.Animated.push(id)
-
-      if (isPixel)
-        buckets.Pixel.push(id)
-
-      if (isColor) {
-        buckets.Color.push(id)
-        continue
-      }
-
-      if (isDuotoneCol) {
-        buckets.Duotone.push(id)
-        continue
-      }
-
-      if (rules && ruleStyleCache) {
-        let bucket = fallbackStyle
-        for (let r = 0; r < rules.length; r++) {
-          const matcher = rules[r][1]
-          if (typeof matcher === 'string'
-            ? name.endsWith(matcher)
-            : matcher.test(name)) {
-            bucket = ruleStyleCache[r]
-            break
-          }
-        }
-        buckets[bucket ?? classifyMonochromeIcon(c.id, name, defaultStyle)].push(id)
-      }
-      else {
-        buckets[classifyMonochromeIcon(c.id, name, defaultStyle)].push(id)
-      }
-    }
-  }
-
-  const variants: Record<string, string[]> = {}
-  for (const name of ALL_VARIANT_ORDER) {
-    if (buckets[name].length > 0)
-      variants[name] = buckets[name]
+    collectCollectionVariants(c, buckets, icons, catList)
   }
 
   return {
@@ -484,7 +436,7 @@ export function buildAllIconsCollection(
     name: 'All',
     icons,
     categories,
-    variants,
+    variants: finalizeVariantBuckets(buckets),
   }
 }
 
