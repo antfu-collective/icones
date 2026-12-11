@@ -403,7 +403,6 @@ async function loadAll() {
 const hasDetailPlaceholder = computed(() =>
   effectiveDetailMode.value === 'dock'
   && detailDirection.value !== 'bottom'
-  && showIcons.value
   && isWideDesktop.value,
 )
 const isDetailDocked = computed(() =>
