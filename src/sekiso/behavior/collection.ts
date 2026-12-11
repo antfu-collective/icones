@@ -41,13 +41,14 @@ export type CollectionTask = 'cache' | 'iconfont' | 'svgs' | 'json'
 /** The widths the sidebar can take, in px, and the one a double click goes back to. */
 export const DRAWER_WIDTH = {
   min: 200,
+  dockedMin: 340,
   max: 480,
   default: 280,
   step: 16,
 }
 
-function clampWidth(width: number): number {
-  return Math.round(Math.min(DRAWER_WIDTH.max, Math.max(DRAWER_WIDTH.min, width)))
+function clampWidth(width: number, min = DRAWER_WIDTH.min): number {
+  return Math.round(Math.min(DRAWER_WIDTH.max, Math.max(min, width)))
 }
 
 /** Whether the sidebar sits on the left of the page. A theme may put it on the right. */
@@ -120,6 +121,8 @@ export const collection = defineBehavior({
     drawerCollapsed: false,
     /** The width of the sidebar, in px. */
     drawerWidth: DRAWER_WIDTH.default,
+    /** The minimum width of the sidebar, in px. */
+    drawerMinWidth: DRAWER_WIDTH.min,
     /** Which side the collection list sidebar sits on. */
     drawerSide: 'left' as 'left' | 'right',
     /** Whether the icon details panel is currently docked alongside the collection view. */
@@ -203,7 +206,7 @@ export const collection = defineBehavior({
         options().setMode?.('normal')
       },
       setDrawerWidth(width: number): void {
-        options().setDrawerWidth?.(clampWidth(width))
+        options().setDrawerWidth?.(clampWidth(width, store.get().drawerMinWidth))
       },
       setResizing(resizing: boolean): void {
         store.set({ resizing })
@@ -237,7 +240,7 @@ export const collection = defineBehavior({
         'data-tooltip': part.props.label,
         'aria-orientation': 'vertical',
         'aria-valuenow': String(state.drawerWidth),
-        'aria-valuemin': String(DRAWER_WIDTH.min),
+        'aria-valuemin': String(state.drawerMinWidth),
         'aria-valuemax': String(DRAWER_WIDTH.max),
       }),
       on: {
@@ -253,14 +256,14 @@ export const collection = defineBehavior({
           else if (key === shrink)
             api.setDrawerWidth(width - DRAWER_WIDTH.step)
           else if (key === 'Home')
-            api.setDrawerWidth(DRAWER_WIDTH.min)
+            api.setDrawerWidth(state.drawerMinWidth)
           else if (key === 'End')
             api.setDrawerWidth(DRAWER_WIDTH.max)
           else
             return
           event.preventDefault()
         },
-        dblclick: (_event, { api }) => api.setDrawerWidth(DRAWER_WIDTH.default),
+        dblclick: (_event, { api, store }) => api.setDrawerWidth(Math.max(DRAWER_WIDTH.default, store.get().drawerMinWidth)),
         pointerdown: (event, { api, store }) => {
           const pointer = event as PointerEvent
           if (pointer.button !== 0)

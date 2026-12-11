@@ -363,6 +363,24 @@ describe('sidebar width (headless)', () => {
       [322],
     ])
   })
+
+  it('respects a custom drawerMinWidth when side-docked', () => {
+    const setDrawerWidth = vi.fn()
+    const instance = collection({
+      id: 'collection-docked-min',
+      drawerWidth: DRAWER_WIDTH.dockedMin,
+      drawerMinWidth: DRAWER_WIDTH.dockedMin,
+      setDrawerWidth,
+    })
+    instance.api.setDrawerWidth(220)
+    expect(setDrawerWidth).toHaveBeenLastCalledWith(DRAWER_WIDTH.dockedMin)
+
+    const part = instance.part('resizer', { label: 'Resize sidebar' })
+    expect(collection.slots.resizer.attrs?.(instance.get(), part)?.['aria-valuemin']).toBe(String(DRAWER_WIDTH.dockedMin))
+
+    collection.slots.resizer.on?.dblclick?.({} as MouseEvent, part)
+    expect(setDrawerWidth).toHaveBeenLastCalledWith(DRAWER_WIDTH.dockedMin)
+  })
 })
 
 describe('detail behavior (headless)', () => {

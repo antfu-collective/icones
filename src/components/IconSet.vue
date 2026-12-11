@@ -11,7 +11,7 @@ import {
 } from '../data/all-filters'
 import { isLocalMode } from '../env'
 import { IconSetKey } from '../hooks'
-import { collection as collectionPrimitive } from '../sekiso/behavior/collection'
+import { collection as collectionPrimitive, DRAWER_WIDTH } from '../sekiso/behavior/collection'
 import { drawer } from '../sekiso/behavior/drawer'
 import { collectionView } from '../sekiso/views/collection'
 import {
@@ -413,6 +413,10 @@ const isDetailInSidebar = computed(() =>
 const isDetailDocked = computed(() =>
   effectiveDetailMode.value === 'dock' && Boolean(current.value),
 )
+const drawerMinWidth = computed(() => isSideDocked.value
+  ? DRAWER_WIDTH.dockedMin
+  : DRAWER_WIDTH.min)
+const effectiveDrawerWidth = computed(() => Math.max(drawerWidth.value, drawerMinWidth.value))
 
 watch(
   [current, isSideDocked],
@@ -649,7 +653,8 @@ const options = computed(() => ({
   graphEnabled: graphEnabled.value,
   mode: activeMode.value,
   drawerCollapsed: isDrawerCollapsed.value,
-  drawerWidth: drawerWidth.value,
+  drawerWidth: effectiveDrawerWidth.value,
+  drawerMinWidth: drawerMinWidth.value,
   drawerSide: drawerSide.value,
   detailDocked: isDetailDocked.value,
   detailInSidebar: isDetailInSidebar.value,
@@ -832,7 +837,7 @@ const drawerOptions = computed(() => ({
           ref="layoutRef"
           class="flex-auto flex min-h-0 min-w-0 md:of-hidden"
           :class="detailLayoutClass"
-          :style="{ '--drawer-width': `${drawerWidth}px` }"
+          :style="{ '--drawer-width': `${effectiveDrawerWidth}px` }"
         >
           <View :of="collectionView" />
           <IconDetail
