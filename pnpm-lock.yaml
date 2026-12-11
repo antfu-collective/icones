@@ -218,8 +218,8 @@ importers:
         specifier: ^3.0.5
         version: 3.0.5
       sketch-svg-match:
-        specifier: ^0.1.0
-        version: 0.1.0
+        specifier: ^0.1.1
+        version: 0.1.1
       ultrahtml:
         specifier: ^1.7.0
         version: 1.7.0
@@ -4555,8 +4555,8 @@ packages:
     resolution: {integrity: sha512-Xeg0ma58PRiVJnAZKotI4Re8LKcjRIvle3ynYviPguyb7NVYgMqnhCf0zQxxkKj26vxL0ZPsC9cicDyRDeZbwA==}
     engines: {node: '>=20'}
 
-  sketch-svg-match@0.1.0:
-    resolution: {integrity: sha512-nylDwDJECbCdcxm1QaoFooiaUkETQummaOs/v/+lug8cVEhPWau5bQGWdYI0f7fjrefIa3eyWKNwA09jv0+Q9A==}
+  sketch-svg-match@0.1.1:
+    resolution: {integrity: sha512-+h/nqzSs90rCJG0lpgM4vQYsNN8vMHZddC4tntdE0BnzZb5r/EEth6f+b41AH8Ksi6/D2EbxqGWALcx8ocJv0w==}
 
   smart-buffer@4.2.0:
     resolution: {integrity: sha512-94hK0Hh8rPqQl2xXc3HsaBoOXKV20MToPkcXvwbISWLEs+64sBq5kFgn2kJDHb1Pry9yrP0dxrCI9RRci7RXKg==}
@@ -10072,7 +10072,7 @@ snapshots:
 
   sisteransi@2.0.1: {}
 
-  sketch-svg-match@0.1.0: {}
+  sketch-svg-match@0.1.1: {}
 
   smart-buffer@4.2.0: {}
 

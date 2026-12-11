@@ -300,18 +300,25 @@ describe('matchSketchByGroups', () => {
       ]),
     ]
 
-    for (const algorithm of ['hybrid', 'dhash'] as const) {
-      const idx = createIndex(icons, { algorithm })
-      const grouped = matchSketchByGroups(idx, strokes)
-      const direct = match(idx, strokes, { limit: 10 })
+    const hybridIdx = createIndex(icons, { algorithm: 'hybrid' })
+    const hybridGrouped = matchSketchByGroups(hybridIdx, strokes)
+    const hybridDirect = match(hybridIdx, strokes, { limit: 10 })
 
-      // All 180 identical plus icons score >95% and are returned (unlimited)
-      expect(grouped.groupTotals?.['95']).toBe(180)
-      expect(grouped.matches.filter(m => m.score >= 0.95).length).toBe(180)
+    // All 180 identical plus icons score >95% on hybrid and are returned (unlimited)
+    expect(hybridGrouped.groupTotals?.['95']).toBe(180)
+    expect(hybridGrouped.matches.filter(m => m.score >= 0.95).length).toBe(180)
+    expect(hybridGrouped.matches[0].score).toBeCloseTo(hybridDirect[0].score, 5)
 
-      // Top score matches sketch-svg-match's own match() output
-      expect(grouped.matches[0].score).toBeCloseTo(direct[0].score, 5)
-    }
+    const dhashIdx = createIndex(icons, { algorithm: 'dhash' })
+    const dhashGrouped = matchSketchByGroups(dhashIdx, strokes)
+    const dhashDirect = match(dhashIdx, strokes, { limit: 10 })
+
+    // All 180 identical plus icons score in >90% on dhash and are capped to 150
+    expect(dhashDirect[0].score).toBeGreaterThanOrEqual(0.9)
+    expect(dhashDirect[0].score).toBeLessThan(0.95)
+    expect(dhashGrouped.groupTotals?.['90']).toBe(180)
+    expect(dhashGrouped.matches.filter(m => m.score >= 0.9 && m.score < 0.95).length).toBe(150)
+    expect(dhashGrouped.matches[0].score).toBeCloseTo(dhashDirect[0].score, 5)
   })
 
   it('supports filterIds with includeBelowMinScore for combined text + drawing scoring', () => {
