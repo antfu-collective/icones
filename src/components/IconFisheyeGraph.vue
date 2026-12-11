@@ -2,9 +2,14 @@
 import type { SketchIndex } from 'sketch-svg-match'
 import type { Directive } from 'vue'
 import type {
+  GraphTransitionKind,
+  Spring2DState,
+} from '../utils/graph-animation'
+import type {
   GraphCamera,
   GraphViewport,
   IconGraphData,
+  IconGraphEdge,
   IconGraphNode,
   ProjectedEdgeGeometry,
   ProjectedPoint,
@@ -13,6 +18,17 @@ import type {
 } from '../utils/icon-graph'
 import { IconSetKey } from '../hooks'
 import { activeMode, bags, iconSize, sketchAlgorithm } from '../store'
+import {
+  CAMERA_PAN_SPRING,
+  computeAlphaScale,
+  computeAngleStaggerNorm,
+  computeLeaveDriftTarget,
+  computeSpawnPosition,
+  createTransitionTimingPlan,
+  edgePairKey,
+  NODE_MOVE_SPRING,
+  stepSpring2D,
+} from '../utils/graph-animation'
 import {
   buildFisheyeDomeGrid,
   buildIconRelationGraph,
@@ -41,13 +57,31 @@ interface AnimNode {
   y: number
   tx: number
   ty: number
+  /** Spring velocity in world units/sec for smooth eased node motion. */
+  vx: number
+  vy: number
   alpha: number
+  /** Target opacity (`1` for active nodes, `0` for fading-out nodes). */
+  targetAlpha: number
+  /** Timestamp (`performance.now()`) before which position holds steady. */
+  moveAt: number
+  /** Timestamp (`performance.now()`) before which alpha holds steady. */
+  alphaAt: number
+  /** True while this node is fading out after leaving the active graph. */
+  leaving: boolean
   /** Smoothed screen-space overlap separation offset so nodes glide instead of jumping. */
   sepX: number
   sepY: number
   fullId: string
   visualRatio: number
   wasHidden: boolean
+}
+
+interface AnimEdge {
+  alpha: number
+  targetAlpha: number
+  alphaAt: number
+  leaving: boolean
 }
 
 interface NodeFrameLayout {
@@ -70,6 +104,8 @@ const ZOOM_MAX = 1.85
 const SOFT_ACTIVE_NODES = 185
 const PRUNE_TRIGGER_NODES = 240
 const MAX_ACTIVE_NODES = 220
+const MAX_LEAVING_NODES = 90
+const MAX_LEAVING_EDGES = 120
 const EXPAND_SETTLE_MS = 160
 const SEARCH_REBUILD_DEBOUNCE_MS = 80
 const MAX_SEP_SETTLE_FRAMES = 42
@@ -119,6 +155,7 @@ const topInset = ref(0)
 
 // Non-reactive animation state & pooled buffers driven inside rAF for 60fps smooth transforms
 const animNodes = new Map<string, AnimNode>()
+const edgeAnims = new Map<string, AnimEdge>()
 const nodeElMap = new Map<string, HTMLElement>()
 const edgePathMap = new Map<string, SVGPathElement>()
 const edgeArrowMap = new Map<string, SVGPathElement>()
@@ -133,6 +170,11 @@ const pooledEdgeGeom: ProjectedEdgeGeometry = {
   visible: true,
 }
 
+const leavingNodes = shallowRef<IconGraphNode[]>([])
+const leavingEdges = shallowRef<IconGraphEdge[]>([])
+const leavingNodeIds = new Set<string>()
+const leavingEdgeIds = new Set<string>()
+
 let lastDomeKey = ''
 let geometrySettled = false
 let lastFrameTime = 0
@@ -140,6 +182,13 @@ let sepSettleFrames = 0
 
 const camera: GraphCamera = { x: 0, y: 0, zoom: 1 }
 const targetCamera: GraphCamera = { x: 0, y: 0, zoom: 1 }
+const cameraSpring: Spring2DState = { x: 0, y: 0, vx: 0, vy: 0 }
+let cameraPanMode: 'lerp' | 'spring' = 'lerp'
+let domeOriginX = 0
+let domeOriginY = 0
+let domeResetAt = 0
+let lastGraphChangeKind: GraphTransitionKind = 'update'
+let lastSyncedNamespace = ''
 let currentDistortion = DEFAULT_DISTORTION
 let velX = 0
 let velY = 0
@@ -264,6 +313,19 @@ function computeBaseGraphData(): IconGraphData {
 
 const baseGraph = shallowRef<IconGraphData>(computeBaseGraphData())
 const graph = shallowRef<IconGraphData>(baseGraph.value)
+const leavingNodeIdSet = computed(() => new Set(leavingNodes.value.map(n => n.id)))
+const renderNodes = computed<IconGraphNode[]>(() => leavingNodes.value.length
+  ? [
+      ...leavingNodes.value,
+      ...graph.value.nodes,
+    ]
+  : graph.value.nodes)
+const renderEdges = computed<IconGraphEdge[]>(() => leavingEdges.value.length
+  ? [
+      ...leavingEdges.value,
+      ...graph.value.edges,
+    ]
+  : graph.value.edges)
 const isGraphOverview = computed(() => Boolean(graph.value.isOverview))
 const hasMultiCenter = computed(() => graph.value.rootIds.length > 1)
 
@@ -473,11 +535,30 @@ function clampCamera(cam: GraphCamera) {
   cam.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, cam.zoom))
 }
 
-function recenterCamera(resetZoom = false) {
+function stopCameraSpring() {
+  cameraPanMode = 'lerp'
+  cameraSpring.x = camera.x
+  cameraSpring.y = camera.y
+  cameraSpring.vx = 0
+  cameraSpring.vy = 0
+}
+
+function startCameraSpringTo(tx: number, ty: number) {
+  if (cameraPanMode !== 'spring') {
+    cameraSpring.vx = velX * 62.5
+    cameraSpring.vy = velY * 62.5
+  }
   velX = 0
   velY = 0
-  targetCamera.x = 0
-  targetCamera.y = 0
+  targetCamera.x = tx
+  targetCamera.y = ty
+  cameraSpring.x = camera.x
+  cameraSpring.y = camera.y
+  cameraPanMode = 'spring'
+}
+
+function recenterCamera(resetZoom = false) {
+  startCameraSpringTo(0, 0)
   if (resetZoom) {
     targetCamera.zoom = 1
     zoomPercent.value = 100
@@ -500,10 +581,13 @@ function navigateToNode(nodeId: string, pushHistory = true) {
     return
   const fullId = toFullId(nodeId)
   hoveredId.value = null
+  cancelScheduledExpand()
   if (pushHistory)
     recordHistory(nodeId)
   selectIcon(fullId)
-  recenterCamera(false)
+  // If this node is already the single focused root (e.g. after dragging away), smoothly pan back to it
+  if (graph.value.rootId === nodeId && !graph.value.isOverview && graph.value.rootIds.length === 1)
+    recenterCamera(false)
 }
 
 function goBackHistory() {
@@ -665,13 +749,37 @@ function lensViewportOffsetY(): number {
   return topInset.value * 0.42
 }
 
-function renderFrame(now = performance.now()): boolean {
+function clearFinishedLeaving() {
+  if (!leavingNodes.value.length && !leavingEdges.value.length)
+    return
+  for (const id of leavingNodeIds) {
+    const anim = animNodes.get(id)
+    if (anim?.leaving)
+      animNodes.delete(id)
+  }
+  for (const id of leavingEdgeIds) {
+    const anim = edgeAnims.get(id)
+    if (anim?.leaving)
+      edgeAnims.delete(id)
+  }
+  leavingNodeIds.clear()
+  leavingEdgeIds.clear()
+  leavingNodes.value = []
+  leavingEdges.value = []
+  void nextTick(() => {
+    syncDomElementMaps()
+  })
+}
+
+function renderFrame(now = performance.now(), freezeStep = false): boolean {
   const vp = effectiveViewport()
   const offsetY = lensViewportOffsetY()
   const reduced = prefersReducedMotion.value === 'reduce'
-  const dt = lastFrameTime > 0
-    ? Math.min(48, Math.max(4, now - lastFrameTime))
-    : 16
+  const dt = freezeStep
+    ? 0
+    : lastFrameTime > 0
+      ? Math.min(48, Math.max(4, now - lastFrameTime))
+      : 16
   lastFrameTime = now
 
   // Frame-rate-independent critically smooth exponential factors
@@ -684,66 +792,177 @@ function renderFrame(now = performance.now()): boolean {
   const sepLerp = reduced
     ? 1
     : (1 - Math.exp(-dt / 60))
-  const alphaLerp = reduced
+  const enterAlphaLerp = reduced
     ? 1
-    : (1 - Math.exp(-dt / 120))
+    : (1 - Math.exp(-dt / 105))
+  const leaveAlphaLerp = reduced
+    ? 1
+    : (1 - Math.exp(-dt / 82))
+  const domeLerp = reduced
+    ? 1
+    : (1 - Math.exp(-dt / 170))
   const inertiaDecay = 0.89 ** (dt / 16)
 
   let moving = false
 
-  // Apply inertia when released from drag
-  if (!isDragging.value && (Math.abs(velX) > 0.05 || Math.abs(velY) > 0.05)) {
-    targetCamera.x += velX * (dt / 16)
-    targetCamera.y += velY * (dt / 16)
-    clampCamera(targetCamera)
-    velX *= inertiaDecay
-    velY *= inertiaDecay
-    if (Math.abs(velX) <= 0.05)
-      velX = 0
-    if (Math.abs(velY) <= 0.05)
-      velY = 0
-    moving = true
-  }
-
-  // Smooth camera & distortion interpolation
-  const camDx = targetCamera.x - camera.x
-  const camDy = targetCamera.y - camera.y
-  const camDz = targetCamera.zoom - camera.zoom
-  const distDelta = distortion.value - currentDistortion
-
-  if (Math.abs(camDx) > 0.06 || Math.abs(camDy) > 0.06 || Math.abs(camDz) > 0.0008 || Math.abs(distDelta) > 0.002) {
-    camera.x += camDx * camLerp
-    camera.y += camDy * camLerp
-    camera.zoom += camDz * camLerp
-    currentDistortion += distDelta * nodeLerp
-    moving = true
-  }
-  else {
+  // Camera & distortion interpolation (inertial spring for node focus / recenter, responsive lerp for drag / wheel)
+  if (reduced) {
     camera.x = targetCamera.x
     camera.y = targetCamera.y
     camera.zoom = targetCamera.zoom
     currentDistortion = distortion.value
+    domeOriginX = 0
+    domeOriginY = 0
+    velX = 0
+    velY = 0
+    stopCameraSpring()
+  }
+  else if (cameraPanMode === 'spring' && !isDragging.value) {
+    cameraSpring.x = camera.x
+    cameraSpring.y = camera.y
+    const springMoving = stepSpring2D(cameraSpring, targetCamera.x, targetCamera.y, dt, CAMERA_PAN_SPRING)
+    camera.x = cameraSpring.x
+    camera.y = cameraSpring.y
+    if (springMoving)
+      moving = true
+    else
+      cameraPanMode = 'lerp'
+
+    const camDz = targetCamera.zoom - camera.zoom
+    const distDelta = distortion.value - currentDistortion
+    if (Math.abs(camDz) > 0.0008 || Math.abs(distDelta) > 0.002) {
+      camera.zoom += camDz * camLerp
+      currentDistortion += distDelta * nodeLerp
+      moving = true
+    }
+    else {
+      camera.zoom = targetCamera.zoom
+      currentDistortion = distortion.value
+    }
+  }
+  else {
+    // Apply inertia when released from drag
+    if (!isDragging.value && (Math.abs(velX) > 0.05 || Math.abs(velY) > 0.05)) {
+      targetCamera.x += velX * (dt / 16)
+      targetCamera.y += velY * (dt / 16)
+      clampCamera(targetCamera)
+      velX *= inertiaDecay
+      velY *= inertiaDecay
+      if (Math.abs(velX) <= 0.05)
+        velX = 0
+      if (Math.abs(velY) <= 0.05)
+        velY = 0
+      moving = true
+    }
+
+    const camDx = targetCamera.x - camera.x
+    const camDy = targetCamera.y - camera.y
+    const camDz = targetCamera.zoom - camera.zoom
+    const distDelta = distortion.value - currentDistortion
+
+    if (Math.abs(camDx) > 0.06 || Math.abs(camDy) > 0.06 || Math.abs(camDz) > 0.0008 || Math.abs(distDelta) > 0.002) {
+      camera.x += camDx * camLerp
+      camera.y += camDy * camLerp
+      camera.zoom += camDz * camLerp
+      currentDistortion += distDelta * nodeLerp
+      moving = true
+    }
+    else {
+      camera.x = targetCamera.x
+      camera.y = targetCamera.y
+      camera.zoom = targetCamera.zoom
+      currentDistortion = distortion.value
+    }
   }
 
-  // Smooth node position & fade-in springs
-  for (const node of graph.value.nodes) {
-    const anim = animNodes.get(node.id)
-    if (!anim)
+  // Keep dome grid anchored during initial camera pan, then glide smoothly onto the new center
+  if (!reduced && (Math.abs(domeOriginX) > 0.08 || Math.abs(domeOriginY) > 0.08)) {
+    if (now >= domeResetAt) {
+      domeOriginX *= (1 - domeLerp)
+      domeOriginY *= (1 - domeLerp)
+      if (Math.abs(domeOriginX) <= 0.08)
+        domeOriginX = 0
+      if (Math.abs(domeOriginY) <= 0.08)
+        domeOriginY = 0
+    }
+    moving = true
+  }
+
+  // Smooth delayed node position springs & fade-in / fade-out transitions
+  let anyLeavingActive = false
+  for (const anim of animNodes.values()) {
+    if (reduced) {
+      anim.x = anim.tx
+      anim.y = anim.ty
+      anim.vx = 0
+      anim.vy = 0
+      anim.alpha = anim.targetAlpha
       continue
+    }
+
     const dx = anim.tx - anim.x
     const dy = anim.ty - anim.y
-    const da = 1 - anim.alpha
-    if (Math.abs(dx) > 0.06 || Math.abs(dy) > 0.06 || Math.abs(da) > 0.008) {
-      anim.x += dx * nodeLerp
-      anim.y += dy * nodeLerp
-      anim.alpha += da * alphaLerp
-      moving = true
+    if (Math.abs(dx) > 0.08 || Math.abs(dy) > 0.08 || Math.abs(anim.vx) > 0.4 || Math.abs(anim.vy) > 0.4) {
+      if (now >= anim.moveAt) {
+        if (stepSpring2D(anim, anim.tx, anim.ty, dt, NODE_MOVE_SPRING))
+          moving = true
+      }
+      else {
+        moving = true
+      }
     }
     else {
       anim.x = anim.tx
       anim.y = anim.ty
-      anim.alpha = 1
+      anim.vx = 0
+      anim.vy = 0
     }
+
+    const da = anim.targetAlpha - anim.alpha
+    if (Math.abs(da) > 0.012) {
+      if (now >= anim.alphaAt) {
+        anim.alpha += da * (anim.leaving ? leaveAlphaLerp : enterAlphaLerp)
+        if (Math.abs(anim.targetAlpha - anim.alpha) <= 0.012)
+          anim.alpha = anim.targetAlpha
+        else
+          moving = true
+      }
+      else {
+        moving = true
+      }
+    }
+    else {
+      anim.alpha = anim.targetAlpha
+    }
+
+    if (anim.leaving && (anim.alpha > 0.012 || now < anim.alphaAt))
+      anyLeavingActive = true
+  }
+
+  // Smooth delayed edge fade-in / fade-out transitions
+  for (const edgeAnim of edgeAnims.values()) {
+    if (reduced) {
+      edgeAnim.alpha = edgeAnim.targetAlpha
+      continue
+    }
+    const da = edgeAnim.targetAlpha - edgeAnim.alpha
+    if (Math.abs(da) > 0.012) {
+      if (now >= edgeAnim.alphaAt) {
+        edgeAnim.alpha += da * (edgeAnim.leaving ? leaveAlphaLerp : enterAlphaLerp)
+        if (Math.abs(edgeAnim.targetAlpha - edgeAnim.alpha) <= 0.012)
+          edgeAnim.alpha = edgeAnim.targetAlpha
+        else
+          moving = true
+      }
+      else {
+        moving = true
+      }
+    }
+    else {
+      edgeAnim.alpha = edgeAnim.targetAlpha
+    }
+    if (edgeAnim.leaving && (edgeAnim.alpha > 0.012 || now < edgeAnim.alphaAt))
+      anyLeavingActive = true
   }
 
   // Shift projected screen coordinates slightly downward to balance the floating top bar
@@ -752,11 +971,17 @@ function renderFrame(now = performance.now()): boolean {
     height: Math.max(260, vp.height - topInset.value * 0.35),
   }
 
-  // Only rebuild dome backdrop paths when camera, distortion, or viewport changed
-  const domeKey = `${Math.round(camera.x)}:${Math.round(camera.y)}:${Math.round(camera.zoom * 200)}:${Math.round(currentDistortion * 100)}:${projectionViewport.width}:${projectionViewport.height}`
+  // Only rebuild dome backdrop paths when camera, dome origin, distortion, or viewport changed
+  const domeCamX = camera.x - domeOriginX
+  const domeCamY = camera.y - domeOriginY
+  const domeKey = `${Math.round(domeCamX)}:${Math.round(domeCamY)}:${Math.round(camera.zoom * 200)}:${Math.round(currentDistortion * 100)}:${projectionViewport.width}:${projectionViewport.height}`
   if (domeKey !== lastDomeKey) {
     lastDomeKey = domeKey
-    const dome = buildFisheyeDomeGrid(camera, projectionViewport, currentDistortion)
+    const dome = buildFisheyeDomeGrid(
+      { x: domeCamX, y: domeCamY, zoom: camera.zoom },
+      projectionViewport,
+      currentDistortion,
+    )
     if (domeRingsRef.value) {
       const children = domeRingsRef.value.children
       for (let i = 0; i < dome.rings.length && i < children.length; i++)
@@ -778,7 +1003,7 @@ function renderFrame(now = performance.now()): boolean {
   pooledLayouts.clear()
   pooledBoxes.length = 0
   const iconPx = baseIconPx.value
-  const nodes = graph.value.nodes
+  const nodes = renderNodes.value
   const primaryRootId = graph.value.rootId
 
   for (let i = 0; i < nodes.length; i++) {
@@ -787,6 +1012,15 @@ function renderFrame(now = performance.now()): boolean {
     const anim = animNodes.get(node.id)
     if (!el || !anim)
       continue
+
+    if (anim.alpha <= 0.012) {
+      if (!anim.wasHidden) {
+        anim.wasHidden = true
+        el.style.opacity = '0'
+        el.style.pointerEvents = 'none'
+      }
+      continue
+    }
 
     const proj = projectFisheye(anim.x, anim.y, camera, projectionViewport, currentDistortion)
     const rawX = proj.x
@@ -802,7 +1036,10 @@ function renderFrame(now = performance.now()): boolean {
     }
     anim.wasHidden = false
 
-    const finalScale = Math.max(0.45, Math.min(1.45, proj.scale))
+    const motionScale = reduced
+      ? 1
+      : computeAlphaScale(anim.alpha, anim.leaving)
+    const finalScale = Math.max(0.42, Math.min(1.45, proj.scale)) * motionScale
 
     const glyphH = iconPx * depthSizeRatio(node.depth)
     const padX = node.depth === 0
@@ -820,13 +1057,18 @@ function renderFrame(now = performance.now()): boolean {
 
     const box: ScreenNodeBox = {
       id: node.id,
-      x: rawX,
-      y: rawY,
+      x: anim.leaving
+        ? rawX + anim.sepX
+        : rawX,
+      y: anim.leaving
+        ? rawY + anim.sepY
+        : rawY,
       halfW,
       halfH,
-      pinned: node.depth === 0,
+      pinned: node.depth === 0 && !anim.leaving,
     }
-    pooledBoxes.push(box)
+    if (!anim.leaving)
+      pooledBoxes.push(box)
     pooledLayouts.set(node.id, {
       node,
       el,
@@ -840,7 +1082,7 @@ function renderFrame(now = performance.now()): boolean {
     })
   }
 
-  // 2. Enforce clean minimal spacing between rendered icons in O(N) via spatial hash grid
+  // 2. Enforce clean minimal spacing between active rendered icons in O(N) via spatial hash grid
   resolveScreenOverlaps(pooledBoxes, SCREEN_NODE_GAP_PX, 4)
 
   // Smoothly damp screen-space separation offsets so nodes glide past each other without popping
@@ -853,21 +1095,23 @@ function renderFrame(now = performance.now()): boolean {
 
   for (const layout of pooledLayouts.values()) {
     const { anim, box, rawX, rawY } = layout
-    const targetSepX = box.x - rawX
-    const targetSepY = box.y - rawY
-    const dSepX = targetSepX - anim.sepX
-    const dSepY = targetSepY - anim.sepY
-    if (!forceSnapSep && (Math.abs(dSepX) > 0.15 || Math.abs(dSepY) > 0.15)) {
-      anim.sepX += dSepX * sepLerp
-      anim.sepY += dSepY * sepLerp
-      sepMoving = true
+    if (!anim.leaving) {
+      const targetSepX = box.x - rawX
+      const targetSepY = box.y - rawY
+      const dSepX = targetSepX - anim.sepX
+      const dSepY = targetSepY - anim.sepY
+      if (!forceSnapSep && (Math.abs(dSepX) > 0.15 || Math.abs(dSepY) > 0.15)) {
+        anim.sepX += dSepX * sepLerp
+        anim.sepY += dSepY * sepLerp
+        sepMoving = true
+      }
+      else {
+        anim.sepX = targetSepX
+        anim.sepY = targetSepY
+      }
+      box.x = rawX + anim.sepX
+      box.y = rawY + anim.sepY
     }
-    else {
-      anim.sepX = targetSepX
-      anim.sepY = targetSepY
-    }
-    box.x = rawX + anim.sepX
-    box.y = rawY + anim.sepY
     layout.edgeFade = computeViewportEdgeFade(
       box.x,
       box.y,
@@ -880,7 +1124,7 @@ function renderFrame(now = performance.now()): boolean {
     moving = true
 
   // 3. Draw subtle geodesic curved edges (sibling / cross-branch links stay hidden unless hovered)
-  const edges = graph.value.edges
+  const edges = renderEdges.value
   for (let i = 0; i < edges.length; i++) {
     const edge = edges[i]
     const pathEl = edgePathMap.get(edge.id)
@@ -890,9 +1134,16 @@ function renderFrame(now = performance.now()): boolean {
     if (!pathEl || !sAnim || !tAnim)
       continue
 
+    const edgeAnim = edgeAnims.get(edge.id)
+    const edgeFadeMul = edgeAnim
+      ? edgeAnim.alpha
+      : 1
+    const animAlpha = (sAnim.alpha < tAnim.alpha
+      ? sAnim.alpha
+      : tAnim.alpha) * edgeFadeMul
     const sLayout = pooledLayouts.get(edge.source)
     const tLayout = pooledLayouts.get(edge.target)
-    if (!sLayout && !tLayout) {
+    if ((!sLayout && !tLayout) || animAlpha <= 0.012) {
       pathEl.style.opacity = '0'
       if (arrowEl)
         arrowEl.style.opacity = '0'
@@ -949,11 +1200,9 @@ function renderFrame(now = performance.now()): boolean {
     const projOpacity = sProj.opacity < tProj.opacity
       ? sProj.opacity
       : tProj.opacity
-    const animAlpha = sAnim.alpha < tAnim.alpha
-      ? sAnim.alpha
-      : tAnim.alpha
 
-    const isHighlighted = Boolean(activeHover && (edge.source === activeHover || edge.target === activeHover))
+    const isLeavingEdge = Boolean(edgeAnim?.leaving)
+    const isHighlighted = !isLeavingEdge && Boolean(activeHover && (edge.source === activeHover || edge.target === activeHover))
     let edgeAlpha: number
     if (edge.isCrossLink) {
       edgeAlpha = isHighlighted
@@ -968,7 +1217,7 @@ function renderFrame(now = performance.now()): boolean {
           : edge.depth === 3
             ? 0.08
             : 0.05
-      edgeAlpha = activeHover
+      edgeAlpha = activeHover && !isLeavingEdge
         ? (isHighlighted
             ? Math.min(0.72, projOpacity * edgeFade * animAlpha * 0.68)
             : Math.min(0.08, projOpacity * edgeFade * animAlpha * baseOpacity * 0.22))
@@ -980,7 +1229,7 @@ function renderFrame(now = performance.now()): boolean {
     pathEl.toggleAttribute('data-highlighted', isHighlighted)
 
     if (arrowEl) {
-      if (edge.isCrossLink || !isHighlighted || edgeAlpha < 0.04) {
+      if (isLeavingEdge || edge.isCrossLink || !isHighlighted || edgeAlpha < 0.04) {
         arrowEl.style.opacity = '0'
       }
       else {
@@ -998,12 +1247,12 @@ function renderFrame(now = performance.now()): boolean {
   const dimRelated = hasActiveQuery.value && !graphSearchOnly.value
   for (const layout of pooledLayouts.values()) {
     const { node, el, anim, proj, finalScale, box, edgeFade } = layout
-    const isHover = activeHover === node.id
-    const isConnected = Boolean(activeHover && hoveredNeighbors?.has(node.id))
-    const relatedDim = dimRelated && !node.isSearchMatch && node.depth > 0 && !isHover && !isConnected
+    const isHover = !anim.leaving && activeHover === node.id
+    const isConnected = !anim.leaving && Boolean(activeHover && hoveredNeighbors?.has(node.id))
+    const relatedDim = !anim.leaving && dimRelated && !node.isSearchMatch && node.depth > 0 && !isHover && !isConnected
       ? 0.72
       : 1
-    const dimFactor = activeHover && !isHover && !isConnected
+    const dimFactor = !anim.leaving && activeHover && !isHover && !isConnected
       ? 0.34
       : relatedDim
     const finalOpacity = Math.min(1, proj.opacity * edgeFade * anim.alpha * dimFactor)
@@ -1014,13 +1263,16 @@ function renderFrame(now = performance.now()): boolean {
     const tiltY = isHover
       ? proj.tiltY * 0.15
       : proj.tiltY
-    const zIndex = isHover
+    const baseZIndex = isHover
       ? 500
-      : node.depth === 0
+      : node.depth === 0 && !anim.leaving
         ? (node.id === primaryRootId
             ? 310
             : 295)
         : Math.max(10, Math.round(200 - proj.radialDist * 120 - node.depth * 14))
+    const zIndex = anim.leaving
+      ? Math.max(2, baseZIndex - 40)
+      : baseZIndex
 
     const hasTilt = Math.abs(tiltX) > 0.35 || Math.abs(tiltY) > 0.35
     el.style.transform = hasTilt
@@ -1028,14 +1280,19 @@ function renderFrame(now = performance.now()): boolean {
       : `translate3d(${box.x.toFixed(2)}px,${box.y.toFixed(2)}px,0) translate(-50%,-50%) scale(${finalScale.toFixed(3)})`
     el.style.opacity = finalOpacity.toFixed(2)
     el.style.zIndex = String(zIndex)
-    el.style.pointerEvents = finalOpacity > 0.12
+    el.style.pointerEvents = (!anim.leaving && finalOpacity > 0.12)
       ? 'auto'
       : 'none'
     el.toggleAttribute('data-connected', isConnected)
     el.toggleAttribute('data-hovered', isHover)
   }
 
+  // Unmount leaving nodes & edges in one clean batch once all exit fades complete
+  if (!anyLeavingActive && (leavingNodes.value.length > 0 || leavingEdges.value.length > 0))
+    clearFinishedLeaving()
+
   geometrySettled = !moving
+  stageRef.value?.classList.toggle('is-settled', geometrySettled)
   return moving
 }
 
@@ -1274,6 +1531,7 @@ function maybeExpandVisibleEdges() {
   }
 
   if (changed) {
+    lastGraphChangeKind = 'expand'
     graph.value = workingGraph
     scheduleFrame()
   }
@@ -1291,41 +1549,186 @@ function tick(now: number) {
   }
 }
 
-function scheduleFrame() {
+function scheduleFrame(preserveLastFrame = false) {
   geometrySettled = false
+  stageRef.value?.classList.remove('is-settled')
   if (rafId === undefined) {
-    lastFrameTime = 0
+    if (!preserveLastFrame)
+      lastFrameTime = 0
     rafId = requestAnimationFrame(tick)
   }
 }
 
-// --- Sync graph changes into spring targets ---
+// --- Sync graph changes into choreographed camera pan & node/edge transitions ---
 watch(graph, (nextGraph, prevGraph) => {
-  const rootChanged = Boolean(prevGraph && prevGraph.rootId && nextGraph.rootId && prevGraph.rootId !== nextGraph.rootId)
+  const now = performance.now()
+  const reduced = prefersReducedMotion.value === 'reduce'
+  const ns = namespace.value
+  const collectionChanged = lastSyncedNamespace !== '' && lastSyncedNamespace !== ns
+  lastSyncedNamespace = ns
 
-  // Re-express existing animated coordinates in the new origin-centered frame (0px jump on focus switch)
-  const prevPositions = new Map<string, { x: number, y: number }>()
-  if (rootChanged && (Math.abs(camera.x) > 0.5 || Math.abs(camera.y) > 0.5)) {
-    for (const [id, anim] of animNodes) {
-      anim.x -= camera.x
-      anim.y -= camera.y
-      prevPositions.set(id, { x: anim.x, y: anim.y })
-    }
+  if (collectionChanged) {
+    animNodes.clear()
+    edgeAnims.clear()
+    leavingNodeIds.clear()
+    leavingEdgeIds.clear()
+    leavingNodes.value = []
+    leavingEdges.value = []
+    domeOriginX = 0
+    domeOriginY = 0
+    domeResetAt = now
+    stopCameraSpring()
     camera.x = 0
     camera.y = 0
     targetCamera.x = 0
     targetCamera.y = 0
-    velX = 0
-    velY = 0
-  }
-  else {
-    for (const [id, anim] of animNodes)
-      prevPositions.set(id, { x: anim.x, y: anim.y })
   }
 
-  const nextIds = new Set(nextGraph.nodes.map(n => n.id))
+  const changeHint = lastGraphChangeKind
+  lastGraphChangeKind = 'update'
+
+  const isSingleFocusedNext = Boolean(nextGraph.rootId && !nextGraph.isOverview && nextGraph.rootIds.length === 1)
+  const wasSingleFocusedPrev = Boolean(prevGraph && prevGraph.rootId && !prevGraph.isOverview && prevGraph.rootIds.length === 1)
+
+  const isFocusTransition = Boolean(
+    prevGraph
+    && !collectionChanged
+    && changeHint !== 'expand'
+    && isSingleFocusedNext
+    && (
+      nextGraph.rootId !== prevGraph.rootId
+      || !wasSingleFocusedPrev
+    ),
+  )
+
+  const isUnfocusTransition = Boolean(
+    prevGraph
+    && !collectionChanged
+    && changeHint !== 'expand'
+    && wasSingleFocusedPrev
+    && !isSingleFocusedNext,
+  )
+
+  const transitionKind: GraphTransitionKind = changeHint === 'expand'
+    ? 'expand'
+    : isFocusTransition
+      ? 'focus'
+      : isUnfocusTransition
+        ? 'unfocus'
+        : 'update'
+
+  let panDist = 0
+  if (isFocusTransition) {
+    cancelScheduledExpand()
+    const focalAnim = animNodes.get(nextGraph.rootId)
+    if (focalAnim && !reduced) {
+      // Shift world coordinates so the clicked node becomes origin (0, 0) with 0px jump,
+      // then smoothly pan the camera with inertia from (-shiftX, -shiftY) to (0, 0)
+      const shiftX = focalAnim.x
+      const shiftY = focalAnim.y
+      if (Math.abs(shiftX) > 0.01 || Math.abs(shiftY) > 0.01) {
+        for (const anim of animNodes.values()) {
+          anim.x -= shiftX
+          anim.y -= shiftY
+          anim.tx -= shiftX
+          anim.ty -= shiftY
+        }
+        camera.x -= shiftX
+        camera.y -= shiftY
+        domeOriginX -= shiftX
+        domeOriginY -= shiftY
+      }
+      panDist = Math.hypot(camera.x, camera.y)
+      startCameraSpringTo(0, 0)
+    }
+    else {
+      panDist = Math.hypot(camera.x, camera.y)
+      if (reduced) {
+        stopCameraSpring()
+        camera.x = 0
+        camera.y = 0
+        targetCamera.x = 0
+        targetCamera.y = 0
+        domeOriginX = 0
+        domeOriginY = 0
+      }
+      else {
+        startCameraSpringTo(0, 0)
+      }
+    }
+  }
+  else if (isUnfocusTransition) {
+    cancelScheduledExpand()
+    panDist = Math.hypot(camera.x, camera.y)
+    if (reduced) {
+      stopCameraSpring()
+      camera.x = 0
+      camera.y = 0
+      targetCamera.x = 0
+      targetCamera.y = 0
+      domeOriginX = 0
+      domeOriginY = 0
+    }
+    else {
+      startCameraSpringTo(0, 0)
+    }
+  }
+
+  const plan = createTransitionTimingPlan(transitionKind, now, panDist, reduced)
+  domeResetAt = plan.domeResetAt
+
+  const nextNodeMap = new Map<string, IconGraphNode>()
+  for (let i = 0; i < nextGraph.nodes.length; i++)
+    nextNodeMap.set(nextGraph.nodes[i].id, nextGraph.nodes[i])
+
+  // Preserve visible removed nodes briefly so they fade out smoothly instead of popping away
+  const nextLeavingNodes: IconGraphNode[] = []
+  const nextLeavingIds = new Set<string>()
+  const keepLeaving = !reduced && !collectionChanged && transitionKind !== 'expand' && Boolean(prevGraph)
+
+  if (keepLeaving && prevGraph) {
+    for (let i = 0; i < leavingNodes.value.length && nextLeavingNodes.length < MAX_LEAVING_NODES; i++) {
+      const oldNode = leavingNodes.value[i]
+      if (nextNodeMap.has(oldNode.id) || nextLeavingIds.has(oldNode.id))
+        continue
+      const anim = animNodes.get(oldNode.id)
+      if (!anim || anim.alpha <= 0.03)
+        continue
+      nextLeavingIds.add(oldNode.id)
+      nextLeavingNodes.push(oldNode)
+    }
+    let leaveIdx = 0
+    for (let i = 0; i < prevGraph.nodes.length && nextLeavingNodes.length < MAX_LEAVING_NODES; i++) {
+      const oldNode = prevGraph.nodes[i]
+      if (nextNodeMap.has(oldNode.id) || nextLeavingIds.has(oldNode.id))
+        continue
+      const anim = animNodes.get(oldNode.id)
+      const layout = pooledLayouts.get(oldNode.id)
+      if (!anim || !layout || anim.alpha <= 0.04)
+        continue
+      const radialNorm = Math.min(1, layout.proj.radialDist)
+      const delay = plan.leaveDelay(leaveIdx++, radialNorm)
+      const drift = computeLeaveDriftTarget(anim.x, anim.y, 22)
+      anim.leaving = true
+      anim.targetAlpha = 0
+      anim.alphaAt = now + delay
+      anim.moveAt = now + delay
+      anim.tx = drift.x
+      anim.ty = drift.y
+      anim.vx = 0
+      anim.vy = 0
+      nextLeavingIds.add(oldNode.id)
+      nextLeavingNodes.push(oldNode)
+    }
+  }
+
+  leavingNodeIds.clear()
+  for (const id of nextLeavingIds)
+    leavingNodeIds.add(id)
+  leavingNodes.value = nextLeavingNodes
+
   for (const id of Array.from(animNodes.keys())) {
-    if (!nextIds.has(id))
+    if (!nextNodeMap.has(id) && !leavingNodeIds.has(id))
       animNodes.delete(id)
   }
 
@@ -1335,36 +1738,174 @@ watch(graph, (nextGraph, prevGraph) => {
     const node = nextGraph.nodes[i]
     const fullId = toFullId(node.id)
     const existing = animNodes.get(node.id)
+    const isFocalRoot = isSingleFocusedNext && node.id === nextGraph.rootId
+
     if (existing) {
+      const wasLeaving = existing.leaving
+      existing.leaving = false
+      existing.targetAlpha = 1
       existing.tx = node.worldX
       existing.ty = node.worldY
+      if (isFocalRoot) {
+        existing.moveAt = now
+        existing.alphaAt = now
+        if (reduced || transitionKind === 'focus') {
+          existing.alpha = 1
+          existing.vx = 0
+          existing.vy = 0
+        }
+      }
+      else {
+        const angleNorm = computeAngleStaggerNorm(node.worldX, node.worldY)
+        const delay = plan.moveDelay(node.depth, angleNorm)
+        existing.moveAt = now + delay
+        existing.alphaAt = wasLeaving
+          ? now + Math.min(delay, 60)
+          : now
+        if (delay > 0) {
+          existing.vx = 0
+          existing.vy = 0
+        }
+        if (reduced) {
+          existing.x = node.worldX
+          existing.y = node.worldY
+          existing.vx = 0
+          existing.vy = 0
+          existing.alpha = 1
+        }
+      }
     }
     else {
       batchIds.push(fullId)
-      const parentPos = node.parentId
-        ? (prevPositions.get(node.parentId) ?? animNodes.get(node.parentId))
+      const parentNode = node.parentId
+        ? nextNodeMap.get(node.parentId) ?? null
         : null
-      const spawnX = parentPos
-        ? parentPos.x
-        : node.worldX * 0.65
-      const spawnY = parentPos
-        ? parentPos.y
-        : node.worldY * 0.65
+      const spawn = reduced
+        ? { x: node.worldX, y: node.worldY }
+        : computeSpawnPosition(
+            node.worldX,
+            node.worldY,
+            parentNode ? parentNode.worldX : null,
+            parentNode ? parentNode.worldY : null,
+          )
+      const angleNorm = computeAngleStaggerNorm(node.worldX, node.worldY)
+      const enterDelay = isFocalRoot
+        ? 0
+        : plan.enterDelay(node.depth, angleNorm)
       const rawRatio = getIconRatio(fullId)
       animNodes.set(node.id, {
-        x: spawnX,
-        y: spawnY,
+        x: spawn.x,
+        y: spawn.y,
         tx: node.worldX,
         ty: node.worldY,
-        alpha: 0,
+        vx: 0,
+        vy: 0,
+        alpha: reduced ? 1 : 0,
+        targetAlpha: 1,
+        moveAt: now + enterDelay,
+        alphaAt: now + enterDelay,
+        leaving: false,
         sepX: 0,
         sepY: 0,
         fullId,
         visualRatio: Math.max(1, Math.min(2.2, rawRatio)),
-        wasHidden: false,
+        wasHidden: !reduced,
       })
     }
   }
+
+  // Sync edge fade-in / fade-out states (reusing continuing links even when direction flips A->B to B->A)
+  const prevPairAlpha = new Map<string, number>()
+  if (prevGraph && !collectionChanged) {
+    for (let i = 0; i < prevGraph.edges.length; i++) {
+      const e = prevGraph.edges[i]
+      const anim = edgeAnims.get(e.id)
+      prevPairAlpha.set(edgePairKey(e.source, e.target), anim ? anim.alpha : 1)
+    }
+  }
+
+  const nextEdgeIds = new Set<string>()
+  const nextPairKeys = new Set<string>()
+  for (let i = 0; i < nextGraph.edges.length; i++) {
+    const e = nextGraph.edges[i]
+    nextEdgeIds.add(e.id)
+    nextPairKeys.add(edgePairKey(e.source, e.target))
+  }
+
+  const nextLeavingEdges: IconGraphEdge[] = []
+  const nextLeavingEdgeIds = new Set<string>()
+  if (keepLeaving && prevGraph) {
+    for (let i = 0; i < leavingEdges.value.length && nextLeavingEdges.length < MAX_LEAVING_EDGES; i++) {
+      const oldEdge = leavingEdges.value[i]
+      if (nextEdgeIds.has(oldEdge.id) || nextPairKeys.has(edgePairKey(oldEdge.source, oldEdge.target)) || nextLeavingEdgeIds.has(oldEdge.id))
+        continue
+      const anim = edgeAnims.get(oldEdge.id)
+      if (!anim || anim.alpha <= 0.03)
+        continue
+      if (!animNodes.has(oldEdge.source) || !animNodes.has(oldEdge.target))
+        continue
+      nextLeavingEdgeIds.add(oldEdge.id)
+      nextLeavingEdges.push(oldEdge)
+    }
+    for (let i = 0; i < prevGraph.edges.length && nextLeavingEdges.length < MAX_LEAVING_EDGES; i++) {
+      const oldEdge = prevGraph.edges[i]
+      if (oldEdge.isCrossLink)
+        continue
+      if (nextEdgeIds.has(oldEdge.id) || nextPairKeys.has(edgePairKey(oldEdge.source, oldEdge.target)) || nextLeavingEdgeIds.has(oldEdge.id))
+        continue
+      if (!animNodes.has(oldEdge.source) || !animNodes.has(oldEdge.target))
+        continue
+      if (!pooledLayouts.has(oldEdge.source) && !pooledLayouts.has(oldEdge.target))
+        continue
+      const prevAnim = edgeAnims.get(oldEdge.id)
+      const startAlpha = prevAnim ? prevAnim.alpha : 1
+      if (startAlpha <= 0.04)
+        continue
+      const delay = plan.edgeLeaveDelay(oldEdge.depth)
+      edgeAnims.set(oldEdge.id, {
+        alpha: startAlpha,
+        targetAlpha: 0,
+        alphaAt: now + delay,
+        leaving: true,
+      })
+      nextLeavingEdgeIds.add(oldEdge.id)
+      nextLeavingEdges.push(oldEdge)
+    }
+  }
+
+  leavingEdgeIds.clear()
+  for (const id of nextLeavingEdgeIds)
+    leavingEdgeIds.add(id)
+  leavingEdges.value = nextLeavingEdges
+
+  for (let i = 0; i < nextGraph.edges.length; i++) {
+    const e = nextGraph.edges[i]
+    const pair = edgePairKey(e.source, e.target)
+    const continuingAlpha = prevPairAlpha.get(pair)
+    if (reduced || continuingAlpha !== undefined) {
+      edgeAnims.set(e.id, {
+        alpha: reduced ? 1 : continuingAlpha!,
+        targetAlpha: 1,
+        alphaAt: now,
+        leaving: false,
+      })
+    }
+    else {
+      const delay = plan.edgeEnterDelay(e.depth)
+      edgeAnims.set(e.id, {
+        alpha: 0,
+        targetAlpha: 1,
+        alphaAt: now + delay,
+        leaving: false,
+      })
+    }
+  }
+
+  for (const id of Array.from(edgeAnims.keys())) {
+    if (!nextEdgeIds.has(id) && !leavingEdgeIds.has(id))
+      edgeAnims.delete(id)
+  }
+
   if (batchIds.length > 0) {
     const preAcquired = acquireIconSvgsBatch(batchIds)
     for (let i = 0; i < preAcquired.length; i++) {
@@ -1375,12 +1916,20 @@ watch(graph, (nextGraph, prevGraph) => {
 
   geometrySettled = false
   sepSettleFrames = 0
+  if (hoveredId.value && !nextNodeMap.has(hoveredId.value))
+    hoveredId.value = null
   if (currentNodeName.value && nextGraph.rootId === currentNodeName.value && nextGraph.rootId !== prevGraph?.rootId)
     recordHistory(nextGraph.rootId)
 
   void nextTick(() => {
     syncDomElementMaps()
-    scheduleFrame()
+    if (stageRef.value) {
+      renderFrame(performance.now(), true)
+      scheduleFrame(true)
+    }
+    else {
+      scheduleFrame()
+    }
   })
 }, { immediate: true })
 
@@ -1426,6 +1975,7 @@ function onPointerDown(event: PointerEvent) {
     return
   if ((event.target as HTMLElement)?.closest('[data-graph-hud]'))
     return
+  stopCameraSpring()
   velX = 0
   velY = 0
   dragState = {
@@ -1511,6 +2061,7 @@ function onWheel(event: WheelEvent) {
     return
   }
 
+  stopCameraSpring()
   velX = 0
   velY = 0
   const scale = 1 / Math.max(0.5, camera.zoom)
@@ -1551,6 +2102,7 @@ function onKeyDown(event: KeyboardEvent) {
       break
     case 'ArrowLeft':
       event.preventDefault()
+      stopCameraSpring()
       targetCamera.x -= step
       clampCamera(targetCamera)
       scheduleExpandCheck()
@@ -1558,6 +2110,7 @@ function onKeyDown(event: KeyboardEvent) {
       break
     case 'ArrowRight':
       event.preventDefault()
+      stopCameraSpring()
       targetCamera.x += step
       clampCamera(targetCamera)
       scheduleExpandCheck()
@@ -1565,6 +2118,7 @@ function onKeyDown(event: KeyboardEvent) {
       break
     case 'ArrowUp':
       event.preventDefault()
+      stopCameraSpring()
       targetCamera.y -= step
       clampCamera(targetCamera)
       scheduleExpandCheck()
@@ -1572,6 +2126,7 @@ function onKeyDown(event: KeyboardEvent) {
       break
     case 'ArrowDown':
       event.preventDefault()
+      stopCameraSpring()
       targetCamera.y += step
       clampCamera(targetCamera)
       scheduleExpandCheck()
@@ -1602,14 +2157,29 @@ watch(current, (next, prev) => {
   const stripped = stripNs(next)
   if (!stripped)
     return
-  recenterCamera(false)
+  if (cameraPanMode !== 'spring' && (Math.abs(targetCamera.x) > 0.5 || Math.abs(targetCamera.y) > 0.5))
+    recenterCamera(false)
 })
 
 watch(singleCollectionId, () => {
   historyStack.value = []
   historyIndex.value = -1
   hoveredId.value = null
-  recenterCamera(true)
+  domeOriginX = 0
+  domeOriginY = 0
+  stopCameraSpring()
+  camera.x = 0
+  camera.y = 0
+  targetCamera.x = 0
+  targetCamera.y = 0
+  targetCamera.zoom = 1
+  camera.zoom = 1
+  zoomPercent.value = 100
+  leavingNodeIds.clear()
+  leavingEdgeIds.clear()
+  leavingNodes.value = []
+  leavingEdges.value = []
+  scheduleFrame()
 })
 
 // --- Load semantic alias table & visual sketch index ---
@@ -1704,7 +2274,11 @@ onMounted(() => {
   if (primaryRoot) {
     primaryRoot.x = primaryRoot.tx
     primaryRoot.y = primaryRoot.ty
+    primaryRoot.vx = 0
+    primaryRoot.vy = 0
     primaryRoot.alpha = 1
+    primaryRoot.moveAt = 0
+    primaryRoot.alphaAt = 0
   }
   renderFrame()
   scheduleFrame()
@@ -1799,7 +2373,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 
         <g ref="edgesGroupRef" class="graph-edges">
           <path
-            v-for="edge in graph.edges"
+            v-for="edge in renderEdges"
             :key="edge.id"
             :data-edge-id="edge.id"
             class="graph-edge"
@@ -1829,7 +2403,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
         No matching icons to display in the graph.
       </p>
       <button
-        v-for="node in graph.nodes"
+        v-for="node in renderNodes"
         :key="node.id"
         type="button"
         data-graph-node
@@ -1839,22 +2413,25 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
           `depth-${node.depth}`,
           `kind-${node.kind}`,
           {
-            'is-root': node.depth === 0 && !isGraphOverview,
-            'is-primary-root': node.id === graph.rootId && !isGraphOverview,
-            'is-center-peer': node.depth === 0 && node.id !== graph.rootId && !isGraphOverview,
-            'is-overview-hub': node.depth === 0 && isGraphOverview,
+            'is-leaving': leavingNodeIdSet.has(node.id),
+            'is-root': !leavingNodeIdSet.has(node.id) && node.depth === 0 && !isGraphOverview,
+            'is-primary-root': !leavingNodeIdSet.has(node.id) && node.id === graph.rootId && !isGraphOverview,
+            'is-center-peer': !leavingNodeIdSet.has(node.id) && node.depth === 0 && node.id !== graph.rootId && !isGraphOverview,
+            'is-overview-hub': !leavingNodeIdSet.has(node.id) && node.depth === 0 && isGraphOverview,
             'is-bag': bagSet.has(toFullId(node.id)),
-            'is-current': current === toFullId(node.id),
+            'is-current': !leavingNodeIdSet.has(node.id) && current === toFullId(node.id),
             'is-search': hasActiveQuery && node.isSearchMatch,
             'is-search-related': hasActiveQuery && !graphSearchOnly && !node.isSearchMatch,
           },
         ]"
+        :tabindex="leavingNodeIdSet.has(node.id) ? -1 : undefined"
+        :aria-hidden="leavingNodeIdSet.has(node.id) ? 'true' : undefined"
         :aria-label="current === toFullId(node.id) ? `${toFullId(node.id)} (selected, click to deselect)` : `${toFullId(node.id)} (${relationLabel(node)}, click to select)`"
         :aria-pressed="activeMode === 'select' ? bagSet.has(toFullId(node.id)) : current === toFullId(node.id)"
-        @click="onNodeClick(node, $event)"
-        @pointerenter="hoveredId = node.id"
+        @click="!leavingNodeIdSet.has(node.id) && onNodeClick(node, $event)"
+        @pointerenter="!leavingNodeIdSet.has(node.id) && (hoveredId = node.id)"
         @pointerleave="hoveredId === node.id && (hoveredId = null)"
-        @focus="hoveredId = node.id"
+        @focus="!leavingNodeIdSet.has(node.id) && (hoveredId = node.id)"
         @blur="hoveredId === node.id && (hoveredId = null)"
       >
         <span
@@ -2198,6 +2775,13 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 .graph-edge {
   fill: none;
   stroke-linecap: round;
+  opacity: 0;
+  transition:
+    stroke 0.16s ease,
+    stroke-width 0.16s ease;
+}
+
+.fisheye-stage.is-settled .graph-edge {
   transition:
     opacity 0.16s ease,
     stroke 0.16s ease,
@@ -2230,6 +2814,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 }
 
 .graph-arrow {
+  opacity: 0;
   transition:
     opacity 0.16s ease,
     fill 0.16s ease;
@@ -2299,14 +2884,20 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   border-radius: calc(var(--k-radius) * 0.9);
   background: color-mix(in srgb, var(--k-fg) 3.5%, var(--k-surface));
   color: var(--k-icon);
+  opacity: 0;
   cursor: pointer;
-  pointer-events: auto;
+  pointer-events: none;
   will-change: transform, opacity;
   transition:
-    border-color 0.14s ease,
-    color 0.14s ease,
-    background-color 0.14s ease,
-    box-shadow 0.14s ease;
+    padding 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    color 0.2s ease,
+    background-color 0.2s ease,
+    box-shadow 0.24s ease;
+}
+
+.graph-node.is-leaving {
+  pointer-events: none;
 }
 
 .graph-node:where(.is-search:not(.is-root)) {
@@ -2410,7 +3001,9 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
   line-height: 1;
   min-width: 1em;
   min-height: 1em;
-  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    font-size 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .graph-node:hover .node-icon,
@@ -2751,5 +3344,14 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
 .hud-zoom-val:hover {
   background: color-mix(in srgb, var(--k-accent) 12%, transparent);
   color: var(--k-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .graph-node,
+  .node-icon,
+  .graph-edge,
+  .graph-arrow {
+    transition: none;
+  }
 }
 </style>
