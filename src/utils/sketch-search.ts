@@ -29,7 +29,7 @@ import {
 } from './related-icons'
 import SketchWorker from './sketch-worker?worker'
 
-const CACHE_VERSION = 'v2'
+const CACHE_VERSION = 'v3'
 
 /**
  * Curated popular icon sets indexed progressively for `/collection/all`,
