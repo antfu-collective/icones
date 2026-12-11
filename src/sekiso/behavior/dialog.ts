@@ -37,6 +37,9 @@ export function bindDialog<State extends { open: boolean }>(
   }
 
   const openDialog = (wantModal: boolean) => {
+    const prevFocus = !wantModal && typeof document !== 'undefined'
+      ? document.activeElement
+      : null
     syncing = true
     try {
       if (wantModal && typeof dialog.showModal === 'function')
@@ -49,6 +52,31 @@ export function bindDialog<State extends { open: boolean }>(
     }
     finally {
       syncing = false
+    }
+    // Non-modal `dialog.show()` runs dialog focusing steps and steals focus from the page (e.g. search input)
+    if (
+      !wantModal
+      && typeof document !== 'undefined'
+      && typeof dialog.contains === 'function'
+      && dialog.contains(document.activeElement)
+    ) {
+      if (
+        prevFocus
+        && prevFocus !== document.body
+        && prevFocus.isConnected
+        && !dialog.contains(prevFocus)
+        && 'focus' in prevFocus
+        && typeof prevFocus.focus === 'function'
+      ) {
+        prevFocus.focus({ preventScroll: true })
+      }
+      else if (
+        document.activeElement
+        && 'blur' in document.activeElement
+        && typeof document.activeElement.blur === 'function'
+      ) {
+        document.activeElement.blur()
+      }
     }
   }
 

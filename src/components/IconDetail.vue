@@ -16,7 +16,6 @@ const props = defineProps<{
   icon: string
   showCollection: boolean
   mode?: DetailMode
-  placeholder?: boolean
   disableArrowNav?: boolean
 }>()
 
@@ -174,7 +173,6 @@ const options = computed(() => {
   const set = collection.value
   return {
     open: Boolean(icon),
-    placeholder: Boolean(props.placeholder),
     mode: props.mode ?? detailMode.value,
     direction: detailDirection.value,
     icon,

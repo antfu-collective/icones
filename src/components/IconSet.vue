@@ -11,7 +11,7 @@ import {
 } from '../data/all-filters'
 import { isLocalMode } from '../env'
 import { IconSetKey } from '../hooks'
-import { collection as collectionPrimitive } from '../sekiso/behavior/collection'
+import { collection as collectionPrimitive, DRAWER_WIDTH } from '../sekiso/behavior/collection'
 import { drawer } from '../sekiso/behavior/drawer'
 import { collectionView } from '../sekiso/views/collection'
 import {
@@ -60,15 +60,6 @@ const router = useRouter()
 
 const isHome = computed(() => Boolean(props.home))
 const homeDrawerCollapsed = ref(true)
-const isDrawerCollapsed = computed({
-  get: () => isHome.value ? homeDrawerCollapsed.value : drawerCollapsed.value,
-  set: (value: boolean) => {
-    if (isHome.value)
-      homeDrawerCollapsed.value = value
-    else
-      drawerCollapsed.value = value
-  },
-})
 
 const showBag = ref(false)
 const copied = ref(false)
@@ -400,16 +391,50 @@ async function loadAll() {
   maxMap.set(namespace.value, max.value)
 }
 
-const hasDetailPlaceholder = computed(() =>
+const isSideDocked = computed(() =>
   effectiveDetailMode.value === 'dock'
   && detailDirection.value !== 'bottom'
-  && showIcons.value
   && isWideDesktop.value,
 )
-const isDetailDocked = computed(() =>
-  effectiveDetailMode.value === 'dock'
-  && (Boolean(current.value) || hasDetailPlaceholder.value),
+const isDrawerCollapsed = computed({
+  get: () => (isHome.value && !isSideDocked.value)
+    ? homeDrawerCollapsed.value
+    : drawerCollapsed.value,
+  set: (value: boolean) => {
+    if (isHome.value && !isSideDocked.value)
+      homeDrawerCollapsed.value = value
+    else
+      drawerCollapsed.value = value
+  },
+})
+const isDetailInSidebar = computed(() =>
+  isSideDocked.value && Boolean(current.value),
 )
+const isDetailDocked = computed(() =>
+  effectiveDetailMode.value === 'dock' && Boolean(current.value),
+)
+const drawerMinWidth = computed(() => isSideDocked.value
+  ? DRAWER_WIDTH.dockedMin
+  : DRAWER_WIDTH.min)
+const effectiveDrawerWidth = computed(() => Math.max(drawerWidth.value, drawerMinWidth.value))
+
+watch(
+  [current, isSideDocked],
+  ([icon, sideDocked], [prevIcon, prevSideDocked] = ['', false]) => {
+    if (icon && sideDocked && (!prevIcon || !prevSideDocked) && isDrawerCollapsed.value)
+      isDrawerCollapsed.value = false
+  },
+  { immediate: true },
+)
+
+function toggleDrawer() {
+  if (isDetailInSidebar.value && !isDrawerCollapsed.value) {
+    selectIcon('')
+    isDrawerCollapsed.value = true
+    return
+  }
+  isDrawerCollapsed.value = !isDrawerCollapsed.value
+}
 
 provide(IconSetKey, {
   icons,
@@ -488,7 +513,7 @@ onKeyStroke(['+', '=', '-'], (e) => {
     : ICON_SIZE_STEP))
 })
 
-const drawerSide = computed<'left' | 'right'>(() => (isDetailDocked.value && isWideDesktop.value && detailDirection.value === 'left')
+const drawerSide = computed<'left' | 'right'>(() => (isSideDocked.value && detailDirection.value === 'right')
   ? 'right'
   : 'left')
 const detailLayoutClass = computed(() => {
@@ -628,9 +653,11 @@ const options = computed(() => ({
   graphEnabled: graphEnabled.value,
   mode: activeMode.value,
   drawerCollapsed: isDrawerCollapsed.value,
-  drawerWidth: drawerWidth.value,
+  drawerWidth: effectiveDrawerWidth.value,
+  drawerMinWidth: drawerMinWidth.value,
   drawerSide: drawerSide.value,
   detailDocked: isDetailDocked.value,
+  detailInSidebar: isDetailInSidebar.value,
   bag: bags.value.length,
   copied: copied.value,
   drawOpen: drawOpen.value,
@@ -649,7 +676,7 @@ const options = computed(() => ({
   loadAll,
   toggleFavorite: () => id.value && toggleFavoriteCollection(id.value),
   toggleDark,
-  toggleDrawer: () => isDrawerCollapsed.value = !isDrawerCollapsed.value,
+  toggleDrawer,
   setDrawerWidth: (width: number) => drawerWidth.value = width,
   openBag: () => showBag.value = true,
   toggleDraw: (open?: boolean) => {
@@ -810,12 +837,12 @@ const drawerOptions = computed(() => ({
           ref="layoutRef"
           class="flex-auto flex min-h-0 min-w-0 md:of-hidden"
           :class="detailLayoutClass"
+          :style="{ '--drawer-width': `${effectiveDrawerWidth}px` }"
         >
           <View :of="collectionView" />
           <IconDetail
             :icon="current"
             :mode="effectiveDetailMode"
-            :placeholder="hasDetailPlaceholder"
             :disable-arrow-nav="viewMode === 'graph'"
             :show-collection="isSpecial || (current !== '' && current.split(':')[0] !== id)"
             @close="selectIcon('')"

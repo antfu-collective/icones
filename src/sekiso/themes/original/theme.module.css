@@ -2220,9 +2220,36 @@
     transform: scaleX(-1);
   }
 
-  &:not([data-collapsed]) > .fab {
+  &:not([data-collapsed]):not([data-detail-in-sidebar]) > .fab,
+  &:not([data-collapsed]):not([data-detail-in-sidebar]) > .banner {
     @media (min-width: 768px) {
       right: var(--drawer-effective-width);
+    }
+  }
+}
+
+.collection[data-detail-in-sidebar] {
+  @media (min-width: 1024px) {
+    & > .drawer {
+      display: none;
+    }
+
+    & > .resizer {
+      z-index: 25;
+      margin-inline: 0 -9px;
+
+      &::after {
+        inset-inline-start: 0;
+      }
+    }
+
+    &[data-drawer-side='right'] > .resizer {
+      margin-inline: -9px 0;
+
+      &::after {
+        inset-inline-start: auto;
+        inset-inline-end: 0;
+      }
     }
   }
 }
@@ -3102,18 +3129,16 @@
     }
   }
 
-  /* Side-by-side docked detail (and its empty placeholder) activates once the viewport fits drawer + main + detail comfortably */
+  /* Side-by-side docked detail reuses the shared sidebar slot and width once the viewport fits sidebar + main comfortably */
   &[data-open][data-mode='dock'][data-direction='left'],
-  &[data-open][data-mode='dock'][data-direction='right'],
-  &[data-placeholder][data-mode='dock'][data-direction='left'],
-  &[data-placeholder][data-mode='dock'][data-direction='right'] {
+  &[data-open][data-mode='dock'][data-direction='right'] {
     @media (min-width: 1024px) {
       position: relative;
       bottom: auto;
       z-index: 20;
       display: flex;
       flex-direction: column;
-      width: clamp(280px, 28vw, 400px);
+      width: min(var(--drawer-width, 340px), 35vw);
       height: 100%;
       min-height: 0;
       max-height: none;
@@ -3222,51 +3247,6 @@
     align-content: start;
     gap: 8px;
   }
-
-  &[data-placeholder] {
-    &:not([data-mode='dock']),
-    &[data-direction='bottom'] {
-      display: none;
-    }
-
-    @media (max-width: 1023px) {
-      display: none;
-    }
-
-    @media (min-width: 1024px) {
-      &[data-mode='dock'][data-direction='left'],
-      &[data-mode='dock'][data-direction='right'] {
-        align-content: center;
-        padding: 24px;
-      }
-    }
-  }
-}
-
-.detail-placeholder {
-  gap: 6px;
-  max-width: 220px;
-  margin: auto;
-  padding: 32px 16px;
-  text-align: center;
-
-  & > [data-icon] {
-    margin-bottom: 4px;
-    font-size: 2rem;
-    opacity: 0.22;
-  }
-}
-
-.detail-placeholder-title {
-  margin: 0;
-  color: var(--k-fg);
-  font-size: 0.875rem;
-  font-weight: 500;
-  opacity: 0.65;
-}
-
-.detail-placeholder-hint {
-  line-height: 1.5;
 }
 
 .detail-handle {

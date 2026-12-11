@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resolveTheme, themeOrder, themes } from '../src/sekiso/app'
 import { bag } from '../src/sekiso/behavior/bag'
 import { collection, DRAWER_WIDTH } from '../src/sekiso/behavior/collection'
-import { detail, isDetailPlaceholder } from '../src/sekiso/behavior/detail'
+import { detail } from '../src/sekiso/behavior/detail'
 import { bindDialog } from '../src/sekiso/behavior/dialog'
 import { drawer, drawerHref } from '../src/sekiso/behavior/drawer'
 import { help, progress } from '../src/sekiso/behavior/help'
@@ -363,6 +363,24 @@ describe('sidebar width (headless)', () => {
       [322],
     ])
   })
+
+  it('respects a custom drawerMinWidth when side-docked', () => {
+    const setDrawerWidth = vi.fn()
+    const instance = collection({
+      id: 'collection-docked-min',
+      drawerWidth: DRAWER_WIDTH.dockedMin,
+      drawerMinWidth: DRAWER_WIDTH.dockedMin,
+      setDrawerWidth,
+    })
+    instance.api.setDrawerWidth(220)
+    expect(setDrawerWidth).toHaveBeenLastCalledWith(DRAWER_WIDTH.dockedMin)
+
+    const part = instance.part('resizer', { label: 'Resize sidebar' })
+    expect(collection.slots.resizer.attrs?.(instance.get(), part)?.['aria-valuemin']).toBe(String(DRAWER_WIDTH.dockedMin))
+
+    collection.slots.resizer.on?.dblclick?.({} as MouseEvent, part)
+    expect(setDrawerWidth).toHaveBeenLastCalledWith(DRAWER_WIDTH.dockedMin)
+  })
 })
 
 describe('detail behavior (headless)', () => {
@@ -561,66 +579,6 @@ describe('detail behavior (headless)', () => {
 
     docked.api.toggleMode()
     expect(setMode).toHaveBeenLastCalledWith('modal')
-  })
-
-  it('shows a placeholder only when side-docked with no selected icon', () => {
-    expect(isDetailPlaceholder({
-      open: false,
-      placeholder: true,
-      mode: 'dock',
-      direction: 'right',
-    })).toBe(true)
-    expect(isDetailPlaceholder({
-      open: false,
-      placeholder: true,
-      mode: 'dock',
-      direction: 'left',
-    })).toBe(true)
-    expect(isDetailPlaceholder({
-      open: false,
-      placeholder: true,
-      mode: 'dock',
-      direction: 'bottom',
-    })).toBe(false)
-    expect(isDetailPlaceholder({
-      open: false,
-      placeholder: true,
-      mode: 'modal',
-      direction: 'right',
-    })).toBe(false)
-    expect(isDetailPlaceholder({
-      open: false,
-      placeholder: false,
-      mode: 'dock',
-      direction: 'right',
-    })).toBe(false)
-    expect(isDetailPlaceholder({
-      open: true,
-      placeholder: true,
-      mode: 'dock',
-      direction: 'right',
-    })).toBe(false)
-
-    const emptyDocked = detail({
-      id: 'detail-placeholder',
-      open: false,
-      placeholder: true,
-      icon: '',
-      mode: 'dock',
-      direction: 'right',
-    })
-    expect(detail.slots.close.present?.(emptyDocked.get(), emptyDocked.part('close', { label: 'Close' }))).toBe(false)
-    expect(detail.slots.panel.attrs?.(emptyDocked.get(), emptyDocked.part('panel'))?.closedby).toBeUndefined()
-
-    const openDocked = detail({
-      id: 'detail-selected',
-      open: true,
-      placeholder: true,
-      icon: 'lucide:home',
-      mode: 'dock',
-      direction: 'right',
-    })
-    expect(detail.slots.close.present?.(openDocked.get(), openDocked.part('close', { label: 'Close' }))).toBe(true)
   })
 })
 
@@ -1079,119 +1037,121 @@ describe('native dialog and tooltip bindings (headless)', () => {
     cleanup()
   })
 
-  it('keeps the non-modal dialog open across icon select/unselect when side-docked placeholder is active', () => {
-    const close = vi.fn()
-    const instance = detail({
-      id: 'detail-placeholder-bind',
-      open: false,
-      placeholder: true,
-      icon: '',
-      mode: 'dock',
-      direction: 'right',
-      close,
+  it('resizes the shared sidebar when the docked detail occupies the sidebar slot', () => {
+    const setDrawerWidth = vi.fn()
+    const instance = collection({
+      id: 'col-detail-resize',
+      drawerWidth: 300,
+      drawerSide: 'right',
+      detailInSidebar: true,
+      setDrawerWidth,
     })
-    const listeners = new Map<string, Set<(event: any) => void>>()
-    const fakeDialog = {
-      open: false,
-      isConnected: true,
-      showModal: vi.fn(function (this: { open: boolean }) {
-        this.open = true
+
+    const fakeDetail = {
+      getBoundingClientRect: () => ({
+        left: 1140,
+        right: 1440,
+        width: 300,
+        height: 900,
       }),
-      show: vi.fn(function (this: { open: boolean }) {
-        this.open = true
-      }),
-      close: vi.fn(function (this: { open: boolean }) {
-        this.open = false
-        listeners.get('close')?.forEach(fn => fn({}))
-      }),
-      addEventListener(type: string, fn: (event: any) => void) {
-        if (!listeners.has(type))
-          listeners.set(type, new Set())
-        listeners.get(type)!.add(fn)
-      },
-      removeEventListener(type: string, fn: (event: any) => void) {
-        listeners.get(type)?.delete(fn)
-      },
     }
-
-    const cleanup = bindDialog(
-      fakeDialog as unknown as HTMLElement,
-      instance.part('panel').store,
-      () => instance.api.close(),
-      state => state.open && state.mode === 'modal',
-      state => state.open || isDetailPlaceholder(state),
-    )
-
-    // Opens non-modally for the docked side placeholder
-    expect(fakeDialog.show).toHaveBeenCalledTimes(1)
-    expect(fakeDialog.showModal).not.toHaveBeenCalled()
-    expect(fakeDialog.open).toBe(true)
-
-    // Selecting and unselecting an icon keeps the same non-modal dialog open without closing/reopening
-    instance.setOptions({
-      id: 'detail-placeholder-bind',
-      open: true,
-      placeholder: true,
-      icon: 'mdi:home',
-      mode: 'dock',
-      direction: 'right',
-      close,
+    vi.stubGlobal('window', { innerWidth: 1440 })
+    vi.stubGlobal('document', {
+      querySelector: (selector: string) => selector === '[data-slot="detail"]'
+        ? fakeDetail
+        : null,
     })
-    instance.setOptions({
-      id: 'detail-placeholder-bind',
-      open: false,
-      placeholder: true,
-      icon: '',
-      mode: 'dock',
-      direction: 'right',
-      close,
-    })
-    expect(fakeDialog.show).toHaveBeenCalledTimes(1)
-    expect(fakeDialog.close).not.toHaveBeenCalled()
-    expect(fakeDialog.open).toBe(true)
 
-    // Switching to bottom dock with no icon closes the dialog (no bottom placeholder)
-    instance.setOptions({
-      id: 'detail-placeholder-bind',
-      open: false,
-      placeholder: true,
-      icon: '',
-      mode: 'dock',
-      direction: 'bottom',
-      close,
-    })
-    expect(fakeDialog.close).toHaveBeenCalledTimes(1)
-    expect(fakeDialog.open).toBe(false)
-    expect(close).not.toHaveBeenCalled()
+    try {
+      const part = instance.part('resizer', { label: 'Resize sidebar' })
+      const preventDefault = vi.fn()
+      // Right-side sidebar grows on ArrowLeft and shrinks on ArrowRight
+      collection.slots.resizer.on?.keydown?.({ key: 'ArrowLeft', preventDefault } as unknown as KeyboardEvent, part)
+      expect(setDrawerWidth).toHaveBeenLastCalledWith(300 + DRAWER_WIDTH.step)
+      collection.slots.resizer.on?.keydown?.({ key: 'ArrowRight', preventDefault } as unknown as KeyboardEvent, part)
+      expect(setDrawerWidth).toHaveBeenLastCalledWith(300 - DRAWER_WIDTH.step)
+      expect(preventDefault).toHaveBeenCalledTimes(2)
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
 
-    // Switching back to left dock reopens the placeholder non-modally
-    instance.setOptions({
-      id: 'detail-placeholder-bind',
-      open: false,
-      placeholder: true,
-      icon: '',
-      mode: 'dock',
-      direction: 'left',
-      close,
-    })
-    expect(fakeDialog.show).toHaveBeenCalledTimes(2)
-    expect(fakeDialog.open).toBe(true)
+  it('preserves existing page focus when opening a non-modal docked dialog', () => {
+    const body = { isConnected: true }
+    const searchInput = {
+      isConnected: true,
+      focus: vi.fn(),
+    }
+    const layoutButton = {
+      isConnected: true,
+      blur: vi.fn(),
+    }
+    const fakeDocument = {
+      body,
+      activeElement: searchInput as unknown as Element | null,
+    }
+    vi.stubGlobal('document', fakeDocument)
 
-    // Switching to modal with no icon closes the placeholder and does not open an empty modal
-    instance.setOptions({
-      id: 'detail-placeholder-bind',
-      open: false,
-      placeholder: true,
-      icon: '',
-      mode: 'modal',
-      direction: 'left',
-      close,
-    })
-    expect(fakeDialog.close).toHaveBeenCalledTimes(2)
-    expect(fakeDialog.showModal).not.toHaveBeenCalled()
-    expect(fakeDialog.open).toBe(false)
-    expect(close).not.toHaveBeenCalled()
+    try {
+      const instance = detail({
+        id: 'detail-focus-preserve',
+        open: true,
+        icon: 'mdi:home',
+        mode: 'dock',
+        direction: 'right',
+      })
+      const fakeDialog = {
+        open: false,
+        isConnected: true,
+        contains: (el: unknown) => el === layoutButton,
+        showModal: vi.fn(),
+        show: vi.fn(function (this: { open: boolean }) {
+          this.open = true
+          fakeDocument.activeElement = layoutButton as unknown as Element
+        }),
+        close: vi.fn(function (this: { open: boolean }) {
+          this.open = false
+        }),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }
 
-    cleanup()
+      const cleanup = bindDialog(
+        fakeDialog as unknown as HTMLElement,
+        instance.part('panel').store,
+        () => instance.api.close(),
+        state => state.mode === 'modal',
+      )
+
+      expect(fakeDialog.show).toHaveBeenCalledTimes(1)
+      expect(searchInput.focus).toHaveBeenCalledWith({ preventScroll: true })
+      expect(layoutButton.blur).not.toHaveBeenCalled()
+
+      // When body was focused before reopening, blur the auto-focused dialog control instead
+      instance.setOptions({
+        id: 'detail-focus-preserve',
+        open: false,
+        icon: '',
+        mode: 'dock',
+        direction: 'right',
+      })
+      fakeDocument.activeElement = body as unknown as Element
+      instance.setOptions({
+        id: 'detail-focus-preserve',
+        open: true,
+        icon: 'mdi:account',
+        mode: 'dock',
+        direction: 'left',
+      })
+
+      expect(fakeDialog.show).toHaveBeenCalledTimes(2)
+      expect(layoutButton.blur).toHaveBeenCalledTimes(1)
+
+      cleanup()
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

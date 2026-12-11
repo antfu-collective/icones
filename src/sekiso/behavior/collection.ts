@@ -41,21 +41,32 @@ export type CollectionTask = 'cache' | 'iconfont' | 'svgs' | 'json'
 /** The widths the sidebar can take, in px, and the one a double click goes back to. */
 export const DRAWER_WIDTH = {
   min: 200,
+  dockedMin: 340,
   max: 480,
   default: 280,
   step: 16,
 }
 
-function clampWidth(width: number): number {
-  return Math.round(Math.min(DRAWER_WIDTH.max, Math.max(DRAWER_WIDTH.min, width)))
+function clampWidth(width: number, min = DRAWER_WIDTH.min): number {
+  return Math.round(Math.min(DRAWER_WIDTH.max, Math.max(min, width)))
 }
 
 /** Whether the sidebar sits on the left of the page. A theme may put it on the right. */
-function drawerOnLeft(drawer: Element | null): boolean {
-  if (!drawer)
+function drawerOnLeft(sidebar: Element | null): boolean {
+  if (!sidebar)
     return true
-  const rect = drawer.getBoundingClientRect()
+  const rect = sidebar.getBoundingClientRect()
   return rect.left + rect.width / 2 < window.innerWidth / 2
+}
+
+/** Finds the active sidebar element: the docked detail panel when it occupies the sidebar, or the collections drawer. */
+function findSidebar(detailInSidebar: boolean): Element | null {
+  if (detailInSidebar) {
+    const detail = document.querySelector('[data-slot="detail"]')
+    if (detail && detail.getBoundingClientRect().width > 0)
+      return detail
+  }
+  return document.querySelector('[data-slot="drawer"]')
 }
 
 function isShiftEvent(event?: Event): boolean {
@@ -110,10 +121,14 @@ export const collection = defineBehavior({
     drawerCollapsed: false,
     /** The width of the sidebar, in px. */
     drawerWidth: DRAWER_WIDTH.default,
+    /** The minimum width of the sidebar, in px. */
+    drawerMinWidth: DRAWER_WIDTH.min,
     /** Which side the collection list sidebar sits on. */
     drawerSide: 'left' as 'left' | 'right',
     /** Whether the icon details panel is currently docked alongside the collection view. */
     detailDocked: false,
+    /** Whether the side-docked icon details panel is currently occupying the shared sidebar slot. */
+    detailInSidebar: false,
     bag: 0,
     /** Something was just copied. */
     copied: false,
@@ -191,7 +206,7 @@ export const collection = defineBehavior({
         options().setMode?.('normal')
       },
       setDrawerWidth(width: number): void {
-        options().setDrawerWidth?.(clampWidth(width))
+        options().setDrawerWidth?.(clampWidth(width, store.get().drawerMinWidth))
       },
       setResizing(resizing: boolean): void {
         store.set({ resizing })
@@ -225,14 +240,15 @@ export const collection = defineBehavior({
         'data-tooltip': part.props.label,
         'aria-orientation': 'vertical',
         'aria-valuenow': String(state.drawerWidth),
-        'aria-valuemin': String(DRAWER_WIDTH.min),
+        'aria-valuemin': String(state.drawerMinWidth),
         'aria-valuemax': String(DRAWER_WIDTH.max),
       }),
       on: {
         keydown: (event, { api, store }) => {
           const key = (event as KeyboardEvent).key
-          const left = drawerOnLeft(document.querySelector('[data-slot="drawer"]'))
-          const width = store.get().drawerWidth
+          const state = store.get()
+          const left = drawerOnLeft(findSidebar(state.detailInSidebar))
+          const width = state.drawerWidth
           const grow = left ? 'ArrowRight' : 'ArrowLeft'
           const shrink = left ? 'ArrowLeft' : 'ArrowRight'
           if (key === grow)
@@ -240,26 +256,26 @@ export const collection = defineBehavior({
           else if (key === shrink)
             api.setDrawerWidth(width - DRAWER_WIDTH.step)
           else if (key === 'Home')
-            api.setDrawerWidth(DRAWER_WIDTH.min)
+            api.setDrawerWidth(state.drawerMinWidth)
           else if (key === 'End')
             api.setDrawerWidth(DRAWER_WIDTH.max)
           else
             return
           event.preventDefault()
         },
-        dblclick: (_event, { api }) => api.setDrawerWidth(DRAWER_WIDTH.default),
-        pointerdown: (event, { api }) => {
+        dblclick: (_event, { api, store }) => api.setDrawerWidth(Math.max(DRAWER_WIDTH.default, store.get().drawerMinWidth)),
+        pointerdown: (event, { api, store }) => {
           const pointer = event as PointerEvent
           if (pointer.button !== 0)
             return
           const handle = pointer.currentTarget as HTMLElement
-          const drawer = document.querySelector('[data-slot="drawer"]')
-          if (!drawer)
+          const sidebar = findSidebar(store.get().detailInSidebar)
+          if (!sidebar)
             return
           pointer.preventDefault()
           handle.setPointerCapture(pointer.pointerId)
-          const left = drawerOnLeft(drawer)
-          const rect = drawer.getBoundingClientRect()
+          const left = drawerOnLeft(sidebar)
+          const rect = sidebar.getBoundingClientRect()
           api.setResizing(true)
           const move = (e: PointerEvent) => api.setDrawerWidth(left
             ? e.clientX - rect.left

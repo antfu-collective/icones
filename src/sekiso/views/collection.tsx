@@ -126,6 +126,7 @@ export const collectionView = defineView(collection, COLLECTION_PARTS, ({ state,
         'view': state.list,
         'drawer-side': state.drawerSide,
         'detail-docked': state.detailDocked,
+        'detail-in-sidebar': state.detailInSidebar,
       }}
       vars={{ 'drawer-width': `${state.drawerWidth}px` }}
     >
