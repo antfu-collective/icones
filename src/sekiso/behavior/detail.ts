@@ -21,16 +21,6 @@ export const DETAIL_MODES: readonly DetailMode[] = ['modal', 'dock']
 
 export const DETAIL_DIRECTIONS: readonly DetailDirection[] = ['bottom', 'left', 'right']
 
-/** Whether the empty placeholder panel should occupy the docked side slot when no icon is selected. */
-export function isDetailPlaceholder(state: {
-  open: boolean
-  placeholder: boolean
-  mode: DetailMode
-  direction: DetailDirection
-}): boolean {
-  return !state.open && state.placeholder && state.mode === 'dock' && state.direction !== 'bottom'
-}
-
 export interface DetailGroup {
   name: string
   formats: readonly DetailFormat[]
@@ -48,8 +38,6 @@ export const detail = defineBehavior({
   name: 'detail',
   inputs: {
     open: false,
-    /** Whether to render a docked side placeholder panel when no icon is selected. */
-    placeholder: false,
     /** Whether the detail panel overlays as a modal or docks into the layout. */
     mode: 'modal' as DetailMode,
     /** Which edge the detail panel attaches to. */
@@ -202,7 +190,7 @@ export const detail = defineBehavior({
       attrs: (state, part) => ({
         'aria-label': state.icon || undefined,
         'id': `${part.id}-panel`,
-        'closedby': state.open && state.mode === 'modal'
+        'closedby': state.mode === 'modal'
           ? 'any'
           : undefined,
       }),
@@ -210,8 +198,7 @@ export const detail = defineBehavior({
         el,
         part.store,
         () => part.api.close(),
-        state => state.open && state.mode === 'modal',
-        state => state.open || isDetailPlaceholder(state),
+        state => state.mode === 'modal',
       ),
     }),
     'controls': slot({}),
@@ -263,7 +250,6 @@ export const detail = defineBehavior({
     }),
     'close': slot<{ label: string }>({
       props: { label: 'string' },
-      present: state => state.icon !== '',
       attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
       press: ({ api }) => api.close(),
     }),

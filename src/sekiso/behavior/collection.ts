@@ -51,11 +51,21 @@ function clampWidth(width: number): number {
 }
 
 /** Whether the sidebar sits on the left of the page. A theme may put it on the right. */
-function drawerOnLeft(drawer: Element | null): boolean {
-  if (!drawer)
+function drawerOnLeft(sidebar: Element | null): boolean {
+  if (!sidebar)
     return true
-  const rect = drawer.getBoundingClientRect()
+  const rect = sidebar.getBoundingClientRect()
   return rect.left + rect.width / 2 < window.innerWidth / 2
+}
+
+/** Finds the active sidebar element: the docked detail panel when it occupies the sidebar, or the collections drawer. */
+function findSidebar(detailInSidebar: boolean): Element | null {
+  if (detailInSidebar) {
+    const detail = document.querySelector('[data-slot="detail"]')
+    if (detail && detail.getBoundingClientRect().width > 0)
+      return detail
+  }
+  return document.querySelector('[data-slot="drawer"]')
 }
 
 function isShiftEvent(event?: Event): boolean {
@@ -114,6 +124,8 @@ export const collection = defineBehavior({
     drawerSide: 'left' as 'left' | 'right',
     /** Whether the icon details panel is currently docked alongside the collection view. */
     detailDocked: false,
+    /** Whether the side-docked icon details panel is currently occupying the shared sidebar slot. */
+    detailInSidebar: false,
     bag: 0,
     /** Something was just copied. */
     copied: false,
@@ -231,8 +243,9 @@ export const collection = defineBehavior({
       on: {
         keydown: (event, { api, store }) => {
           const key = (event as KeyboardEvent).key
-          const left = drawerOnLeft(document.querySelector('[data-slot="drawer"]'))
-          const width = store.get().drawerWidth
+          const state = store.get()
+          const left = drawerOnLeft(findSidebar(state.detailInSidebar))
+          const width = state.drawerWidth
           const grow = left ? 'ArrowRight' : 'ArrowLeft'
           const shrink = left ? 'ArrowLeft' : 'ArrowRight'
           if (key === grow)
@@ -248,18 +261,18 @@ export const collection = defineBehavior({
           event.preventDefault()
         },
         dblclick: (_event, { api }) => api.setDrawerWidth(DRAWER_WIDTH.default),
-        pointerdown: (event, { api }) => {
+        pointerdown: (event, { api, store }) => {
           const pointer = event as PointerEvent
           if (pointer.button !== 0)
             return
           const handle = pointer.currentTarget as HTMLElement
-          const drawer = document.querySelector('[data-slot="drawer"]')
-          if (!drawer)
+          const sidebar = findSidebar(store.get().detailInSidebar)
+          if (!sidebar)
             return
           pointer.preventDefault()
           handle.setPointerCapture(pointer.pointerId)
-          const left = drawerOnLeft(drawer)
-          const rect = drawer.getBoundingClientRect()
+          const left = drawerOnLeft(sidebar)
+          const rect = sidebar.getBoundingClientRect()
           api.setResizing(true)
           const move = (e: PointerEvent) => api.setDrawerWidth(left
             ? e.clientX - rect.left
