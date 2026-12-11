@@ -1194,4 +1194,86 @@ describe('native dialog and tooltip bindings (headless)', () => {
 
     cleanup()
   })
+
+  it('preserves existing page focus when opening a non-modal docked dialog', () => {
+    const body = { isConnected: true }
+    const searchInput = {
+      isConnected: true,
+      focus: vi.fn(),
+    }
+    const layoutButton = {
+      isConnected: true,
+      blur: vi.fn(),
+    }
+    const fakeDocument = {
+      body,
+      activeElement: searchInput as unknown as Element | null,
+    }
+    vi.stubGlobal('document', fakeDocument)
+
+    try {
+      const instance = detail({
+        id: 'detail-focus-preserve',
+        open: false,
+        placeholder: true,
+        icon: '',
+        mode: 'dock',
+        direction: 'right',
+      })
+      const fakeDialog = {
+        open: false,
+        isConnected: true,
+        contains: (el: unknown) => el === layoutButton,
+        showModal: vi.fn(),
+        show: vi.fn(function (this: { open: boolean }) {
+          this.open = true
+          fakeDocument.activeElement = layoutButton as unknown as Element
+        }),
+        close: vi.fn(function (this: { open: boolean }) {
+          this.open = false
+        }),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }
+
+      const cleanup = bindDialog(
+        fakeDialog as unknown as HTMLElement,
+        instance.part('panel').store,
+        () => instance.api.close(),
+        state => state.open && state.mode === 'modal',
+        state => state.open || isDetailPlaceholder(state),
+      )
+
+      expect(fakeDialog.show).toHaveBeenCalledTimes(1)
+      expect(searchInput.focus).toHaveBeenCalledWith({ preventScroll: true })
+      expect(layoutButton.blur).not.toHaveBeenCalled()
+
+      // When body was focused before reopening, blur the auto-focused dialog control instead
+      instance.setOptions({
+        id: 'detail-focus-preserve',
+        open: false,
+        placeholder: true,
+        icon: '',
+        mode: 'dock',
+        direction: 'bottom',
+      })
+      fakeDocument.activeElement = body as unknown as Element
+      instance.setOptions({
+        id: 'detail-focus-preserve',
+        open: false,
+        placeholder: true,
+        icon: '',
+        mode: 'dock',
+        direction: 'left',
+      })
+
+      expect(fakeDialog.show).toHaveBeenCalledTimes(2)
+      expect(layoutButton.blur).toHaveBeenCalledTimes(1)
+
+      cleanup()
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
