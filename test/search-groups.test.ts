@@ -17,7 +17,7 @@ import {
 import { matchSketchByGroups } from '../src/utils/sketch-groups'
 
 describe('search groups & limits', () => {
-  it('partitions matches into >90%, >75%, >50%, >30% and hides <30%', () => {
+  it('partitions matches into >95%, >90%, >75%, >50%, >30% and hides <30%', () => {
     const entries: [string, { score: number, textScore: number }][] = [
       [
         'exact',
@@ -54,24 +54,43 @@ describe('search groups & limits', () => {
     ]
 
     const result = groupScoredMatches(entries)
-    expect(result.groups.map(g => g.id)).toEqual(['90', '75', '50', '30'])
-    expect(result.groups.map(g => g.label)).toEqual(['>90%', '>75%', '>50%', '>30%'])
-    expect(result.groups[0].icons).toEqual(['exact', 'near-exact'])
-    expect(result.groups[1].icons).toEqual(['strong'])
-    expect(result.groups[2].icons).toEqual(['good'])
-    expect(result.groups[3].icons).toEqual(['partial', 'borderline'])
+    expect(result.groups.map(g => g.id)).toEqual([
+      '95',
+      '90',
+      '75',
+      '50',
+      '30',
+    ])
+    expect(result.groups.map(g => g.label)).toEqual([
+      '>95%',
+      '>90%',
+      '>75%',
+      '>50%',
+      '>30%',
+    ])
+    expect(result.groups[0].icons).toEqual(['exact'])
+    expect(result.groups[1].icons).toEqual(['near-exact'])
+    expect(result.groups[2].icons).toEqual(['strong'])
+    expect(result.groups[3].icons).toEqual(['good'])
+    expect(result.groups[4].icons).toEqual(['partial', 'borderline'])
     expect(result.icons).not.toContain('too-low-1')
     expect(result.icons).not.toContain('too-low-2')
     expect(result.scores.has('too-low-1')).toBe(false)
     expect(result.totalMatched).toBe(6)
   })
 
-  it('keeps >90% unlimited while enforcing per-group limits on lower tiers', () => {
+  it('keeps >95% unlimited while enforcing per-group limits on >90% and lower tiers', () => {
     const entries: [string, { score: number }][] = []
     for (let i = 0; i < 220; i++) {
       entries.push([
+        `exact-${i}`,
+        { score: 0.99 - i * 0.0001 },
+      ])
+    }
+    for (let i = 0; i < 200; i++) {
+      entries.push([
         `top-${i}`,
-        { score: 0.95 - i * 0.0001 },
+        { score: 0.94 - i * 0.0001 },
       ])
     }
     for (let i = 0; i < 180; i++) {
@@ -102,15 +121,18 @@ describe('search groups & limits', () => {
     const result = groupScoredMatches(entries)
     const byId = Object.fromEntries(result.groups.map(g => [g.id, g]))
 
-    // >90% has unlimited items (exceeds old 150 cap cleanly)
-    expect(byId['90'].icons.length).toBe(220)
-    expect(byId['90'].total).toBe(220)
+    // >95% has unlimited items
+    expect(byId['95'].icons.length).toBe(220)
+    expect(byId['95'].total).toBe(220)
 
-    // Lower tiers respect their configured limits while preserving total match counts
+    // >90% and lower tiers respect their configured limits while preserving total match counts
+    const limit90 = SEARCH_GROUPS.find(g => g.id === '90')!.limit
     const limit75 = SEARCH_GROUPS.find(g => g.id === '75')!.limit
     const limit50 = SEARCH_GROUPS.find(g => g.id === '50')!.limit
     const limit30 = SEARCH_GROUPS.find(g => g.id === '30')!.limit
 
+    expect(byId['90'].icons.length).toBe(limit90)
+    expect(byId['90'].total).toBe(200)
     expect(byId['75'].icons.length).toBe(limit75)
     expect(byId['75'].total).toBe(180)
     expect(byId['50'].icons.length).toBe(limit50)
@@ -123,7 +145,9 @@ describe('search groups & limits', () => {
   })
 
   it('omits empty groups and handles boundary scores cleanly', () => {
-    expect(getSearchGroupId(1)).toBe('90')
+    expect(getSearchGroupId(1)).toBe('95')
+    expect(getSearchGroupId(0.95)).toBe('95')
+    expect(getSearchGroupId(0.949)).toBe('90')
     expect(getSearchGroupId(0.9)).toBe('90')
     expect(getSearchGroupId(0.899)).toBe('75')
     expect(getSearchGroupId(0.75)).toBe('75')
@@ -250,7 +274,7 @@ describe('matchSketchByGroups', () => {
     }
   }
 
-  it('matches sketch-svg-match scores accurately and removes the 150-icon limit for >90%', () => {
+  it('matches sketch-svg-match scores accurately and keeps >95% unlimited while capping >90%', () => {
     const plusBody = '<path fill="none" stroke="currentColor" stroke-width="2" d="M12 5v14M5 12h14"/>'
     const icons = Array.from({ length: 180 }, (_, i) => ({
       id: `plus-${i}`,
@@ -281,9 +305,9 @@ describe('matchSketchByGroups', () => {
       const grouped = matchSketchByGroups(idx, strokes)
       const direct = match(idx, strokes, { limit: 10 })
 
-      // All 180 identical plus icons score >90% and are returned (not clipped at 150)
-      expect(grouped.groupTotals?.['90']).toBe(180)
-      expect(grouped.matches.filter(m => m.score >= 0.9).length).toBe(180)
+      // All 180 identical plus icons score >95% and are returned (unlimited)
+      expect(grouped.groupTotals?.['95']).toBe(180)
+      expect(grouped.matches.filter(m => m.score >= 0.95).length).toBe(180)
 
       // Top score matches sketch-svg-match's own match() output
       expect(grouped.matches[0].score).toBeCloseTo(direct[0].score, 5)

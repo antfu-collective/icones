@@ -59,8 +59,8 @@ function hammingDistance(qVecs: Uint8Array, vecs: Uint8Array, base: number, dims
 /**
  * Match freehand sketch strokes against one or more `SketchIndex` chunks in a single pass,
  * removing the fixed global 150-icon limit and applying per-tier limits instead:
- * - `>90%`: unlimited
- * - `>75%`, `>50%`, `>30%`: capped to each group's configured limit
+ * - `>95%`: unlimited
+ * - `>90%`, `>75%`, `>50%`, `>30%`: capped to each group's configured limit
  * - `<30%`: excluded (`limit: 0`)
  *
  * When `includeBelowMinScore` is true (used alongside an active text search with `filterIds`),
@@ -91,18 +91,22 @@ export function matchSketchByGroups(
   const includeAll = Boolean(options.includeBelowMinScore)
 
   const configs = options.groups ?? SEARCH_GROUPS
+  const limit90 = configs.find(g => g.id === '90')?.limit ?? 150
   const limit75 = configs.find(g => g.id === '75')?.limit ?? 100
   const limit50 = configs.find(g => g.id === '50')?.limit ?? 60
   const limit30 = configs.find(g => g.id === '30')?.limit ?? 30
 
   const allMatches: SketchMatch[] = []
+  const bucket95: SketchMatch[] = []
   const bucket90: SketchMatch[] = []
   const bucket75: SketchMatch[] = []
   const bucket50: SketchMatch[] = []
   const bucket30: SketchMatch[] = []
+  let min90 = Number.NEGATIVE_INFINITY
   let min75 = Number.NEGATIVE_INFINITY
   let min50 = Number.NEGATIVE_INFINITY
   let min30 = Number.NEGATIVE_INFINITY
+  let total95 = 0
   let total90 = 0
   let total75 = 0
   let total50 = 0
@@ -115,9 +119,14 @@ export function matchSketchByGroups(
     }
     if (sim < SEARCH_MIN_SCORE)
       return
-    if (sim >= 0.9) {
+    if (sim >= 0.95) {
+      total95++
+      bucket95.push({ id, score: sim })
+    }
+    else if (sim >= 0.9) {
       total90++
-      bucket90.push({ id, score: sim })
+      if (limit90 > 0 && sim > min90)
+        min90 = insertTopK(bucket90, limit90, id, sim)
     }
     else if (sim >= 0.75) {
       total75++
@@ -187,7 +196,9 @@ export function matchSketchByGroups(
     return { matches: allMatches }
   }
 
-  bucket90.sort((a, b) => b.score - a.score)
+  bucket95.sort((a, b) => b.score - a.score)
+  if (bucket90.length < limit90)
+    bucket90.sort((a, b) => b.score - a.score)
   if (bucket75.length < limit75)
     bucket75.sort((a, b) => b.score - a.score)
   if (bucket50.length < limit50)
@@ -197,12 +208,14 @@ export function matchSketchByGroups(
 
   return {
     matches: [
+      ...bucket95,
       ...bucket90,
       ...bucket75,
       ...bucket50,
       ...bucket30,
     ],
     groupTotals: {
+      95: total95,
       90: total90,
       75: total75,
       50: total50,

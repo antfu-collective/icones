@@ -529,7 +529,8 @@ export function areSketchSearchResultsEqual(
     return true
   if (!ta || !tb)
     return false
-  return ta['90'] === tb['90']
+  return ta['95'] === tb['95']
+    && ta['90'] === tb['90']
     && ta['75'] === tb['75']
     && ta['50'] === tb['50']
     && ta['30'] === tb['30']

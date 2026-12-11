@@ -1,4 +1,4 @@
-export type SearchGroupId = '90' | '75' | '50' | '30'
+export type SearchGroupId = '95' | '90' | '75' | '50' | '30'
 
 export interface SearchGroupConfig {
   id: SearchGroupId
@@ -17,7 +17,8 @@ export const SEARCH_MIN_SCORE = 0.3
 
 /**
  * Relevance score tiers for text search and drawing search results.
- * - `>90%`: unlimited
+ * - `>95%`: unlimited
+ * - `>90%`: limited to 150
  * - `>75%`: limited to 100
  * - `>50%`: limited to 60
  * - `>30%`: limited to 30
@@ -25,10 +26,16 @@ export const SEARCH_MIN_SCORE = 0.3
  */
 export const SEARCH_GROUPS: readonly SearchGroupConfig[] = [
   {
+    id: '95',
+    min: 0.95,
+    label: '>95%',
+    limit: Number.POSITIVE_INFINITY,
+  },
+  {
     id: '90',
     min: 0.9,
     label: '>90%',
-    limit: Number.POSITIVE_INFINITY,
+    limit: 150,
   },
   {
     id: '75',
@@ -106,6 +113,8 @@ export interface RichTooltipPayload {
 }
 
 export function getSearchGroupId(score: number): SearchGroupId | null {
+  if (score >= 0.95)
+    return '95'
   if (score >= 0.9)
     return '90'
   if (score >= 0.75)

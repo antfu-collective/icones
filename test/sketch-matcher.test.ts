@@ -210,8 +210,8 @@ describe('worker sketch matcher', () => {
 
     const grouped = await matcher.matchGrouped(idx, plusStrokes)
     expect(grouped.matches[0].id).toBe('plus')
-    expect(grouped.matches[0].score).toBeGreaterThan(0.9)
-    expect(grouped.groupTotals?.['90']).toBeGreaterThanOrEqual(1)
+    expect(grouped.matches[0].score).toBeGreaterThan(0.95)
+    expect(grouped.groupTotals?.['95']).toBeGreaterThanOrEqual(1)
 
     const filtered = await matcher.matchGrouped(idx, plusStrokes, {
       filterIds: new Set(['circle', 'square-filled']),

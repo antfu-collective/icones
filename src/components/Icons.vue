@@ -1199,10 +1199,16 @@ useEventListener('scroll', clearHover, { capture: true, passive: true })
   background: transparent;
 }
 
+.icons-group-badge[data-score-tier='95'] {
+  color: var(--k-accent);
+  border-color: color-mix(in srgb, var(--k-accent) 42%, transparent);
+  background: color-mix(in srgb, var(--k-accent) 16%, transparent);
+}
+
 .icons-group-badge[data-score-tier='90'] {
   color: var(--k-accent);
-  border-color: color-mix(in srgb, var(--k-accent) 34%, transparent);
-  background: color-mix(in srgb, var(--k-accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--k-accent) 28%, transparent);
+  background: color-mix(in srgb, var(--k-accent) 10%, transparent);
 }
 
 .icons-group-badge[data-score-tier='75'] {

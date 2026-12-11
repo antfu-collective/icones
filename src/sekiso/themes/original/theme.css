@@ -171,6 +171,7 @@ html[data-theme].dark {
   color: var(--k-muted);
 }
 
+.anchor-tooltip-score[data-score-tier='95'],
 .anchor-tooltip-score[data-score-tier='90'] {
   color: var(--k-accent);
 }
