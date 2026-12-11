@@ -33,6 +33,7 @@ import {
   requestIconLoad,
 } from '../utils/icon-render'
 import { ensureAliasIndex, getCachedAliasIndex } from '../utils/related-icons'
+import { formatScoreBreakdown, formatScorePercent } from '../utils/search-groups'
 import { getCollectionSketchIndex } from '../utils/sketch-search'
 
 interface AnimNode {
@@ -78,6 +79,7 @@ const EDGE_FADE_MARGIN_PX = 96
 const {
   icons,
   iconSource,
+  searchScores,
   namespace,
   search,
   current,
@@ -188,6 +190,16 @@ const activeGraphPool = computed(() => {
     : icons.value
 })
 
+const searchScoreNumbers = computed<ReadonlyMap<string, number> | undefined>(() => {
+  const details = searchScores.value
+  if (!details || details.size === 0)
+    return undefined
+  const map = new Map<string, number>()
+  for (const [id, detail] of details)
+    map.set(id, detail.score)
+  return map
+})
+
 const activeRoots = computed<string[]>(() => {
   const pool = icons.value
   if (!pool.length)
@@ -200,7 +212,8 @@ const activeRoots = computed<string[]>(() => {
     searchDriven: !currentNodeName.value,
     overview: isOverviewMode.value,
     categories: collectionCategories.value,
-    maxCenters: 6,
+    scores: searchScoreNumbers.value,
+    maxCenters: isOverviewMode.value ? 6 : 36,
     fallbackPool: hasActiveQuery.value && !graphSearchOnly.value
       ? iconSource.value
       : undefined,
@@ -309,6 +322,7 @@ watch([
 watch([
   icons,
   iconSource,
+  searchScores,
   collectionIndex,
   collectionCategories,
   aliasReady,
@@ -372,6 +386,10 @@ const adjacency = computed(() => {
 
 const hoveredNode = computed(() => hoveredId.value
   ? nodeById.value.get(hoveredId.value) ?? null
+  : null)
+
+const hoveredMatchDetail = computed(() => (hoveredNode.value && hasActiveQuery.value)
+  ? (searchScores.value?.get(hoveredNode.value.id) ?? null)
   : null)
 
 const rootNode = computed(() => graph.value.rootId
@@ -1991,6 +2009,15 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
           </span>
           <span class="inspector-kind" :class="`kind-tag-${hoveredNode.kind}`">
             {{ relationLabel(hoveredNode) }}
+          </span>
+          <span v-if="hoveredMatchDetail" class="inspector-scores">
+            {{ formatScorePercent(hoveredMatchDetail.score) }}
+            <template v-if="hoveredMatchDetail.textScore !== undefined && hoveredMatchDetail.sketchScore !== undefined">
+              ({{ formatScoreBreakdown(hoveredMatchDetail) }})
+            </template>
+            <template v-else-if="hoveredMatchDetail.predictedFrom">
+              · via "{{ hoveredMatchDetail.predictedFrom.word }}"
+            </template>
           </span>
           <span v-if="hoveredNode.depth > 0" class="inspector-scores">
             <template v-if="hoveredNode.semanticScore > 0">

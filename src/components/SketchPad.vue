@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Stroke, StrokePoint } from 'sketch-svg-match'
+import type { SketchSearchResult } from '../utils/sketch-groups'
 import type { SketchIndexSource, SketchLoadProgress } from '../utils/sketch-search'
 import { enabledCollections } from '../data'
 import { IconSetKey } from '../hooks'
@@ -7,7 +8,7 @@ import { isDark, isFavoritedCollection, recentIconIds, savedLicenseIds, sketchAl
 import { eraseSketchStrokes } from '../utils/sketch-eraser'
 import SketchMatchWorker from '../utils/sketch-match-worker?worker'
 import {
-  areStringArraysEqual,
+  areSketchSearchResultsEqual,
   createAdaptiveSketchScheduler,
   createWorkerSketchMatcher,
 } from '../utils/sketch-matcher'
@@ -21,7 +22,6 @@ import {
 
 const COMPACT_SIZE = 180
 const EXPANDED_SIZE = 300
-const MATCH_LIMIT = 150
 const MIN_POINT_DISTANCE = 0.008
 const ACTIVE_MOTION_WINDOW_MS = 140
 
@@ -47,7 +47,16 @@ function scheduleAfterPaint(callback: () => void) {
   afterPaintChannel.port2.postMessage(null)
 }
 
-const { collectionId, sketchMatches, sketchQuery, sketchWrap, canWrapIcons } = inject(IconSetKey)!
+const {
+  icons,
+  collectionId,
+  sketchMatches,
+  sketchFilterIds,
+  hasTextSearch,
+  sketchQuery,
+  sketchWrap,
+  canWrapIcons,
+} = inject(IconSetKey)!
 
 const boxRef = ref<HTMLElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
@@ -77,7 +86,7 @@ let matchInFlight = false
 let pendingMatch: { immediate: boolean } | null = null
 let dispatchGeneration = 0
 let strokeRevision = 0
-let deferredResult: { ids: string[], elapsedMs: number, generation: number, revision: number } | null = null
+let deferredResult: { result: SketchSearchResult, elapsedMs: number, generation: number, revision: number } | null = null
 let measuringCommit = false
 let isUnmounted = false
 
@@ -136,7 +145,7 @@ const statusText = computed(() => {
   if (!hasStrokes.value)
     return 'Draw to match'
   if (lastQueryMs.value != null)
-    return `${matchCount.value} · ${lastQueryMs.value.toFixed(1)} ms`
+    return `${icons.value.length} · ${lastQueryMs.value.toFixed(1)} ms`
   return ''
 })
 
@@ -304,21 +313,21 @@ function cancelMatchTimer() {
   }
 }
 
-function commitMatches(ids: string[], elapsedMs: number) {
+function commitMatches(result: SketchSearchResult, elapsedMs: number) {
   deferredResult = null
   lastQueryMs.value = elapsedMs
-  matchCount.value = ids.length
-  if (areStringArraysEqual(sketchMatches.value, ids))
+  matchCount.value = result.matches.length
+  if (areSketchSearchResultsEqual(sketchMatches.value, result))
     return
 
   if (measuringCommit) {
-    sketchMatches.value = ids
+    sketchMatches.value = result
     return
   }
 
   measuringCommit = true
   const flushStart = performance.now()
-  sketchMatches.value = ids
+  sketchMatches.value = result
   void nextTick(() => {
     const flushMs = performance.now() - flushStart
     if (isUnmounted) {
@@ -382,7 +391,7 @@ function dispatchMatch(immediate: boolean) {
     && deferredResult.revision === strokeRevision
   ) {
     const ready = deferredResult
-    commitMatches(ready.ids, ready.elapsedMs)
+    commitMatches(ready.result, ready.elapsedMs)
     return
   }
 
@@ -402,7 +411,10 @@ function dispatchMatch(immediate: boolean) {
   matchInFlight = true
   lastMatchDispatchAt = performance.now()
 
-  void sketchMatcher.match(index, scaled, MATCH_LIMIT)
+  void sketchMatcher.matchGrouped(index, scaled, {
+    filterIds: sketchFilterIds.value,
+    includeBelowMinScore: hasTextSearch.value,
+  })
     .then((result) => {
       matchInFlight = false
       if (isUnmounted || generation !== dispatchGeneration) {
@@ -419,13 +431,17 @@ function dispatchMatch(immediate: boolean) {
         return
       }
 
+      const payload: SketchSearchResult = {
+        matches: result.matches,
+        groupTotals: result.groupTotals,
+      }
       const policy = adaptiveScheduler.getPolicy()
       const activelyMoving = activePointerId !== null
         && (performance.now() - lastPointerMoveAt) < ACTIVE_MOTION_WINDOW_MS
 
       if (activelyMoving && policy.deferMidStrokeCommit) {
         deferredResult = {
-          ids: result.ids,
+          result: payload,
           elapsedMs: result.elapsedMs,
           generation,
           revision,
@@ -433,7 +449,7 @@ function dispatchMatch(immediate: boolean) {
         scheduleLiveMatch()
       }
       else {
-        commitMatches(result.ids, result.elapsedMs)
+        commitMatches(payload, result.elapsedMs)
       }
 
       flushPendingMatch()
@@ -722,7 +738,7 @@ async function loadIndexForCurrentScope() {
         ? err.message
         : 'Failed to load visual index'
       if (hasStrokes.value)
-        sketchMatches.value = []
+        sketchMatches.value = { matches: [] }
     }
   }
   finally {
@@ -773,6 +789,13 @@ watch(currentScopeKey, () => {
   sketchMatches.value = null
   if (hasStrokes.value)
     void loadIndexForCurrentScope()
+})
+
+watch([sketchFilterIds, hasTextSearch], () => {
+  if (hasStrokes.value && currentIndex.value) {
+    strokeRevision++
+    dispatchMatch(true)
+  }
 })
 
 watch([isDark, themeName], () => {

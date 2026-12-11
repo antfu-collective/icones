@@ -1,8 +1,25 @@
 <script setup lang="ts">
+import type { HighlightSegment, SearchGroupId } from '../utils/search-groups'
+import {
+  formatScoreBreakdown,
+  formatScorePercent,
+  getSearchGroupId,
+  parseRichTooltipPayload,
+  splitHighlightSegments,
+} from '../utils/search-groups'
 import { createTooltipController } from '../utils/tooltip'
+
+interface ResolvedRichTooltip {
+  segments: HighlightSegment[]
+  hasHighlight: boolean
+  scoreLabel: string
+  tier: SearchGroupId | null
+  detailLine: string
+}
 
 const tooltipRef = ref<HTMLElement>()
 const text = ref('')
+const rich = ref<ResolvedRichTooltip | null>(null)
 const fallbackStyle = ref<Record<string, string>>({})
 
 const supportsAnchor = typeof CSS !== 'undefined'
@@ -12,6 +29,42 @@ const supportsAnchor = typeof CSS !== 'undefined'
 let activeEl: HTMLElement | null = null
 let activeDialog: HTMLDialogElement | null = null
 let attrObserver: MutationObserver | null = null
+
+function resolveRichContent(el: HTMLElement): ResolvedRichTooltip | null {
+  const payload = parseRichTooltipPayload(el.dataset.tooltipRich)
+  if (!payload)
+    return null
+  const terms = payload.terms ?? []
+  const segments = splitHighlightSegments(payload.name, terms)
+  const hasHighlight = segments.some(s => s.match)
+  const scoreLabel = payload.score !== undefined
+    ? formatScorePercent(payload.score)
+    : ''
+  const tier = payload.score !== undefined
+    ? getSearchGroupId(payload.score)
+    : null
+  const detailLine = payload.score !== undefined
+    ? formatScoreBreakdown({
+        score: payload.score,
+        textScore: payload.textScore,
+        sketchScore: payload.sketchScore,
+        predictedFrom: payload.predictedWord
+          ? {
+              from: '',
+              word: payload.predictedWord,
+              kind: payload.predictedKind ?? 'related',
+            }
+          : undefined,
+      })
+    : ''
+  return {
+    segments,
+    hasHighlight,
+    scoreLabel,
+    tier,
+    detailLine,
+  }
+}
 
 function findAnchor(target: EventTarget | null): HTMLElement | null {
   if (!(target instanceof Element))
@@ -40,6 +93,7 @@ function hidePopover() {
   }
   activeDialog = null
   text.value = ''
+  rich.value = null
   const tip = tooltipRef.value
   if (tip && typeof tip.hidePopover === 'function') {
     try {
@@ -64,10 +118,13 @@ if (typeof MutationObserver !== 'undefined') {
       return
     }
     const next = activeEl.dataset.tooltip
-    if (!next)
+    if (!next) {
       controller.leave()
-    else
+    }
+    else {
       text.value = next
+      rich.value = resolveRichContent(activeEl)
+    }
   })
 }
 
@@ -93,11 +150,12 @@ function showPopover(el: HTMLElement): boolean {
 
     attrObserver?.observe(el, {
       attributes: true,
-      attributeFilter: ['data-tooltip'],
+      attributeFilter: ['data-tooltip', 'data-tooltip-rich'],
     })
   }
 
   text.value = label
+  rich.value = resolveRichContent(el)
   updateFallbackPosition(el)
 
   if (typeof tip.showPopover === 'function') {
@@ -184,8 +242,31 @@ onUnmounted(() => controller.dismiss())
     popover="manual"
     role="tooltip"
     class="anchor-tooltip"
+    :data-rich="rich ? '' : undefined"
     :style="fallbackStyle"
   >
-    {{ text }}
+    <div v-if="rich" class="anchor-tooltip-rich">
+      <div class="anchor-tooltip-head">
+        <span class="anchor-tooltip-name" :class="{ 'has-hl': rich.hasHighlight }">
+          <template v-for="(seg, idx) of rich.segments" :key="idx">
+            <mark v-if="seg.match" class="anchor-tooltip-hl">{{ seg.text }}</mark>
+            <template v-else>{{ seg.text }}</template>
+          </template>
+        </span>
+        <span
+          v-if="rich.scoreLabel"
+          class="anchor-tooltip-score"
+          :data-score-tier="rich.tier ?? undefined"
+        >
+          {{ rich.scoreLabel }}
+        </span>
+      </div>
+      <div v-if="rich.detailLine" class="anchor-tooltip-meta">
+        {{ rich.detailLine }}
+      </div>
+    </div>
+    <template v-else>
+      {{ text }}
+    </template>
   </div>
 </template>

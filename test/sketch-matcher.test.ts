@@ -202,6 +202,25 @@ describe('worker sketch matcher', () => {
     matcher.dispose()
   })
 
+  it('matches grouped results off-thread with scores, groupTotals, and filterIds', async () => {
+    vi.stubGlobal('Worker', class MockWorker {})
+    const pair = createMockWorkerPair()
+    const matcher = createWorkerSketchMatcher(() => pair.workerClient)
+    const idx = createIndex(sampleIcons, { algorithm: 'hybrid' })
+
+    const grouped = await matcher.matchGrouped(idx, plusStrokes)
+    expect(grouped.matches[0].id).toBe('plus')
+    expect(grouped.matches[0].score).toBeGreaterThan(0.95)
+    expect(grouped.groupTotals?.['95']).toBeGreaterThanOrEqual(1)
+
+    const filtered = await matcher.matchGrouped(idx, plusStrokes, {
+      filterIds: new Set(['circle', 'square-filled']),
+      includeBelowMinScore: true,
+    })
+    expect(filtered.matches.map(m => m.id).sort()).toEqual(['circle', 'square-filled'])
+    matcher.dispose()
+  })
+
   it('falls back to synchronous matching when Worker is unavailable', async () => {
     vi.stubGlobal('Worker', undefined)
     const createWorker = vi.fn()

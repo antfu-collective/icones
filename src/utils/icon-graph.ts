@@ -508,7 +508,7 @@ export function pickCollectionHubs(
 
 /**
  * Select the most confident center icon(s) for the current browsing, search, or drawing state.
- * Returns multiple top matches (up to 6) for active text search or sketch drawing results,
+ * Picks score-ranked top matches (not capped at 5 icons) for active text search or sketch drawing,
  * diverse landmark hubs for an unselected collection overview (`overview: true`),
  * and a single focal icon for direct selection.
  */
@@ -521,6 +521,8 @@ export function pickCenterMatches(
     isSketch?: boolean
     searchDriven?: boolean
     maxCenters?: number
+    /** Optional per-icon match scores in [0, 1] used to pick all top-tier matches cleanly. */
+    scores?: ReadonlyMap<string, number>
     /** When true and nothing is selected or searched, return diverse landmark hubs for an overview constellation. */
     overview?: boolean
     categories?: Record<string, string[]>
@@ -531,7 +533,8 @@ export function pickCenterMatches(
   if (!pool.length)
     return []
 
-  const maxCenters = Math.max(1, Math.min(7, options.maxCenters ?? 6))
+  const maxOverviewHubs = Math.max(1, Math.min(7, options.maxCenters ?? 6))
+  const maxSearchCenters = Math.max(1, options.maxCenters ?? 36)
   const hasQuery = Boolean(options.search?.trim() || options.isSketch)
   const inAllowedPool = (id: string) => pool.includes(id) || Boolean(options.fallbackPool?.includes(id))
 
@@ -539,10 +542,62 @@ export function pickCenterMatches(
   if (options.focus && inAllowedPool(options.focus))
     return [options.focus]
 
-  // Active search or sketch drawing: place the most confident top matches in the center cluster
+  // Active search or sketch drawing: place all top-tier confident matches in the center cluster
   if (hasQuery && (options.searchDriven || !options.current || !inAllowedPool(options.current))) {
+    const scoreMap = options.scores
+    if (scoreMap && scoreMap.size > 0) {
+      const scored: { id: string, score: number }[] = []
+      for (let i = 0; i < pool.length; i++) {
+        const id = pool[i]
+        const s = scoreMap.get(id)
+        if (s !== undefined)
+          scored.push({ id, score: s })
+      }
+      if (scored.length > 0) {
+        const topScore = scored[0].score
+        // When `>90%` matches exist, include all of them up to `maxSearchCenters`
+        if (topScore >= 0.9) {
+          const centers: string[] = []
+          for (let i = 0; i < scored.length && centers.length < maxSearchCenters; i++) {
+            if (scored[i].score >= 0.9)
+              centers.push(scored[i].id)
+            else
+              break
+          }
+          if (centers.length > 0)
+            return centers
+        }
+
+        // Otherwise pick the highest populated score tier; if sparse (<6), also pull close next-tier matches
+        const tierMin = topScore >= 0.75
+          ? 0.75
+          : (topScore >= 0.5
+              ? 0.5
+              : 0.3)
+        const centers: string[] = []
+        for (let i = 0; i < scored.length && centers.length < maxSearchCenters; i++) {
+          if (scored[i].score >= tierMin)
+            centers.push(scored[i].id)
+          else
+            break
+        }
+        if (centers.length < 6 && centers.length < scored.length) {
+          const softFloor = Math.max(0.3, topScore - 0.18)
+          const softCap = Math.min(maxSearchCenters, 16)
+          for (let i = centers.length; i < scored.length && centers.length < softCap; i++) {
+            if (scored[i].score >= softFloor)
+              centers.push(scored[i].id)
+            else
+              break
+          }
+        }
+        if (centers.length > 0)
+          return centers
+      }
+    }
+
     if (options.isSketch)
-      return pool.slice(0, Math.min(maxCenters, pool.length))
+      return pool.slice(0, Math.min(maxSearchCenters, pool.length))
 
     const queryWords = (options.search ?? '')
       .trim()
@@ -551,12 +606,11 @@ export function pickCenterMatches(
       .filter(w => w.length > 0 && !/^['^$!|]/.test(w))
 
     const centers: string[] = [pool[0]]
-    const limit = Math.min(maxCenters, pool.length)
+    const limit = Math.min(maxSearchCenters, pool.length)
     for (let i = 1; i < limit; i++) {
       const candidate = pool[i]
       const bare = stripPrefix(candidate).toLowerCase()
-      // Include top ranked results that directly match query words or sit in the top 5 confident hits
-      if (i < 5 || !queryWords.length || queryWords.some(w => bare.includes(w)))
+      if (!queryWords.length || queryWords.some(w => bare.includes(w)))
         centers.push(candidate)
     }
     return centers
@@ -568,7 +622,7 @@ export function pickCenterMatches(
   if (options.overview) {
     return pickCollectionHubs(pool, {
       categories: options.categories,
-      maxHubs: maxCenters,
+      maxHubs: maxOverviewHubs,
     })
   }
 
@@ -929,7 +983,6 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
     aliasIndex,
   } = options
   const maxDepth = Math.max(1, Math.min(5, options.maxDepth ?? 4))
-  const maxNodes = Math.max(8, Math.min(260, options.maxNodes ?? LEVEL_TOTAL_CAPS[maxDepth] ?? 175))
 
   const searchOnly = Boolean(options.searchOnly && searchMatches !== undefined)
   const effectivePool = searchOnly
@@ -950,6 +1003,8 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
   if (searchOnly && !rawRoots.length && effectivePool.length > 0)
     rawRoots = [effectivePool[0]]
   const primaryRoot = rawRoots[0] ?? ''
+  const baseMaxNodes = options.maxNodes ?? LEVEL_TOTAL_CAPS[maxDepth] ?? 175
+  const maxNodes = Math.max(8, Math.min(320, Math.max(baseMaxNodes, rawRoots.length + 24)))
 
   if (!primaryRoot || !effectivePool.length) {
     return {
@@ -1110,7 +1165,7 @@ export function buildIconRelationGraph(options: BuildIconGraphOptions): IconGrap
     const baseBranchCap = LEVEL_BRANCH_CAPS[depth] ?? 2
     // Distribute level-1 branch budget evenly when multiple center roots share depth 0
     const branchCap = depth === 0 && rootNodes.length > 1
-      ? Math.max(3, Math.ceil(18 / rootNodes.length))
+      ? Math.max(2, Math.ceil(24 / rootNodes.length))
       : baseBranchCap
     const baseLevelTotalCap = Math.min(maxNodes, (LEVEL_TOTAL_CAPS[depth + 1] ?? maxNodes) + (rootNodes.length - 1))
     const levelTotalCap = depth === 0 && rootNodes.length > 1
@@ -1801,9 +1856,10 @@ export function layoutIconGraph(
     }
   }
 
-  // Place center root(s) cleanly around (0, 0)
+  // Place center root(s) cleanly around (0, 0) using concentric core rings for large match clusters
   const rootCount = roots.length
   const pinnedCoords: { x: number, y: number }[] = []
+  let maxCoreRadius = 0
   if (rootCount === 1) {
     roots[0].worldX = 0
     roots[0].worldY = 0
@@ -1816,12 +1872,14 @@ export function layoutIconGraph(
     roots[1].worldX = 46
     roots[1].worldY = 0
     roots[1].angle = 0
+    maxCoreRadius = 46
   }
   else if (overviewRing) {
     // Open symmetrical ring with no single "selected" icon at the origin
     const ringR = rootCount <= 3
       ? 64
       : 96
+    maxCoreRadius = ringR
     for (let i = 0; i < rootCount; i++) {
       const a = -Math.PI * 0.5 + (i * Math.PI * 2) / rootCount
       roots[i].worldX = Math.cos(a) * ringR
@@ -1831,6 +1889,7 @@ export function layoutIconGraph(
   }
   else if (rootCount === 3) {
     const r = 54
+    maxCoreRadius = r
     for (let i = 0; i < 3; i++) {
       const a = -Math.PI * 0.5 + (i * Math.PI * 2) / 3
       roots[i].worldX = Math.cos(a) * r
@@ -1839,17 +1898,29 @@ export function layoutIconGraph(
     }
   }
   else {
-    // Primary match at exact origin; remaining confident center matches form a tight inner core ring
+    // Primary match at exact origin; remaining top matches fill concentric hexagonal core rings
     roots[0].worldX = 0
     roots[0].worldY = 0
     roots[0].angle = 0
-    const innerR = 92
-    const ringCount = rootCount - 1
-    for (let i = 1; i < rootCount; i++) {
-      const a = -Math.PI * 0.5 + ((i - 1) * Math.PI * 2) / ringCount
-      roots[i].worldX = Math.cos(a) * innerR
-      roots[i].worldY = Math.sin(a) * innerR
-      roots[i].angle = a
+    let placed = 1
+    let ringIdx = 1
+    while (placed < rootCount) {
+      const capacity = 6 * ringIdx
+      const countInRing = Math.min(capacity, rootCount - placed)
+      const r = 92 * ringIdx
+      maxCoreRadius = r
+      const phaseOffset = ringIdx % 2 === 0
+        ? Math.PI / countInRing
+        : 0
+      for (let k = 0; k < countInRing; k++) {
+        const a = -Math.PI * 0.5 + phaseOffset + (k * Math.PI * 2) / countInRing
+        const node = roots[placed + k]
+        node.worldX = Math.cos(a) * r
+        node.worldY = Math.sin(a) * r
+        node.angle = a
+      }
+      placed += countInRing
+      ringIdx++
     }
   }
   for (let i = 0; i < roots.length; i++)
@@ -1879,7 +1950,7 @@ export function layoutIconGraph(
     root: 0,
   }
   const ringOffset = rootCount >= 4
-    ? 48
+    ? Math.max(48, maxCoreRadius - 44)
     : (rootCount > 1
         ? 26
         : 0)

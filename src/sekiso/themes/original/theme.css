@@ -126,6 +126,66 @@ html[data-theme].dark {
   }
 }
 
+.anchor-tooltip[data-rich] {
+  max-width: min(340px, calc(100vw - 16px));
+  padding: 6px 9px;
+}
+
+.anchor-tooltip-rich {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.anchor-tooltip-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.anchor-tooltip-name {
+  font-family: var(--k-font-mono);
+  font-size: 0.75rem;
+  color: var(--k-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.anchor-tooltip-name.has-hl {
+  color: var(--k-muted);
+}
+
+.anchor-tooltip-hl {
+  background: transparent;
+  color: var(--k-accent);
+  font-weight: 600;
+}
+
+.anchor-tooltip-score {
+  flex: none;
+  font-family: var(--k-font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--k-muted);
+}
+
+.anchor-tooltip-score[data-score-tier='95'],
+.anchor-tooltip-score[data-score-tier='90'] {
+  color: var(--k-accent);
+}
+
+.anchor-tooltip-score[data-score-tier='75'] {
+  color: var(--k-fg);
+}
+
+.anchor-tooltip-meta {
+  font-size: 0.6875rem;
+  color: var(--k-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 @position-try --tooltip-bottom-end {
   inset: auto;
   top: calc(anchor(bottom) + 6px);

@@ -1,5 +1,7 @@
 import type { ComputedRef, InjectionKey, Ref } from 'vue'
 import type { CollectionListType } from '../sekiso/behavior/collection'
+import type { SearchMatchDetail, SearchResultGroup } from '../utils/search-groups'
+import type { SketchSearchResult } from '../utils/sketch-groups'
 
 export interface SketchWrapSpacer {
   width: number
@@ -11,6 +13,14 @@ export interface IconSetContext {
   icons: Readonly<Ref<string[]>>
   /** Collection icons filtered by category/variant, before text search or sketch matching. */
   iconSource: Readonly<Ref<string[]>>
+  /** Grouped search/drawing results by score tier (`>90%`, `>75%`, `>50%`, `>30%`), or `null` when browsing ungrouped. */
+  searchGroups: Readonly<Ref<readonly SearchResultGroup[] | null>>
+  /** Per-icon detailed score breakdown (text, drawing, matched terms) for active search/drawing. */
+  searchScores: Readonly<Ref<ReadonlyMap<string, SearchMatchDetail> | null>>
+  /** Optional allowlist of icon IDs for sketch matching when text/category/variant filters are active. */
+  sketchFilterIds: Readonly<Ref<ReadonlySet<string> | undefined>>
+  /** True when a non-empty text search query is active. */
+  hasTextSearch: Readonly<Ref<boolean>>
   max: Ref<number>
   namespace: ComputedRef<string>
   search: Ref<string>
@@ -20,7 +30,7 @@ export interface IconSetContext {
   viewMode: ComputedRef<CollectionListType>
   graphSearchOnly: Ref<boolean>
   detailDocked: ComputedRef<boolean>
-  sketchMatches: Ref<string[] | null>
+  sketchMatches: Ref<SketchSearchResult | null>
   sketchQuery: Ref<string>
   sketchWrap: Ref<SketchWrapSpacer>
   canWrapIcons: ComputedRef<boolean>

@@ -89,7 +89,19 @@ const current = computed({
   },
 })
 
-const { search, icons, iconSource, categories, collection, variants, sketchMatches } = getSearchResults()
+const {
+  search,
+  icons,
+  iconSource,
+  searchGroups,
+  searchScores,
+  sketchFilterIds,
+  hasTextSearch,
+  categories,
+  collection,
+  variants,
+  sketchMatches,
+} = getSearchResults()
 const loading = isCurrentCollectionLoading()
 
 const rawDrawQuery = computed(() => {
@@ -402,6 +414,10 @@ const isDetailDocked = computed(() =>
 provide(IconSetKey, {
   icons,
   iconSource,
+  searchGroups,
+  searchScores,
+  sketchFilterIds,
+  hasTextSearch,
   max,
   namespace,
   search,
@@ -596,7 +612,9 @@ const options = computed(() => ({
   categories: categories.value,
   variants: variants.value,
   total: icons.value.length,
-  shown: Math.min(max.value, icons.value.length),
+  shown: searchGroups.value !== null
+    ? icons.value.length
+    : Math.min(max.value, icons.value.length),
   cached: isCurrentCached.value,
   busy: inProgress.value,
   favorite: Boolean(!isHome.value && id.value && isFavoritedCollection(id.value)),
