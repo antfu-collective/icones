@@ -404,6 +404,176 @@ describe('getAllCollectionVariants', () => {
     expect(variants.Duotone).toContain('coolicons:home-duocolor-sharp')
   })
 
+  it('avoids false Line/Filled flips on Baseline, semantic words, and compound -filled-* names', () => {
+    const variants = getAllCollectionVariants([
+      {
+        id: 'ic',
+        name: 'Google Material Icons',
+        category: 'Material',
+        palette: false,
+        icons: [
+          'baseline-home',
+          'baseline-loop',
+          'round-light-mode',
+          'sharp-broken-image',
+          'round-blur-linear',
+          'outline-home',
+          'twotone-home',
+        ],
+      },
+      {
+        id: 'material-symbols',
+        name: 'Material Symbols',
+        category: 'Material',
+        palette: false,
+        icons: [
+          'heart-broken-rounded',
+          'rainy-light-sharp',
+          'diagonal-line',
+          'heart-broken-outline-rounded',
+        ],
+      },
+      {
+        id: 'mdi',
+        name: 'Material Design Icons',
+        category: 'Material',
+        palette: false,
+        icons: [
+          'alarm-light-off',
+          'alarm-light-off-outline',
+          'car-light-high',
+          'chart-line',
+        ],
+      },
+      {
+        id: 'fa7-solid',
+        name: 'Font Awesome Solid',
+        category: 'UI Other / Mixed Grid',
+        palette: false,
+        icons: ['arrow-down-up-across-line', 'chart-line'],
+      },
+      {
+        id: 'heroicons-solid',
+        name: 'Heroicons Solid',
+        category: 'UI 24px',
+        palette: false,
+        icons: ['presentation-chart-line'],
+      },
+      {
+        id: 'bi',
+        name: 'Bootstrap Icons',
+        category: 'UI 16px / 32px',
+        palette: false,
+        icons: ['type-bold', 'heart-fill'],
+      },
+      {
+        id: 'carbon',
+        name: 'Carbon',
+        category: 'UI 16px / 32px',
+        palette: false,
+        icons: [
+          'text-bold',
+          'checkmark-filled-error',
+          'open-panel-filled-bottom',
+        ],
+      },
+      {
+        id: 'line-md',
+        name: 'Material Line Icons',
+        category: 'Material',
+        palette: false,
+        tags: ['Uses Stroke', 'Contains Animations'],
+        icons: [
+          'bell-filled-loop',
+          'chat-filled-off',
+          'loading-twotone-loop',
+          'home',
+        ],
+      },
+      {
+        id: 'pepicons-pencil',
+        name: 'Pepicons Pencil',
+        category: 'UI Other / Mixed Grid',
+        palette: false,
+        icons: ['bookmark-filled-circle', 'bookmark-circle'],
+      },
+      {
+        id: 'zondicons',
+        name: 'Zondicons',
+        category: 'UI Other / Mixed Grid',
+        palette: false,
+        icons: [
+          'arrow-outline-down',
+          'arrow-thin-down',
+          'home',
+        ],
+      },
+      {
+        id: 'solar',
+        name: 'Solar',
+        category: 'UI 24px',
+        palette: false,
+        icons: ['heart-bold', 'heart-linear'],
+      },
+    ])
+
+    // Baseline & semantic-word icons in filled-default sets stay Filled
+    expect(variants.Filled).toContain('ic:baseline-home')
+    expect(variants.Filled).toContain('ic:baseline-loop')
+    expect(variants.Filled).toContain('ic:round-light-mode')
+    expect(variants.Filled).toContain('ic:sharp-broken-image')
+    expect(variants.Filled).toContain('ic:round-blur-linear')
+    expect(variants.Line).not.toContain('ic:baseline-home')
+    expect(variants.Line).not.toContain('ic:round-light-mode')
+    expect(variants.Line).not.toContain('ic:sharp-broken-image')
+    expect(variants.Line).toContain('ic:outline-home')
+    expect(variants.Duotone).toContain('ic:twotone-home')
+
+    expect(variants.Filled).toContain('material-symbols:heart-broken-rounded')
+    expect(variants.Filled).toContain('material-symbols:rainy-light-sharp')
+    expect(variants.Filled).toContain('material-symbols:diagonal-line')
+    expect(variants.Line).toContain('material-symbols:heart-broken-outline-rounded')
+    expect(variants.Line).not.toContain('material-symbols:heart-broken-rounded')
+
+    expect(variants.Filled).toContain('mdi:alarm-light-off')
+    expect(variants.Filled).toContain('mdi:car-light-high')
+    expect(variants.Filled).toContain('mdi:chart-line')
+    expect(variants.Line).toContain('mdi:alarm-light-off-outline')
+    expect(variants.Line).not.toContain('mdi:alarm-light-off')
+
+    expect(variants.Filled).toContain('fa7-solid:arrow-down-up-across-line')
+    expect(variants.Filled).toContain('fa7-solid:chart-line')
+    expect(variants.Filled).toContain('heroicons-solid:presentation-chart-line')
+
+    // Typography `-bold` icons in line-default sets stay Line (solar Bold remains Filled)
+    expect(variants.Line).toContain('bi:type-bold')
+    expect(variants.Filled).toContain('bi:heart-fill')
+    expect(variants.Filled).not.toContain('bi:type-bold')
+    expect(variants.Line).toContain('carbon:text-bold')
+    expect(variants.Filled).not.toContain('carbon:text-bold')
+    expect(variants.Filled).toContain('solar:heart-bold')
+    expect(variants.Line).toContain('solar:heart-linear')
+
+    // Compound `-filled-*` icons classify as Filled (and Animated for line-md)
+    expect(variants.Filled).toContain('line-md:bell-filled-loop')
+    expect(variants.Filled).toContain('line-md:chat-filled-off')
+    expect(variants.Animated).toContain('line-md:bell-filled-loop')
+    expect(variants.Animated).toContain('line-md:chat-filled-off')
+    expect(variants.Line).not.toContain('line-md:bell-filled-loop')
+    expect(variants.Duotone).toContain('line-md:loading-twotone-loop')
+    expect(variants.Line).toContain('line-md:home')
+
+    expect(variants.Filled).toContain('carbon:checkmark-filled-error')
+    expect(variants.Filled).toContain('carbon:open-panel-filled-bottom')
+    expect(variants.Filled).toContain('pepicons-pencil:bookmark-filled-circle')
+    expect(variants.Line).toContain('pepicons-pencil:bookmark-circle')
+
+    // Genuine `-outline-` and `-thin-` variants in filled-default sets still classify as Line
+    expect(variants.Line).toContain('zondicons:arrow-outline-down')
+    expect(variants.Line).toContain('zondicons:arrow-thin-down')
+    expect(variants.Filled).toContain('zondicons:home')
+  })
+
   it('resolves shared variant preview icons from Iconify suffixes', () => {
     const icons = pickVariantPreviewIcons(
       {
