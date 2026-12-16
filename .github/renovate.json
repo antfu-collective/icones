@@ -7,8 +7,7 @@
     {
       "description": "Group all non-major updates weekly except @iconify/json",
       "extends": ["schedule:weekly"],
-      "matchPackagePatterns": ["*"],
-      "excludePackageNames": ["@iconify/json"],
+      "matchPackageNames": ["!@iconify/json"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "all non-major dependencies",
       "groupSlug": "all-minor-patch"
@@ -16,7 +15,7 @@
     {
       "description": "Create non-major @iconify/json updates daily",
       "matchUpdateTypes": ["minor", "patch"],
-      "matchPackagePatterns": ["^@iconify/json"],
+      "matchPackageNames": ["@iconify/json"],
       "extends": ["schedule:daily"],
       "automerge": true
     },
