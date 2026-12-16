@@ -325,10 +325,8 @@ watch(namespace, () => {
   max.value = maxMap.get(namespace.value) || 200
 })
 
-// Reset the selected icon whenever search or sketch updates while keeping the current view (including Graph)
-watch([search, sketchMatches], ([nextSearch, nextSketch], [prevSearch, prevSketch]) => {
-  if (nextSearch === prevSearch && nextSketch === prevSketch)
-    return
+// Only reset selection when the inputs change. Async sketch results can refresh after opening an icon.
+watch([search, sketchQuery], () => {
   if (current.value)
     selectIcon('')
 })
